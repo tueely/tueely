@@ -19,6 +19,7 @@ export function OpenStatus({ status, className }: OpenStatusProps) {
           <span className="text-muted-foreground">{status.detail}</span>
         </>
       ) : null}
+      {status.note ? <span className="text-muted-foreground">({status.note})</span> : null}
     </p>
   );
 }

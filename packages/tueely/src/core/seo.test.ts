@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { resolveSite, type SiteInfo } from "./config.js";
 import { defineModule } from "./module.js";
 import { definePreset } from "./preset.js";
-import { absoluteUrl, businessStructuredData, pageMetaTags, robotsTxt, siteOrigin, sitemapXml } from "./seo.js";
+import { absoluteUrl, businessStructuredData, pageMetaTags, robotsTxt, siteOrigin, sitemapXml, webManifest } from "./seo.js";
 
 const catalog = defineModule({
   name: "catalog",
@@ -53,6 +53,18 @@ describe("pageMetaTags", () => {
       { property: "og:locale", content: "en_CA" },
       { name: "twitter:card", content: "summary_large_image" },
     ]);
+  });
+
+  it("links the app manifest once the admin is on", () => {
+    const manifest = { tagName: "link", rel: "manifest", href: "/manifest.webmanifest" };
+    expect(pageMetaTags(site(), "https://demo.example", { path: "/" })).not.toContainEqual(manifest);
+    const withAdmin = resolveSite({ site: { name: "Demo Kitchen" }, modules: [], admin: true });
+    expect(pageMetaTags(withAdmin, "https://demo.example", { path: "/" })).toContainEqual(manifest);
+  });
+
+  it("colours the phone's browser bar when the site has a theme colour", () => {
+    expect(pageMetaTags(site({ themeColor: "#1d3f9a" }), "https://demo.example", { path: "/" })).toContainEqual({ name: "theme-color", content: "#1d3f9a" });
+    expect(pageMetaTags(site(), "https://demo.example", { path: "/" }).some((tag) => tag.name === "theme-color")).toBe(false);
   });
 
   it("uses the business name alone on the home page", () => {
@@ -147,5 +159,47 @@ describe("sitemap.xml and robots.txt", () => {
 
   it("lets every crawler in and points to the sitemap", () => {
     expect(robotsTxt("https://demo.example")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n");
+  });
+});
+
+describe("webManifest", () => {
+  it("names the site and opens it full screen from a home screen", () => {
+    expect(webManifest(site({ name: "Demo Kitchen", logo: "/logo.svg", themeColor: "#1d3f9a" }))).toEqual({
+      name: "Demo Kitchen",
+      short_name: "Demo Kitchen",
+      description: "North Indian cooking in Toronto.",
+      lang: "en-CA",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+      theme_color: "#1d3f9a",
+      background_color: "#ffffff",
+      icons: [{ src: "/logo.svg", sizes: "any", type: "image/svg+xml" }],
+    });
+  });
+
+  it("shortens a long name for under the icon, and leaves out what the config doesn't have", () => {
+    const manifest = webManifest(site({ name: "Northern Lights Kitchen", description: undefined }));
+    expect(manifest.short_name).toBe("Northern");
+    expect(manifest).not.toHaveProperty("description");
+    expect(manifest).not.toHaveProperty("icons");
+    expect(manifest).not.toHaveProperty("theme_color");
+  });
+
+  it("gives staff shortcuts to their full-screen pages and the admin", () => {
+    const till = defineModule({
+      name: "till",
+      package: "tueely",
+      routes: [{ id: "till.screen", path: "till", file: "dist/till.js", area: "staff" }],
+      permissions: { "till.use": { label: "till.use" } },
+      adminNav: [{ route: "till.screen", label: "till.title", permission: "till.use" }],
+      vocabulary: { "till.title": "Till", "till.use": "Use the till" },
+    });
+    const withAdmin = resolveSite({ site: { name: "Demo Kitchen" }, modules: [till], admin: true });
+    expect(webManifest(withAdmin).shortcuts).toEqual([
+      { name: "Till", url: "/till" },
+      { name: "Admin", url: "/admin" },
+    ]);
+    expect(webManifest(site())).not.toHaveProperty("shortcuts");
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defineConfig, resolveSite } from "./config.js";
 import { defineModule } from "./module.js";
 import { definePreset } from "./preset.js";
+import { settingInput } from "./settings.js";
 
 const catalog = defineModule({
   name: "catalog",
@@ -126,6 +127,26 @@ describe("resolveSite: routes and navigation", () => {
   });
 });
 
+describe("resolveSite: renamed paths", () => {
+  const pages = defineModule({
+    name: "pages",
+    package: "tueely",
+    routes: [{ id: "pages.page", path: "pages/:slug", file: "dist/page.js" }],
+  });
+
+  it("lets a site move a page with parameters, keeping them", () => {
+    expect(resolveSite({ site: { name: "T" }, modules: [pages], paths: { "pages.page": "about/:slug" } }).href("pages.page", { slug: "story" })).toBe("/about/story");
+  });
+
+  it("refuses a new path that drops or renames a parameter", () => {
+    expect(() => resolveSite({ site: { name: "T" }, modules: [pages], paths: { "pages.page": "about" } })).toThrow(
+      'The path for "pages.page" must keep its parameters (:slug), as in "pages/:slug", not "about".',
+    );
+    expect(() => resolveSite({ site: { name: "T" }, modules: [pages], paths: { "pages.page": "about/:id" } })).toThrow("must keep its parameters");
+    expect(() => resolveSite({ site: { name: "T" }, modules: [catalog], paths: { "catalog.index": "menu/:x" } })).toThrow("must keep its parameters (none)");
+  });
+});
+
 describe("resolveSite: site details", () => {
   it("has core's own wording, which presets and sites can change", () => {
     const plain = resolveSite({ site: { name: "T" }, modules: [] });
@@ -154,6 +175,7 @@ describe("resolveSite: site details", () => {
     [{ url: "demo.example" }, 'site.url must be the full address the site is served at, like "https://example.com", not "demo.example".'],
     [{ url: "ftp://demo.example" }, "site.url must be the full address"],
     [{ businessType: "restaurant" }, 'site.businessType must be a schema.org type such as "Restaurant"'],
+    [{ themeColor: "blue" }, 'site.themeColor must be a colour like "#1d3f9a", not "blue".'],
   ])("explains a mistake in the site details: %o", (info, message) => {
     expect(() => resolveSite({ site: { name: "T", ...info }, modules: [] })).toThrow(message);
   });
@@ -175,5 +197,86 @@ describe("resolveSite: site details", () => {
     const site = resolveSite({ site: { name: "T" }, modules: [catalog], sitemap: (paths) => [...paths, "/visit", "/catalog"] });
     expect(site.sitemapPaths).toEqual(["/", "/catalog", "/visit"]);
     expect(() => resolveSite({ site: { name: "T" }, modules: [], sitemap: () => ["visit"] })).toThrow('Sitemap paths start with "/"');
+  });
+});
+
+describe("resolveSite: admin", () => {
+  const board = defineModule({
+    name: "ordering",
+    package: "tueely",
+    permissions: { "ordering.board": { label: "ordering.permission.board", roles: ["manager", "staff"] } },
+    routes: [
+      { id: "ordering.checkout", path: "checkout", file: "a.js", private: true },
+      { id: "ordering.board", path: "admin/orders", file: "b.js", area: "admin" },
+      { id: "ordering.till", path: "till", file: "c.js", area: "staff" },
+      { id: "ordering.webhook", path: "api/webhook", file: "d.js", area: "api" },
+    ],
+    adminNav: [{ route: "ordering.board", label: "ordering.board", permission: "ordering.board" }],
+  });
+
+  it("is off unless the config turns it on: no staff pages, permissions or links", () => {
+    const site = resolveSite({ site: { name: "T" }, modules: [board] });
+    expect(site.admin).toBeNull();
+    expect(site.routes.map((route) => route.id)).toEqual(["ordering.checkout", "ordering.webhook"]);
+    expect(site.permissions.size).toBe(0);
+    expect(site.adminNav).toEqual([]);
+    expect(site.hasRoute("ordering.board")).toBe(false);
+  });
+
+  it("adds core's pages and permissions, then the modules'", () => {
+    const site = resolveSite({ site: { name: "T" }, modules: [board], admin: true });
+    expect(site.admin).toMatchObject({ path: "admin", signIn: ["google", "code"], codeRole: "manager" });
+    expect(site.href("core.admin")).toBe("/admin");
+    expect(site.href("ordering.board")).toBe("/admin/orders");
+    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "ordering.board"]);
+    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/hours", "/admin/settings", "/admin/team", "/admin/activity"]);
+  });
+
+  it("keeps private, staff and api pages out of the sitemap", () => {
+    const site = resolveSite({ site: { name: "T" }, modules: [board], admin: true });
+    expect(site.sitemapPaths).toEqual(["/"]);
+  });
+
+  it("checks the sign-in methods and the access code's role", () => {
+    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { signIn: [] } })).toThrow("at least one way");
+    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { signIn: ["password" as never] } })).toThrow('not "password"');
+    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { codeRole: "owner" as never } })).toThrow("never signs in as the owner");
+  });
+
+  it("keeps admin pages under /admin", () => {
+    expect(() => resolveSite({ site: { name: "T" }, modules: [board], admin: true, paths: { "ordering.board": "orders" } })).toThrow(
+      'must start with "admin/"',
+    );
+  });
+
+  it("fills in route parameters", () => {
+    const status = defineModule({ name: "ordering", package: "x", routes: [{ id: "ordering.status", path: "order/:token", file: "a.js" }] });
+    expect(resolveSite({ site: { name: "T" }, modules: [status] }).href("ordering.status", { token: "a b" })).toBe("/order/a%20b");
+  });
+
+  it("lists every setting with the module that defines it, core's first", () => {
+    const site = resolveSite({ site: { name: "T" }, modules: [catalog] });
+    expect(site.settings.get("core.announcement")?.module).toBe("core");
+    expect(site.settings.get("catalog.showSoldOut")?.module).toBe("catalog");
+    expect(site.settingDefault("core.announcement")).toBe("");
+  });
+});
+
+describe("resolveSite: a site's own module", () => {
+  it("gives the owner words on the site's own pages to change", () => {
+    const home = defineModule({
+      name: "home",
+      package: ".",
+      settings: {
+        "home.headline": { default: "Fresh every day", label: "home.setting.headline", input: { kind: "text", maxLength: 90 } },
+      },
+      vocabulary: { "home.title": "Home page", "home.setting.headline": "Headline" },
+    });
+    const site = resolveSite({ site: { name: "Demo" }, modules: [home], admin: true });
+    const headline = site.settings.get("home.headline");
+    expect(site.settingDefault("home.headline")).toBe("Fresh every day");
+    expect(headline && settingInput(headline)).toEqual({ kind: "text", maxLength: 90 });
+    expect(site.t(headline?.label ?? "")).toBe("Headline");
+    expect(site.t("home.title")).toBe("Home page");
   });
 });

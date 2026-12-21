@@ -1,13 +1,11 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { renderToString } from "react-dom/server";
-import { createStaticHandler, createStaticRouter, RouterContextProvider, StaticRouterProvider, type MetaArgs } from "react-router";
+import type { DatabaseSync } from "node:sqlite";
+import type { ModuleDefinition } from "../../../core/index.js";
+import type { MetaArgs } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resolveSite } from "../../../core/index.js";
-import { PACKAGE_ROOT } from "../../../node/package-root.js";
 import { restaurant } from "../../../presets/index.js";
-import { createSettings, tueelyContext, type Database, type Statement } from "../../../server/index.js";
+import type { Database } from "../../../server/index.js";
+import { renderPage, testContext, testDatabase } from "../../../testing/index.js";
+import { ordering } from "../../ordering/index.js";
 import { catalog } from "../index.js";
 import CatalogPage, { loader, meta } from "./catalog-page.js";
 
@@ -18,22 +16,7 @@ let sqlite: DatabaseSync;
 let db: Database;
 
 beforeEach(() => {
-  sqlite = new DatabaseSync(":memory:");
-  for (const folder of ["migrations/core", "migrations/catalog"]) {
-    const dir = join(PACKAGE_ROOT, folder);
-    for (const file of readdirSync(dir).filter((name) => name.endsWith(".sql")).sort()) {
-      sqlite.exec(readFileSync(join(dir, file), "utf8"));
-    }
-  }
-  // Same stand-in for D1 as server.test.ts.
-  const statement = (sql: string, values: unknown[] = []): Statement => ({
-    bind: (...next) => statement(sql, next),
-    all: async <T,>() => ({ results: sqlite.prepare(sql).all(...(values as SQLInputValue[])) as T[] }),
-    first: async <T,>() => (sqlite.prepare(sql).get(...(values as SQLInputValue[])) as T | undefined) ?? null,
-    run: async () => sqlite.prepare(sql).run(...(values as SQLInputValue[])),
-  });
-  db = { prepare: (sql) => statement(sql), batch: async () => [] };
-
+  ({ db, sqlite } = testDatabase("catalog"));
   sqlite.exec(`
     INSERT INTO catalog_categories (id, name, position) VALUES ('starters', 'Starters', 1), ('mains', 'Mains', 2);
     INSERT INTO catalog_items (id, category_id, name, price_minor, position, is_sold_out, tags) VALUES
@@ -43,21 +26,14 @@ beforeEach(() => {
   `);
 });
 
-async function render(url: string, settings: Record<string, unknown> = {}) {
-  const site = resolveSite({
-    site: { name: "Demo Kitchen", url: "https://demo.example" },
-    preset: restaurant(),
-    modules: [catalog()],
-    settings,
-  });
-  const context = new RouterContextProvider();
-  context.set(tueelyContext, { site, db, settings: createSettings(db, site), env: {}, waitUntil: () => {} });
-
-  const handler = createStaticHandler([{ id: "menu", path: "/menu", loader, Component: CatalogPage }]);
-  const result = await handler.query(new Request(url), { requestContext: context });
+async function render(url: string, settings: Record<string, unknown> = {}, modules: readonly ModuleDefinition[] = [catalog()]) {
+  const { context } = testContext(
+    { site: { name: "Demo Kitchen", url: "https://demo.example" }, preset: restaurant(), modules, settings },
+    { db },
+  );
+  const result = await renderPage(context, [{ id: "menu", path: "/menu", loader, Component: CatalogPage }], url);
   if (result instanceof Response) throw new Error(`Expected a page, got a ${result.status} response.`);
-  const html = renderToString(<StaticRouterProvider router={createStaticRouter(handler.dataRoutes, result)} context={result} hydrate={false} />);
-  return { html, data: result.loaderData.menu as Awaited<ReturnType<typeof loader>> };
+  return { html: result.html, data: result.data.menu as Awaited<ReturnType<typeof loader>> };
 }
 
 describe("catalog page", () => {
@@ -119,5 +95,38 @@ describe("catalog page", () => {
     const tags = meta({ loaderData: data } as MetaArgs<typeof loader>);
     expect(tags).toContainEqual({ title: "Menu · Demo Kitchen" });
     expect(tags).toContainEqual({ tagName: "link", rel: "canonical", href: "https://demo.example/menu" });
+  });
+
+  it("searches when the search box is on, and ignores ?q= when it's off", async () => {
+    const { html, data } = await render("https://demo.example/menu?q=wing", { "catalog.search": true });
+    expect(html).toContain('role="search"');
+    expect(html).toContain("Results for &quot;wing&quot;");
+    expect(data.results?.map((item) => item.name)).toEqual(["Wings"]);
+    const off = await render("https://demo.example/menu?q=wing");
+    expect(off.html).not.toContain('role="search"');
+    expect(off.data.results).toBeNull();
+  });
+
+  it("shows a sale price beside the old one, and when only a few are left", async () => {
+    sqlite.exec("UPDATE catalog_items SET was_price_minor = 800, stock_count = 3 WHERE id = 'samosa'");
+    const before = await render("https://demo.example/menu");
+    expect(before.html).toContain("$8.00</s>");
+    // Only once the owner sets the level to say so at.
+    expect(before.html).not.toContain("Only 3 left");
+    sqlite.exec("UPDATE catalog_items SET low_stock_at = 3 WHERE id = 'samosa'");
+    expect((await render("https://demo.example/menu")).html).toContain("Only 3 left");
+    sqlite.exec("UPDATE catalog_items SET stock_count = 4 WHERE id = 'samosa'");
+    expect((await render("https://demo.example/menu")).html).not.toContain("Only 4 left");
+  });
+
+  it("adds an Add button to each item that can be ordered online, once ordering is on", async () => {
+    sqlite.exec("UPDATE catalog_items SET is_orderable = 0 WHERE id = 'wings'");
+    expect((await render("https://demo.example/menu")).html).not.toContain("Add to order");
+    const { html, data } = await render("https://demo.example/menu", {}, [catalog(), ordering()]);
+    expect(html).toContain('aria-label="Add to order: Samosa"');
+    expect(html).not.toContain('aria-label="Add to order: Wings"');
+    // Sold out: no button at all.
+    expect(html).not.toContain('aria-label="Add to order: Butter chicken"');
+    expect(data.ordering).toMatchObject({ checkoutHref: "/checkout", orderHref: "/order/__token__", paused: false });
   });
 });

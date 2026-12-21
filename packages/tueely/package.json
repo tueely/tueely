@@ -45,6 +45,14 @@
       "types": "./dist/vite/index.d.ts",
       "default": "./dist/vite/index.js"
     },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
+    "./admin/server": {
+      "types": "./dist/admin/server.d.ts",
+      "default": "./dist/admin/server.js"
+    },
     "./catalog": {
       "types": "./dist/modules/catalog/index.d.ts",
       "default": "./dist/modules/catalog/index.js"
@@ -52,6 +60,50 @@
     "./catalog/server": {
       "types": "./dist/modules/catalog/server.d.ts",
       "default": "./dist/modules/catalog/server.js"
+    },
+    "./catalog/ui": {
+      "types": "./dist/modules/catalog/ui.d.ts",
+      "default": "./dist/modules/catalog/ui.js"
+    },
+    "./ordering": {
+      "types": "./dist/modules/ordering/index.d.ts",
+      "default": "./dist/modules/ordering/index.js"
+    },
+    "./ordering/server": {
+      "types": "./dist/modules/ordering/server.d.ts",
+      "default": "./dist/modules/ordering/server.js"
+    },
+    "./ordering/ui": {
+      "types": "./dist/modules/ordering/ui.d.ts",
+      "default": "./dist/modules/ordering/ui.js"
+    },
+    "./bookings": {
+      "types": "./dist/modules/bookings/index.d.ts",
+      "default": "./dist/modules/bookings/index.js"
+    },
+    "./bookings/server": {
+      "types": "./dist/modules/bookings/server.d.ts",
+      "default": "./dist/modules/bookings/server.js"
+    },
+    "./enquiries": {
+      "types": "./dist/modules/enquiries/index.d.ts",
+      "default": "./dist/modules/enquiries/index.js"
+    },
+    "./enquiries/server": {
+      "types": "./dist/modules/enquiries/server.d.ts",
+      "default": "./dist/modules/enquiries/server.js"
+    },
+    "./gallery": {
+      "types": "./dist/modules/gallery/index.d.ts",
+      "default": "./dist/modules/gallery/index.js"
+    },
+    "./gallery/server": {
+      "types": "./dist/modules/gallery/server.d.ts",
+      "default": "./dist/modules/gallery/server.js"
+    },
+    "./gallery/ui": {
+      "types": "./dist/modules/gallery/ui.d.ts",
+      "default": "./dist/modules/gallery/ui.js"
     },
     "./presets": {
       "types": "./dist/presets/index.d.ts",
@@ -65,6 +117,7 @@
     "!dist/**/*.test.*",
     "src",
     "!src/**/*.test.*",
+    "!src/testing",
     "migrations",
     "theme.css"
   ],

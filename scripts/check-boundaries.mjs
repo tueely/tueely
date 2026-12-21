@@ -2,9 +2,11 @@
 // Keeps the parts of the tueely package apart.
 //
 // Each folder under packages/tueely/src may import only from the folders
-// listed for it below, and only through their index.ts: a module can use
-// core's public API, never core's internals. A module may import another
-// module only if it lists that module in `requires` or `enhances`. And
+// listed for it below, and only through their public entries: index.ts,
+// and for a module also server.ts and ui.tsx, for the admin server.ts. A
+// module can use core's public API, never core's internals. A module may
+// import another module only if it lists that module in `requires` or
+// `enhances`. And
 // each folder may only use the outside packages listed for it, so core
 // stays free of React and Node, and the Worker never pulls in Node code.
 //
@@ -23,15 +25,23 @@ const RULES = {
   server: { areas: ["core"], packages: ["react-router"] },
   ui: { areas: ["core"], packages: ["react", "react-router"] },
   presets: { areas: ["core"], packages: [] },
-  module: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
+  admin: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
+  module: { areas: ["core", "server", "ui", "admin"], packages: ["react", "react-router"] },
   node: { areas: [], packages: ["node:"] },
   routes: { areas: ["core", "node"], packages: ["node:"] },
   vite: { areas: ["node"], packages: ["vite", "node:"] },
   cli: { areas: ["core", "node"], packages: ["node:"] },
+  // Helpers for the package's own tests. Never built or published.
+  testing: { areas: ["core", "server", "node"], packages: ["node:", "react", "react-dom", "react-router"] },
 };
 
 // Areas whose files anyone allowed may import directly (internal helpers).
 const OPEN_AREAS = new Set(["node"]);
+
+// The files other areas may import, by name without the extension. Every
+// area has index; a module's server and ui entries are for other modules
+// and sites, as tueely/<module>/server and tueely/<module>/ui.
+const ENTRIES = { module: ["index", "server", "ui"], admin: ["index", "server"] };
 
 const files = walk(src).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
 const problems = [];
@@ -62,9 +72,11 @@ for (const file of files) {
       problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
       continue;
     }
-    const publicEntry = `${targetArea}/index.ts`;
-    if (!OPEN_AREAS.has(targetArea) && target !== publicEntry && target !== `${targetArea}/index.tsx`) {
-      problems.push(`${from}: imports ${target} directly. Import from ${publicEntry} instead`);
+    const entries = (isModule ? ENTRIES.module : ENTRIES[targetArea]) ?? ["index"];
+    // Imports name the built file, "./ui.js", so a .tsx entry shows here as .ts too.
+    const isEntry = entries.some((name) => target === `${targetArea}/${name}.ts`);
+    if (!OPEN_AREAS.has(targetArea) && !isEntry) {
+      problems.push(`${from}: imports ${target} directly. Import from ${entries.map((name) => `${targetArea}/${name}.ts`).join(" or ")} instead`);
     }
   }
 }
@@ -94,7 +106,8 @@ function importsOf(source) {
   // Drop comments first: they're full of example imports.
   const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   const found = new Set();
-  for (const pattern of [/\bfrom\s*["']([^"']+)["']/g, /\bimport\s*["']([^"']+)["']/g, /\bimport\(\s*["']([^"']+)["']\s*\)/g]) {
+  // A specifier has no spaces or commas, so wording that ends in "from" isn't taken for one.
+  for (const pattern of [/\bfrom\s*["']([^"'\s,]+)["']/g, /\bimport\s*["']([^"'\s,]+)["']/g, /\bimport\(\s*["']([^"'\s,]+)["']\s*\)/g]) {
     for (const match of code.matchAll(pattern)) found.add(match[1]);
   }
   return found;

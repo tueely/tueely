@@ -13,12 +13,21 @@ const item = (id: string, tags: string[]): CatalogItem => ({
   isFeatured: false,
   isSoldOut: false,
   tags,
+  slug: null,
+  brand: null,
+  unitLabel: null,
+  wasPriceMinor: null,
+  isOrderable: true,
+  maxPerOrder: null,
+  stockCount: null,
+  fewLeft: null,
+  hasOptions: false,
 });
 
 const categories: CatalogCategory[] = [
-  { id: "starters", name: "Starters", description: null, items: [item("samosa", ["vegetarian"]), item("wings", ["spicy"])] },
-  { id: "mains", name: "Mains", description: null, items: [item("curry", ["spicy", "gluten-free"]), item("dal", ["vegan", "vegetarian"])] },
-  { id: "drinks", name: "Drinks", description: null, items: [item("chai", [])] },
+  { id: "starters", name: "Starters", description: null, slug: null, imageUrl: null, items: [item("samosa", ["vegetarian"]), item("wings", ["spicy"])] },
+  { id: "mains", name: "Mains", description: null, slug: null, imageUrl: null, items: [item("curry", ["spicy", "gluten-free"]), item("dal", ["vegan", "vegetarian"])] },
+  { id: "drinks", name: "Drinks", description: null, slug: null, imageUrl: null, items: [item("chai", [])] },
 ];
 
 describe("catalogTags", () => {

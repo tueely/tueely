@@ -14,11 +14,17 @@ export function retail(): PresetDefinition {
       "catalog.categories": "Departments",
       "catalog.soldOut": "Out of stock",
       "catalog.featured": "Popular",
-      "ordering.board.title": "Packing",
-      "enquiries.title": "Quote requests",
+      "ordering.admin.board": "Online orders",
+      "ordering.status.accepted": "Being packed",
+      "ordering.customerStatus.accepted": "Being packed",
+      "ordering.board.making": "Being packed",
+      "enquiries.quote.title": "Request a quote",
+      "enquiries.quote.intro": "Buying in bulk, or for a job? Tell us what you need and we'll send you a price.",
     },
     paths: {
       "catalog.index": "products",
+      "catalog.category": "products/:category",
+      "catalog.item": "product/:item",
     },
     settings: {
       // Shoppers want to see what's coming back in stock.

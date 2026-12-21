@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { describeHours, formatTime, openStateAt, parseOpeningHours, weekdayName, type WeeklyHours } from "./hours.js";
+import {
+  describeHours,
+  formatDate,
+  formatDayHours,
+  formatTime,
+  openingSpans,
+  openStateAt,
+  parseDayHours,
+  parseOpeningHours,
+  weekdayName,
+  type WeeklyHours,
+} from "./hours.js";
 import { createTranslator } from "./vocabulary.js";
 
 // A restaurant in Toronto: lunch and dinner on weekdays, late on Friday and
@@ -174,5 +185,68 @@ describe("describeHours", () => {
     expect(formatTime("22:00", "fr-CA")).toBe("22 h 00");
     expect(weekdayName("tue", "fr-CA")).toBe("mardi");
     expect(describe_("2026-12-22T12:00:00-05:00", "en-GB").status.detail).toBe("until 14:30");
+  });
+});
+
+describe("special days", () => {
+  const t = createTranslator({ "core.closed": "Closed", "core.closedNow": "Closed now", "core.openNow": "Open now", "core.until": "until {time}", "core.opensOn": "opens {day} at {time}", "core.opensTomorrow": "opens tomorrow at {time}", "core.opensToday": "opens today at {time}" });
+  const christmas = [
+    { date: "2026-12-24", ranges: parseDayHours("11:30-15:00", "2026-12-24"), note: "Christmas Eve" },
+    { date: "2026-12-25", ranges: [], note: "Christmas Day" },
+  ];
+
+  it("replace the usual hours on their date", () => {
+    // Thursday 24 December at 18:00: usually open for dinner, closed early today.
+    const now = at("2026-12-24T18:00:00-05:00");
+    expect(openStateAt(week, ZONE, now).open).toBe(true);
+    expect(openStateAt(week, ZONE, now, christmas)).toEqual({ open: false, closesAt: null, opensAt: { inDays: 2, day: "sat", time: "12:00" } });
+  });
+
+  it("close early, and say so", () => {
+    const view = describeHours(week, { timeZone: ZONE, locale: "en-CA", t, now: at("2026-12-24T12:00:00-05:00"), special: christmas });
+    expect(view.status).toEqual({ open: true, label: "Open now", detail: "until 3:00 p.m.", note: "Christmas Eve" });
+  });
+
+  it("are listed for the coming four weeks, not the past", () => {
+    const view = describeHours(week, { timeZone: ZONE, locale: "en-CA", t, now: at("2026-12-24T12:00:00-05:00"), special: [{ date: "2026-12-01", ranges: [], note: "" }, ...christmas, { date: "2027-02-01", ranges: [], note: "" }] });
+    expect(view.changes).toEqual([
+      { date: "2026-12-24", name: "Thursday, December 24", hours: "11:30 a.m. – 3:00 p.m.", lines: ["11:30 a.m. – 3:00 p.m."], note: "Christmas Eve", isToday: true },
+      { date: "2026-12-25", name: "Friday, December 25", hours: "Closed", lines: ["Closed"], note: "Christmas Day", isToday: false },
+    ]);
+  });
+
+  it("let a late night before a closed day still run past midnight", () => {
+    // Christmas Day closed, but Thursday's usual close is 22:00 so nothing runs over; Friday night does.
+    const boxing = [{ date: "2026-12-26", ranges: [], note: "" }];
+    expect(openStateAt(week, ZONE, at("2026-12-26T00:30:00-05:00"), boxing).open).toBe(true);
+  });
+});
+
+describe("openingSpans", () => {
+  it("gives each opening as instants, joining ones that touch", () => {
+    const spans = openingSpans(week, ZONE, { from: "2026-12-25", days: 2 });
+    expect(spans.map((span) => [span.date, new Date(span.start).toISOString(), new Date(span.end).toISOString()])).toEqual([
+      ["2026-12-24", "2026-12-24T16:30:00.000Z", "2026-12-24T19:30:00.000Z"],
+      ["2026-12-24", "2026-12-24T22:00:00.000Z", "2026-12-25T03:00:00.000Z"],
+      ["2026-12-25", "2026-12-25T16:30:00.000Z", "2026-12-25T19:30:00.000Z"],
+      ["2026-12-25", "2026-12-25T22:00:00.000Z", "2026-12-26T06:00:00.000Z"],
+      ["2026-12-26", "2026-12-26T17:00:00.000Z", "2026-12-27T06:00:00.000Z"],
+    ]);
+  });
+});
+
+describe("formatDayHours", () => {
+  it("writes ranges back the way they're typed", () => {
+    expect(formatDayHours(week.tue)).toBe("11:30-14:30, 17:00-22:00");
+    expect(formatDayHours(week.fri)).toBe("11:30-14:30, 17:00-01:00");
+    expect(formatDayHours(week.mon)).toBe("closed");
+    expect(formatDayHours(parseDayHours("00:00-24:00", "sun"))).toBe("00:00-24:00");
+  });
+});
+
+describe("formatDate", () => {
+  it("names a date in the locale", () => {
+    expect(formatDate("2026-12-24", "en-CA")).toBe("Thursday, December 24");
+    expect(formatDate("2026-12-24", "fr-CA")).toBe("jeudi 24 décembre");
   });
 });
