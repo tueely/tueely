@@ -1,7 +1,7 @@
 {
   "name": "tueely",
   "version": "0.2.0",
-  "description": "The open-source package behind Tueely sites: websites, ordering, tills and admin for small businesses, on Cloudflare Workers.",
+  "description": "Tueely's open-source npm package for restaurants and other small businesses: websites, online ordering, delivery, bookings, a till and an admin, on Cloudflare Workers and D1.",
   "license": "MPL-2.0",
   "type": "module",
   "repository": {
@@ -13,9 +13,14 @@
   "bugs": "https://github.com/tueely/tueely/issues",
   "keywords": [
     "tueely",
-    "small-business",
     "restaurant",
+    "small-business",
+    "smb",
+    "online-ordering",
+    "point-of-sale",
+    "bookings",
     "cloudflare-workers",
+    "cloudflare-d1",
     "react-router"
   ],
   "sideEffects": [

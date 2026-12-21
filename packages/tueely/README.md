@@ -1,10 +1,12 @@
-# tueely
+# tueely &mdash; Tueely's SMB & Restaurant NPM Package
 
-The package behind Tueely sites: config, modules, pages and admin for small-business websites on Cloudflare Workers, React Router and D1.
+Tueely's open-source npm package for restaurants and other small businesses (SMBs): the website, menu or catalogue, online ordering, delivery, bookings, a till and an admin, on Cloudflare Workers, React Router and D1.
 
 ```bash
 pnpm add tueely
 ```
+
+New site? [Getting started](https://github.com/tueely/tueely/blob/main/docs/GETTING-STARTED.md) has every file it needs, and the steps to a live site: its D1 database and tables, the admin's secrets, and deploying.
 
 | Import | What it is |
 | --- | --- |

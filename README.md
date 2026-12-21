@@ -1,6 +1,8 @@
-# Tueely &mdash; Websites, Ordering and Tills for Small Businesses
+# tueely &mdash; Tueely's SMB & Restaurant NPM Package
 
-The open-source package behind Tueely sites: websites, menus and catalogues, online ordering, delivery, bookings, a till and an admin, for small businesses. It runs on Cloudflare Workers with one D1 database per business.
+`tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs). It gives a business its website, menu or catalogue, online ordering, delivery, bookings, a till and an admin. It runs on Cloudflare Workers, with one D1 database per business.
+
+**[Get started](docs/GETTING-STARTED.md)** · [npm](https://www.npmjs.com/package/tueely) · [Live demo](https://demo.tuee.ly) · [Changelog](packages/tueely/CHANGELOG.md)
 
 Everything is one npm package, `tueely`. Its features (the catalog, ordering, bookings and others) are modules inside it, not separate packages ([why](docs/ARCHITECTURE.md#one-package-many-modules)). A business's site installs it and adds its own config, theme and pages on top. It never copies or edits package code, so every site takes package fixes as a version bump.
 
@@ -62,7 +64,7 @@ export default createTueelyHandler({ config, build: () => import("virtual:react-
 
 With `admin: true`, the site also gets an admin for the owner and staff, at `/admin` ([how sign-in works](docs/ADMIN.md)).
 
-See it running at [demo.tuee.ly](https://demo.tuee.ly).
+[Getting started](docs/GETTING-STARTED.md) has every file a site needs, and the steps from an empty folder to a live site: its D1 database and tables, the admin's secrets, and deploying. See one running at [demo.tuee.ly](https://demo.tuee.ly).
 
 ## Working on the package
 
@@ -87,7 +89,7 @@ pnpm changeset                  # describe your change for the changelog (needed
 | `packages/tueely/src/testing` | Helpers for the package's tests. Not published. |
 | `packages/tueely/migrations/<module>` | Numbered SQL per module |
 | `scripts/` | `check-boundaries`, `new-module`, `approve-staged` |
-| `docs/` | [How it fits together](docs/ARCHITECTURE.md), [the admin and sign-in](docs/ADMIN.md), [ordering](docs/ORDERING.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
+| `docs/` | [Getting started](docs/GETTING-STARTED.md), [how it fits together](docs/ARCHITECTURE.md), [the admin and sign-in](docs/ADMIN.md), [ordering](docs/ORDERING.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
 
 ## Licence
 
