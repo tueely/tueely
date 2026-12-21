@@ -98,3 +98,69 @@ test("finds type imports, re-exports and dynamic imports", () => {
     'core/index.ts: imports "vite", which core may not use',
   ]);
 });
+
+// Problems in several files come in the order the folder lists them, which
+// differs between systems, so these compare them sorted.
+const sorted = (list) => [...list].sort();
+
+test("lets another module use a module's index, server and ui entries, and nothing else of it", () => {
+  const { problems } = inspect({
+    "modules/catalog/index.ts": "export default { requires: [], enhances: [] };\n",
+    "modules/catalog/server.ts": "export {};\n",
+    "modules/catalog/ui.tsx": "export {};\n",
+    "modules/catalog/stock.ts": "export {};\n",
+    "modules/ordering/index.ts": 'export default { requires: ["catalog"], enhances: [] };\n',
+    "modules/ordering/routes/checkout.tsx": [
+      'import "../../catalog/index.js";',
+      'import "../../catalog/server.js";',
+      'import "../../catalog/ui.js";',
+      'import "../../catalog/stock.js";',
+    ].join("\n"),
+  });
+  assert.deepEqual(problems, [
+    "modules/ordering/routes/checkout.tsx: imports modules/catalog/stock.ts directly. Import from modules/catalog/index.ts or modules/catalog/server.ts or modules/catalog/ui.ts instead",
+  ]);
+});
+
+test("lets modules use the admin's index and server entries, and keeps the admin out of ui", () => {
+  const { problems } = inspect({
+    "admin/index.tsx": "export {};\n",
+    "admin/server.ts": "export {};\n",
+    "admin/routes/layout.tsx": "export {};\n",
+    "modules/gallery/index.ts": "export default { requires: [], enhances: [] };\n",
+    "modules/gallery/routes/admin-gallery.tsx": [
+      'import "../../../admin/index.js";',
+      'import "../../../admin/server.js";',
+      'import "../../../admin/routes/layout.js";',
+    ].join("\n"),
+    "ui/frame.tsx": 'import "../admin/index.js";\n',
+  });
+  assert.deepEqual(sorted(problems), [
+    "modules/gallery/routes/admin-gallery.tsx: imports admin/routes/layout.ts directly. Import from admin/index.ts or admin/server.ts instead",
+    "ui/frame.tsx: imports admin/index.ts, but ui may not depend on admin",
+  ]);
+});
+
+test("gives the test helpers their own rules, and keeps them out of the package", () => {
+  const { problems } = inspect({
+    "core/index.ts": "export {};\n",
+    "testing/index.ts": [
+      'import { DatabaseSync } from "node:sqlite";',
+      'import { renderToString } from "react-dom/server";',
+      'import "../core/index.js";',
+      'import "vite";',
+    ].join("\n"),
+    "server/index.ts": 'import "../testing/index.js";\n',
+  });
+  assert.deepEqual(sorted(problems), [
+    "server/index.ts: imports testing/index.ts, but server may not depend on testing",
+    'testing/index.ts: imports "vite", which testing may not use',
+  ]);
+});
+
+test('does not take wording that ends in "from" for an import', () => {
+  const { problems } = inspect({
+    "core/index.ts": 'export const words = { pick: "Choose a time from", list: "the times below" };\n',
+  });
+  assert.deepEqual(problems, []);
+});
