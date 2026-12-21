@@ -21,11 +21,21 @@ export function __CAMEL__(options: __PASCAL__Options = {}) {
     // Generic wording. Presets rename it for each kind of business.
     vocabulary: {
       "__NAME__.title": "__TITLE__",
+      "__NAME__.permission.manage": "Manage __TITLE__",
     },
-    permissions: ["__NAME__.view", "__NAME__.edit"],
+    // What staff can be allowed to do, for the admin's pages. The label is a
+    // wording key; roles are the ones that have it until the owner changes
+    // them on the team page (the owner always has every permission).
+    permissions: {
+      "__NAME__.manage": { label: "__NAME__.permission.manage", roles: ["manager"] },
+    },
     // Pages: add a file under routes/ and list it here, e.g.
-    // routes: [{ id: "__NAME__.index", path: "__NAME__", file: "dist/modules/__NAME__/routes/__NAME__-page.js" }],
+    // routes: [
+    //   { id: "__NAME__.index", path: "__NAME__", file: "dist/modules/__NAME__/routes/__NAME__-page.js" },
+    //   { id: "__NAME__.admin", path: "admin/__NAME__", file: "dist/modules/__NAME__/routes/admin-__NAME__.js", area: "admin" },
+    // ],
     // nav: [{ route: "__NAME__.index", label: "__NAME__.title" }],
+    // adminNav: [{ route: "__NAME__.admin", label: "__NAME__.title", permission: "__NAME__.manage" }],
     migrations: "migrations/__NAME__",
   });
 }

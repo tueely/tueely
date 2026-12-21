@@ -1,0 +1,342 @@
+// The team page: who can sign in, with what role, and what each role may do.
+import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import {
+  ADJUSTABLE_ROLES,
+  canManageRole,
+  checkRolePermissions,
+  defaultRolePermissions,
+  isStaffRole,
+  STAFF_ROLES,
+  type AdjustableRole,
+  type StaffRole,
+} from "../../core/index.js";
+import {
+  addTeamMember,
+  formOptional,
+  formText,
+  getTueely,
+  listTeam,
+  removeTeamMember,
+  requireStaff,
+  saveRolePermissions,
+  setTeamActive,
+  setTeamPin,
+  staffSecrets,
+  updateTeamMember,
+  type TeamResult,
+} from "../../server/index.js";
+import { Button, Checkbox, Field, Input, Select } from "../../ui/index.js";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, adminTable } from "../index.js";
+
+export async function loader({ context, request }: LoaderFunctionArgs) {
+  const staff = await requireStaff(context, request, "core.team");
+  const tueely = getTueely(context);
+  const { site } = tueely;
+  const secrets = staffSecrets(tueely.env);
+  const methods = site.admin?.signIn ?? [];
+  const chosen = checkRolePermissions(await tueely.settings.get("core.permissions"), site.permissions);
+  const defaults = defaultRolePermissions(site.permissions);
+  const roleName = (role: StaffRole) => site.t(`core.role.${role}`);
+  const assignable = STAFF_ROLES.filter((role) => canManageRole(staff.role, role));
+  const members = await listTeam(tueely);
+  const formatter = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+
+  return {
+    me: staff.id,
+    canEditPermissions: staff.role === "owner",
+    usesEmail: methods.includes("google"),
+    usesPin: methods.includes("pin"),
+    owners: [
+      ...secrets.adminEmails.map((email) => ({ key: email, label: email, detail: site.t("core.team.owner") })),
+      ...(secrets.ownerPin && methods.includes("pin") ? [{ key: "pin", label: roleName("owner"), detail: site.t("core.team.ownerPin") }] : []),
+    ],
+    members: members.map((member) => ({
+      ...member,
+      roleName: roleName(member.role),
+      lastSeen: member.lastSeenAt ? formatter.format(new Date(member.lastSeenAt)) : site.t("core.team.never"),
+      canManage: member.id !== staff.id && canManageRole(staff.role, member.role),
+    })),
+    roles: assignable.map((role) => ({ value: role, label: roleName(role) })),
+    matrix: {
+      roles: ADJUSTABLE_ROLES.map((role) => ({ value: role, label: roleName(role) })),
+      rows: [...site.permissions].map(([key, definition]) => ({
+        key,
+        label: site.t(definition.label),
+        has: Object.fromEntries(ADJUSTABLE_ROLES.map((role) => [role, (chosen[role] ?? defaults[role]).includes(key)])) as Record<AdjustableRole, boolean>,
+      })),
+    },
+    words: {
+      title: site.t("core.admin.team"),
+      about: site.t("core.admin.teamAbout"),
+      members: site.t("core.team.members"),
+      ownerHint: site.t("core.team.ownerHint"),
+      name: site.t("core.team.name"),
+      email: site.t("core.team.email"),
+      emailHint: site.t("core.team.emailHint"),
+      role: site.t("core.team.role"),
+      pin: site.t("core.team.pin"),
+      pinHint: site.t("core.team.pinHint"),
+      newPin: site.t("core.team.newPin"),
+      resetPin: site.t("core.team.resetPin"),
+      add: site.t("core.team.add"),
+      active: site.t("core.team.active"),
+      paused: site.t("core.team.paused"),
+      pause: site.t("core.team.pause"),
+      resume: site.t("core.team.resume"),
+      remove: site.t("core.admin.remove"),
+      lastSeen: site.t("core.team.lastSeen"),
+      permissions: site.t("core.team.permissions"),
+      permissionsHint: site.t("core.team.permissionsHint"),
+      reset: site.t("core.team.resetPermissions"),
+      save: site.t("core.team.save"),
+      saved: site.t("core.admin.saved"),
+      edit: site.t("core.admin.edit"),
+      removeConfirm: site.t("core.team.removeConfirm"),
+      optional: site.t("core.admin.optional"),
+    },
+  };
+}
+
+export async function action({ context, request }: ActionFunctionArgs) {
+  const staff = await requireStaff(context, request, "core.team");
+  const tueely = getTueely(context);
+  const { site } = tueely;
+  const form = await request.formData();
+  const intent = formText(form, "intent", 20);
+  const id = formText(form, "id", 40);
+  const role = formText(form, "role", 20);
+  const answer = (result: TeamResult) => (result.ok ? { ok: true as const } : { ok: false as const, message: site.t(`core.team.${result.problem}`) });
+
+  switch (intent) {
+    case "add":
+      if (!isStaffRole(role)) return answer({ ok: false, problem: "invalid" });
+      return answer(
+        await addTeamMember(tueely, staff, { name: formText(form, "name", 80), email: formOptional(form, "email", 254), role, pin: formOptional(form, "pin", 8) }),
+      );
+    case "update":
+      if (!isStaffRole(role)) return answer({ ok: false, problem: "invalid" });
+      return answer(await updateTeamMember(tueely, staff, id, { name: formText(form, "name", 80), email: formOptional(form, "email", 254), role }));
+    case "pin":
+      return answer(await setTeamPin(tueely, staff, id, formOptional(form, "pin", 8)));
+    case "pause":
+    case "resume":
+      return answer(await setTeamActive(tueely, staff, id, intent === "resume"));
+    case "remove":
+      return answer(await removeTeamMember(tueely, staff, id));
+    case "permissions":
+    case "resetPermissions": {
+      if (staff.role !== "owner") return { ok: false as const, message: site.t("core.admin.noAccess") };
+      const chosen =
+        intent === "permissions"
+          ? Object.fromEntries(ADJUSTABLE_ROLES.map((r) => [r, form.getAll(`perm:${r}`).filter((value): value is string => typeof value === "string")]))
+          : null;
+      await saveRolePermissions(tueely, staff, chosen);
+      return { ok: true as const };
+    }
+    default:
+      return answer({ ok: false, problem: "invalid" });
+  }
+}
+
+export default function TeamPage() {
+  const data = useLoaderData<typeof loader>();
+  const result = useActionData<typeof action>();
+  const busy = useNavigation().state !== "idle";
+  const { words } = data;
+
+  return (
+    <AdminPage title={words.title} description={words.about}>
+      <ActionNotice result={result} saved={words.saved} />
+
+      <AdminSection title={words.members} description={data.owners.length > 0 ? words.ownerHint : undefined}>
+        <div className="overflow-x-auto">
+          <table className={adminTable.table}>
+            <thead className={adminTable.head}>
+              <tr>
+                <th className={adminTable.headCell}>{words.name}</th>
+                <th className={adminTable.headCell}>{words.role}</th>
+                <th className={adminTable.headCell}>{words.lastSeen}</th>
+                <th className={adminTable.headCell} />
+              </tr>
+            </thead>
+            <tbody>
+              {data.owners.map((owner) => (
+                <tr key={owner.key} className={adminTable.row}>
+                  <td className={adminTable.cell}>{owner.label}</td>
+                  <td className={adminTable.cell} colSpan={3}>
+                    <span className="text-muted-foreground">{owner.detail}</span>
+                  </td>
+                </tr>
+              ))}
+              {data.members.map((member) => (
+                <tr key={member.id} className={adminTable.row}>
+                  <td className={adminTable.cell}>
+                    <div className="font-medium text-foreground">{member.name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {[member.email, member.hasPin ? words.pin : null].filter(Boolean).join(" · ")}
+                    </div>
+                  </td>
+                  <td className={adminTable.cell}>
+                    {member.roleName}
+                    {member.isActive ? null : <span className="ml-2 text-xs text-danger">{words.paused}</span>}
+                  </td>
+                  <td className={adminTable.cell}>{member.lastSeen}</td>
+                  <td className={adminTable.cell}>
+                    {member.canManage ? (
+                      <details>
+                        <summary className="cursor-pointer text-sm font-medium text-primary">{words.edit}</summary>
+                        <div className="mt-3 flex min-w-72 flex-col gap-4">
+                          <Form method="post" className="flex flex-col gap-3">
+                            <input type="hidden" name="intent" value="update" />
+                            <input type="hidden" name="id" value={member.id} />
+                            <Field label={words.name}>{(ids) => <Input {...ids} name="name" defaultValue={member.name} required maxLength={80} />}</Field>
+                            {data.usesEmail ? (
+                              <Field label={words.email} hint={words.emailHint}>
+                                {(ids) => <Input {...ids} name="email" type="email" defaultValue={member.email ?? ""} />}
+                              </Field>
+                            ) : null}
+                            <Field label={words.role}>
+                              {(ids) => (
+                                <Select {...ids} name="role" defaultValue={member.role}>
+                                  {data.roles.map((role) => (
+                                    <option key={role.value} value={role.value}>
+                                      {role.label}
+                                    </option>
+                                  ))}
+                                </Select>
+                              )}
+                            </Field>
+                            <Button size="sm" disabled={busy}>
+                              {words.save}
+                            </Button>
+                          </Form>
+                          {data.usesPin ? (
+                            <Form method="post" className="flex items-end gap-2">
+                              <input type="hidden" name="intent" value="pin" />
+                              <input type="hidden" name="id" value={member.id} />
+                              <Field label={words.newPin} hint={words.pinHint} className="flex-1">
+                                {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" required />}
+                              </Field>
+                              <Button size="sm" tone="secondary" disabled={busy}>
+                                {words.resetPin}
+                              </Button>
+                            </Form>
+                          ) : null}
+                          <div className="flex gap-2">
+                            <Form method="post">
+                              <input type="hidden" name="intent" value={member.isActive ? "pause" : "resume"} />
+                              <input type="hidden" name="id" value={member.id} />
+                              <Button size="sm" tone="secondary" disabled={busy}>
+                                {member.isActive ? words.pause : words.resume}
+                              </Button>
+                            </Form>
+                            <Form
+                              method="post"
+                              onSubmit={(event) => {
+                                if (!confirm(words.removeConfirm.replace("{name}", member.name))) event.preventDefault();
+                              }}
+                            >
+                              <input type="hidden" name="intent" value="remove" />
+                              <input type="hidden" name="id" value={member.id} />
+                              <Button size="sm" tone="danger" disabled={busy}>
+                                {words.remove}
+                              </Button>
+                            </Form>
+                          </div>
+                        </div>
+                      </details>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </AdminSection>
+
+      {data.roles.length > 0 ? (
+        <AdminSection title={words.add}>
+          <Form method="post" className="grid gap-4 sm:grid-cols-2">
+            <input type="hidden" name="intent" value="add" />
+            <Field label={words.name}>{(ids) => <Input {...ids} name="name" required maxLength={80} />}</Field>
+            <Field label={words.role}>
+              {(ids) => (
+                <Select {...ids} name="role" defaultValue={data.roles.find((role) => role.value === "staff")?.value ?? data.roles[0]?.value}>
+                  {data.roles.map((role) => (
+                    <option key={role.value} value={role.value}>
+                      {role.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            {data.usesEmail ? (
+              <Field label={`${words.email} (${words.optional})`} hint={words.emailHint}>
+                {(ids) => <Input {...ids} name="email" type="email" />}
+              </Field>
+            ) : null}
+            {data.usesPin ? (
+              <Field label={`${words.pin} (${words.optional})`} hint={words.pinHint}>
+                {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" />}
+              </Field>
+            ) : null}
+            <div className="sm:col-span-2">
+              <Button disabled={busy}>{words.add}</Button>
+            </div>
+          </Form>
+        </AdminSection>
+      ) : null}
+
+      <AdminSection title={words.permissions} description={words.permissionsHint}>
+        <Form method="post">
+          <div className="overflow-x-auto">
+            <table className={adminTable.table}>
+              <thead className={adminTable.head}>
+                <tr>
+                  <th className={adminTable.headCell} />
+                  {data.matrix.roles.map((role) => (
+                    <th key={role.value} className={`${adminTable.headCell} text-center`}>
+                      {role.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.matrix.rows.map((row) => (
+                  <tr key={row.key} className={adminTable.row}>
+                    <td className={adminTable.cell}>{row.label}</td>
+                    {data.matrix.roles.map((role) => (
+                      <td key={role.value} className={`${adminTable.cell} text-center`}>
+                        <input
+                          type="checkbox"
+                          name={`perm:${role.value}`}
+                          value={row.key}
+                          defaultChecked={row.has[role.value]}
+                          disabled={!data.canEditPermissions}
+                          aria-label={`${role.label}: ${row.label}`}
+                          className="size-4 accent-[var(--color-primary)]"
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.canEditPermissions ? (
+            <div className="mt-4 flex gap-2">
+              <Button name="intent" value="permissions" disabled={busy}>
+                {words.save}
+              </Button>
+              <Button tone="ghost" name="intent" value="resetPermissions" disabled={busy}>
+                {words.reset}
+              </Button>
+            </div>
+          ) : null}
+        </Form>
+      </AdminSection>
+    </AdminPage>
+  );
+}
+
+export { AdminErrorBoundary as ErrorBoundary };

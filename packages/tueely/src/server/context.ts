@@ -11,6 +11,7 @@ import {
   type ResolvedSite,
 } from "../core/index.js";
 import type { Database } from "./database.js";
+import { getSiteHours } from "./hours.js";
 import type { Settings } from "./settings.js";
 
 /** What every loader and action can reach through `getTueely(context)`. */
@@ -25,6 +26,8 @@ export interface TueelyServerContext {
   readonly env: Readonly<Record<string, unknown>>;
   /** For work that may finish after the response: `waitUntil(promise)`. */
   readonly waitUntil: (promise: Promise<unknown>) => void;
+  /** "development" while running `react-router dev`, else "production". */
+  readonly mode: string;
 }
 
 export const tueelyContext = createContext<TueelyServerContext>();
@@ -54,24 +57,31 @@ export function getTueely(context: Readonly<RouterContextProvider>): TueelyServe
  *   }
  *
  * hours and contact are in the site's words, ready for <OpenStatus>, <HoursTable>
- * and <ContactDetails> from tueely/ui, or null when the config has none. Whether
- * the business is open is worked out when the page is served.
+ * and <ContactDetails> from tueely/ui, or null when the config has none. The
+ * hours are the owner's, when they changed them in the admin, with holidays.
+ * Whether the business is open is worked out when the page is served.
  * structuredData describes the business to search engines: render it with <JsonLd>.
+ * announcement is the owner's notice for the top of every page, or null.
  * The request gives links their address when the config has no site.url.
  */
-export function getSiteData(context: Readonly<RouterContextProvider>, request?: Request) {
-  const { site } = getTueely(context);
+export async function getSiteData(context: Readonly<RouterContextProvider>, request?: Request) {
+  const tueely = getTueely(context);
+  const { site } = tueely;
   const { timezone, locale } = site.site;
+  const [hours, announcement] = await Promise.all([getSiteHours(tueely), tueely.settings.get<string>("core.announcement")]);
   return {
     site: site.site,
     nav: site.nav,
-    hours: site.openingHours ? describeHours(site.openingHours, { timeZone: timezone, locale, t: site.t, now: new Date() }) : null,
+    hours: hours.week
+      ? describeHours(hours.week, { timeZone: timezone, locale, t: site.t, now: new Date(), special: hours.special })
+      : null,
     contact: describeContact(site.site.contact, site.t),
-    structuredData: businessStructuredData(site, siteOrigin(site, request?.url)),
+    structuredData: businessStructuredData(site, siteOrigin(site, request?.url), hours.week),
+    announcement: announcement?.trim() ? announcement.trim() : null,
   };
 }
 
-export type SiteData = ReturnType<typeof getSiteData>;
+export type SiteData = Awaited<ReturnType<typeof getSiteData>>;
 
 /**
  * Meta tags for one page: title, description, canonical address and the

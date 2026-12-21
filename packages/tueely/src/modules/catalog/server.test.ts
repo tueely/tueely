@@ -1,34 +1,14 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
-import { PACKAGE_ROOT } from "../../node/package-root.js";
-import type { Database, Statement } from "../../server/index.js";
+import type { Database } from "../../server/index.js";
+import { testDatabase } from "../../testing/index.js";
 import { listCatalog, listFeaturedItems } from "./server.js";
-
-// A real SQLite database (D1 is SQLite) with every one of the module's
-// migrations, in order, behind the same Database interface the package uses for D1.
-function sqliteDb(): { db: Database; sqlite: DatabaseSync } {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("PRAGMA foreign_keys = ON");
-  const migrations = join(PACKAGE_ROOT, "migrations/catalog");
-  for (const file of readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort()) {
-    sqlite.exec(readFileSync(join(migrations, file), "utf8"));
-  }
-  const statement = (sql: string, values: unknown[] = []): Statement => ({
-    bind: (...next) => statement(sql, next),
-    all: async <T,>() => ({ results: sqlite.prepare(sql).all(...(values as SQLInputValue[])) as T[] }),
-    first: async <T,>() => (sqlite.prepare(sql).get(...(values as SQLInputValue[])) as T | undefined) ?? null,
-    run: async () => sqlite.prepare(sql).run(...(values as SQLInputValue[])),
-  });
-  return { db: { prepare: (sql) => statement(sql), batch: async () => [] }, sqlite };
-}
 
 let db: Database;
 let sqlite: DatabaseSync;
 
 beforeEach(() => {
-  ({ db, sqlite } = sqliteDb());
+  ({ db, sqlite } = testDatabase("catalog"));
   sqlite.exec(`
     INSERT INTO catalog_categories (id, name, position, is_visible) VALUES
       ('mains', 'Mains', 1, 1),

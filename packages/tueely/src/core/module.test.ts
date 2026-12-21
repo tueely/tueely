@@ -14,7 +14,7 @@ describe("defineModule", () => {
     expect(() => defineModule({ name: "catalog", package: "x", settings: { showSoldOut: { default: true } } })).toThrow(
       'must start with "catalog."',
     );
-    expect(() => defineModule({ name: "catalog", package: "x", permissions: ["edit"] })).toThrow(
+    expect(() => defineModule({ name: "catalog", package: "x", permissions: { edit: { label: "x" } } })).toThrow(
       'must start with "catalog."',
     );
   });
@@ -37,5 +37,34 @@ describe("defineModule: routes", () => {
     expect(() => defineModule({ name: "catalog", package: "x", nav: [{ route: "catalog.index", label: "x" }] })).toThrow(
       "doesn't define",
     );
+  });
+});
+
+describe("defineModule: admin links", () => {
+  const routes = [
+    { id: "catalog.index", path: "catalog", file: "a.js" },
+    { id: "catalog.admin", path: "admin/catalog", file: "b.js", area: "admin" as const },
+  ];
+
+  it("accepts a link to its own admin page behind its own or core's permission", () => {
+    const permissions = { "catalog.edit": { label: "x" } };
+    expect(() =>
+      defineModule({ name: "catalog", package: "x", routes, permissions, adminNav: [{ route: "catalog.admin", label: "x", permission: "catalog.edit" }] }),
+    ).not.toThrow();
+    expect(() =>
+      defineModule({ name: "catalog", package: "x", routes, adminNav: [{ route: "catalog.admin", label: "x", permission: "core.settings" }] }),
+    ).not.toThrow();
+  });
+
+  it("refuses a link to a public page", () => {
+    expect(() =>
+      defineModule({ name: "catalog", package: "x", routes, adminNav: [{ route: "catalog.index", label: "x", permission: "core.settings" }] }),
+    ).toThrow("isn't one of the module's admin or staff pages");
+  });
+
+  it("refuses a permission nobody defines", () => {
+    expect(() =>
+      defineModule({ name: "catalog", package: "x", routes, adminNav: [{ route: "catalog.admin", label: "x", permission: "catalog.nope" }] }),
+    ).toThrow('needs permission "catalog.nope"');
   });
 });

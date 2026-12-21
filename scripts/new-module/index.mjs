@@ -21,7 +21,7 @@ const name = args.find((arg) => !arg.startsWith("--"));
 const titleFlag = args.indexOf("--title");
 const title = titleFlag >= 0 ? args[titleFlag + 1] : undefined;
 
-const RESERVED = new Set(["core", "server", "ui", "routes", "vite", "presets", "theme.css", "package.json"]);
+const RESERVED = new Set(["core", "server", "ui", "routes", "vite", "presets", "admin", "testing", "theme.css", "package.json"]);
 if (!name || !/^[a-z][a-z0-9-]*$/.test(name) || RESERVED.has(name)) {
   console.error('Usage: pnpm new-module <name> [--title "Readable name"]');
   console.error("The name is lowercase letters, digits and hyphens, e.g. gift-cards, and not one of: " + [...RESERVED].join(", "));

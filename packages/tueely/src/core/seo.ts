@@ -7,10 +7,11 @@
  *     Open Graph tags WhatsApp, Instagram, Facebook and others use to draw
  *     a preview when a link is shared;
  *   - structured data: the business as schema.org sees it, for Google;
- *   - sitemap.xml and robots.txt, which the Worker serves.
+ *   - sitemap.xml and robots.txt, which the Worker serves, and with the
+ *     admin on, the app manifest staff add the till or board with.
  */
 import type { ResolvedSite } from "./config.js";
-import { WEEKDAYS, type TimeRange } from "./hours.js";
+import { WEEKDAYS, type TimeRange, type WeeklyHours } from "./hours.js";
 
 /** One tag for React Router's meta export: { title }, { name, content }, { property, content } or { tagName: "link", ... }. */
 export type MetaTag = Readonly<Record<string, string>>;
@@ -68,8 +69,37 @@ export function pageMetaTags(site: ResolvedSite, origin: string, page: PageMetaI
     isAbsolute(image) ? { property: "og:image", content: image } : undefined,
     { property: "og:locale", content: site.site.locale.replace("-", "_") },
     { name: "twitter:card", content: isAbsolute(image) ? "summary_large_image" : "summary" },
+    site.site.themeColor ? { name: "theme-color", content: site.site.themeColor } : undefined,
+    site.admin ? { tagName: "link", rel: "manifest", href: "/manifest.webmanifest" } : undefined,
   ];
   return tags.filter((tag): tag is MetaTag => !!tag);
+}
+
+/**
+ * What a phone or tablet needs to add the site to its home screen as an
+ * app: the name, colour and logo, with shortcuts to the till, the order
+ * board and the admin. The Worker serves it on sites with the admin on.
+ */
+export function webManifest(site: ResolvedSite): Record<string, unknown> {
+  const { name, description, logo, themeColor } = site.site;
+  // The staff's full-screen pages, such as the till, then the admin.
+  const areas = new Map(site.routes.map((route) => [route.id, route.area]));
+  const shortcuts = [
+    ...site.adminNav.filter((link) => areas.get(link.route) === "staff").map((link) => ({ name: site.t(link.label), url: link.href })),
+    ...(site.hasRoute("core.admin") ? [{ name: site.t("core.admin.title"), url: site.href("core.admin") }] : []),
+  ].slice(0, 4);
+  return {
+    name,
+    short_name: name.length > 12 ? name.split(/\s+/)[0]!.slice(0, 12) : name,
+    ...(description ? { description } : {}),
+    lang: site.site.locale,
+    start_url: "/",
+    scope: "/",
+    display: "standalone",
+    ...(themeColor ? { theme_color: themeColor, background_color: "#ffffff" } : {}),
+    ...(logo ? { icons: [logo.toLowerCase().endsWith(".svg") ? { src: logo, sizes: "any", type: "image/svg+xml" } : { src: logo }] } : {}),
+    ...(shortcuts.length > 0 ? { shortcuts } : {}),
+  };
 }
 
 /**
@@ -77,11 +107,14 @@ export function pageMetaTags(site: ResolvedSite, origin: string, page: PageMetaI
  * phone, opening hours. The type comes from the preset ("Restaurant",
  * "Store"), or site.businessType in the config.
  */
-export function businessStructuredData(site: ResolvedSite, origin: string): StructuredData {
+export function businessStructuredData(
+  site: ResolvedSite,
+  origin: string,
+  hours: WeeklyHours | null = site.openingHours,
+): StructuredData {
   const { name, description, tagline, logo, image } = site.site;
   const contact = site.site.contact;
   const address = contact?.address;
-  const hours = site.openingHours;
   return compact({
     "@context": "https://schema.org",
     "@type": site.businessType,

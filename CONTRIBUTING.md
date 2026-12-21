@@ -30,17 +30,19 @@ The package is in `packages/tueely`. Its `src` folder has one folder per part:
 | Folder | What it holds |
 | --- | --- |
 | `core` | The site config, and how modules, presets and words are defined. Everything else builds on it. No React and no Node. |
-| `server` | The Worker side: the request handler, the database and settings. |
+| `server` | The Worker side: the request handler, the database, settings and staff sign-in. |
 | `ui` | React components that sites use in their own pages. |
-| `modules` | Features such as the catalog, each with its pages. |
+| `admin` | The admin's frame, sign-in and its own pages: team, hours, settings, activity. |
+| `modules` | Features such as the catalog and ordering, each with its pages. |
 | `presets` | Words, paths and defaults for a kind of business. |
 | `cli`, `routes`, `vite`, `node` | Build-time and command-line code. |
+| `testing` | Helpers for tests: a database with every migration, a request context, a rendered page. Not published. |
 
 Each module's SQL migrations are in `packages/tueely/migrations`. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains how the parts fit together and the rules behind them.
 
 ## Rules a change follows
 
-- **Imports stay within bounds.** Each folder may import only what [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) allows, and other folders only through their `index.ts`. `pnpm check` reports an import that breaks this.
+- **Imports stay within bounds.** Each folder may import only what [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) allows, and other folders only through their entry files: `index.ts`, and for a module also `server.ts` and `ui.ts`, for the admin `server.ts`. `pnpm check` reports an import that breaks this.
 - **Changes to existing behaviour ship switched off.** After upgrading, a site works as it did before until someone turns the change on. See [Changing a module clients already run](docs/ARCHITECTURE.md#changing-a-module-clients-already-run).
 - **Migrations are new files only.** A released migration is never edited, renamed or deleted. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 - **New behaviour comes with tests.**

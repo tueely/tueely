@@ -88,3 +88,27 @@ export function catalogStructuredData(
     })),
   };
 }
+
+/** Structured data for one item's own page: a Product with its offer, for search results with a price. */
+export function itemStructuredData(
+  site: ResolvedSite,
+  origin: string,
+  item: CatalogItem,
+  { path, showPrices = true }: CatalogStructuredDataOptions,
+): StructuredData {
+  const { currency } = site.site;
+  return {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: item.name,
+    ...(item.description ? { description: item.description } : {}),
+    ...(item.imageUrl ? { image: absoluteUrl(origin, item.imageUrl) } : {}),
+    ...(item.brand ? { brand: { "@type": "Brand", name: item.brand } } : {}),
+    offers: {
+      "@type": "Offer",
+      ...(origin ? { url: absoluteUrl(origin, path) } : {}),
+      ...(showPrices ? { price: minorToDecimal(item.priceMinor, currency), priceCurrency: currency } : {}),
+      availability: item.isSoldOut ? "https://schema.org/SoldOut" : "https://schema.org/InStock",
+    },
+  };
+}

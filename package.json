@@ -2,7 +2,7 @@
   "name": "tueely-monorepo",
   "private": true,
   "type": "module",
-  "description": "The Tueely package: open-source modules for small-business websites, ordering, tills and admin.",
+  "description": "The source of tueely, Tueely's open-source npm package for restaurants and other small businesses.",
   "license": "MPL-2.0",
   "packageManager": "pnpm@12.29.0",
   "engines": {

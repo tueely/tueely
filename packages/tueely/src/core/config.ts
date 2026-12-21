@@ -1,7 +1,17 @@
 // Client's tueely.config.ts export. resolveSite(config) turns it into a ResolvedSite.
 import type { ContactInfo } from "./contact.js";
+import {
+  ADMIN_LAYOUT_FILE,
+  ADMIN_PATH,
+  CORE_ADMIN_NAV,
+  CORE_PERMISSIONS,
+  CORE_ROUTES,
+  CORE_SETTINGS,
+  CORE_VOCABULARY,
+} from "./core-module.js";
 import { parseOpeningHours, type OpeningHours, type WeeklyHours } from "./hours.js";
-import type { ModuleDefinition, ModuleRoute } from "./module.js";
+import type { AdminNavLink, ModuleDefinition, ModuleRoute, RouteArea, SettingDefinition } from "./module.js";
+import { ADJUSTABLE_ROLES, type AdjustableRole, type PermissionDefinition } from "./permissions.js";
 import type { PresetDefinition } from "./preset.js";
 import { createTranslator, mergeVocabulary, type Translate, type Vocabulary } from "./vocabulary.js";
 
@@ -29,11 +39,31 @@ export interface SiteInfo {
   readonly hours?: OpeningHours;
   /** What search engines are told the business is: a schema.org type such as "Restaurant" or "Bakery". Default: the preset's, else "LocalBusiness". */
   readonly businessType?: string;
+  /** The colour of the browser's bar on phones, and of the app when the site is added to a home screen, e.g. "#1d3f9a". */
+  readonly themeColor?: string;
 }
 
 export interface NavLink {
   readonly href: string;
   readonly label: string;
+}
+
+/** Ways staff sign in to the admin. See docs/ADMIN.md in tueely/tueely for the secrets each one needs. */
+export type SignInMethod = "google" | "code" | "pin";
+
+export const SIGN_IN_METHODS: readonly SignInMethod[] = Object.freeze(["google", "code", "pin"]);
+
+/** The admin: staff sign-in, the team, settings and every module's admin pages. */
+export interface AdminConfig {
+  /**
+   * How staff sign in. Default ["google", "code"].
+   *   google  with the Google account the owner added them by;
+   *   code    with one shared access code, for quick access without accounts;
+   *   pin     with a personal PIN, for a till where people take turns.
+   */
+  readonly signIn?: readonly SignInMethod[];
+  /** The role someone signed in with the access code gets. Default "manager". */
+  readonly codeRole?: AdjustableRole;
 }
 
 /** What a client's `tueely.config.ts` exports. */
@@ -51,6 +81,15 @@ export interface SiteConfig {
   readonly nav?: (defaults: readonly NavLink[]) => readonly NavLink[];
   /** Replaces the paths listed in /sitemap.xml. Receives the home page and every module page so a site can add its own pages. */
   readonly sitemap?: (defaults: readonly string[]) => readonly string[];
+  /** Turns on the admin at /admin, with staff sign-in. Off by default: a site without it has no staff pages. */
+  readonly admin?: boolean | AdminConfig;
+  /**
+   * Old addresses that should take people to new ones, such as the pages of
+   * the site this one replaced: { "/reservations": "/book" }. Each answers
+   * with a permanent redirect, keeping the query string. The new address can
+   * be a path or a full URL.
+   */
+  readonly redirects?: Readonly<Record<string, string>>;
 }
 
 export function defineConfig(config: SiteConfig): SiteConfig {
@@ -58,10 +97,35 @@ export function defineConfig(config: SiteConfig): SiteConfig {
 }
 
 export interface ResolvedRoute extends ModuleRoute {
-  /** The module the route belongs to. */
-  readonly module: ModuleDefinition;
+  /** The module the route belongs to: its name and the package its files are in. "core" for the admin's own pages. */
+  readonly module: Pick<ModuleDefinition, "name" | "package">;
   /** The final path, after preset and site renames, without a leading slash. */
   readonly resolvedPath: string;
+  /** Where the page belongs. See RouteArea. */
+  readonly area: RouteArea;
+}
+
+/** The admin, when the site has one. */
+export interface ResolvedAdmin {
+  /** "admin": every admin page is under /admin. */
+  readonly path: string;
+  readonly signIn: readonly SignInMethod[];
+  readonly codeRole: AdjustableRole;
+  /** The admin's frame around its pages, from the tueely package. */
+  readonly layoutFile: string;
+}
+
+/** A link in the admin, with its final address and wording. */
+export interface ResolvedAdminLink extends AdminNavLink {
+  /** The module that added it, or "core". */
+  readonly module: string;
+  readonly href: string;
+}
+
+/** A setting, with the module that defines it. */
+export interface ResolvedSetting extends SettingDefinition {
+  /** The module that defines it, or "core". */
+  readonly module: string;
 }
 
 export type ResolvedSiteInfo = Required<Pick<SiteInfo, "name" | "locale" | "currency" | "timezone">> & SiteInfo;
@@ -80,12 +144,27 @@ export interface ResolvedSite {
   readonly openingHours: WeeklyHours | null;
   /** The paths /sitemap.xml lists, after the site's `sitemap` function. */
   readonly sitemapPaths: readonly string[];
+  /** The admin, or null when the site config doesn't turn it on. */
+  readonly admin: ResolvedAdmin | null;
+  /** Old paths and where they go, from the config's redirects, without trailing slashes. */
+  readonly redirects: ReadonlyMap<string, string>;
+  /** Every permission staff can be given: core's and the enabled modules'. Empty without the admin. */
+  readonly permissions: ReadonlyMap<string, PermissionDefinition>;
+  /** Every setting: core's and the enabled modules', in module order. */
+  readonly settings: ReadonlyMap<string, ResolvedSetting>;
+  /** The admin's links: core's and the enabled modules'. Empty without the admin. */
+  readonly adminNav: readonly ResolvedAdminLink[];
   /** Whether a module is enabled. `core` always is. */
   has(moduleName: string): boolean;
   /** Wording for a key, after module, preset and site layers. */
   readonly t: Translate;
-  /** The URL of a module route, e.g. href("catalog.index") gives "/menu". */
-  href(routeId: string): string;
+  /**
+   * The URL of a route, e.g. href("catalog.index") gives "/menu". Parameters
+   * fill in the path: href("ordering.status", { token }) gives "/order/abc".
+   */
+  href(routeId: string, params?: Readonly<Record<string, string>>): string;
+  /** Whether a route is enabled: its module is, and it's not an admin page on a site without the admin. */
+  hasRoute(routeId: string): boolean;
   /** The default value of a setting, before any change the owner made in the admin. */
   settingDefault<T = unknown>(key: string): T | undefined;
 }
@@ -110,14 +189,31 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
   }
 
   const modules = sortByRequires(byName);
+  const admin = resolveAdmin(config.admin);
 
-  const settingDefaults: Record<string, unknown> = {};
+  const settings = new Map<string, ResolvedSetting>();
+  for (const [key, definition] of Object.entries(CORE_SETTINGS)) settings.set(key, { ...definition, module: "core" });
   for (const mod of modules) {
-    for (const [key, definition] of Object.entries(mod.settings ?? {})) {
-      settingDefaults[key] = definition.default;
+    for (const [key, definition] of Object.entries(mod.settings ?? {})) settings.set(key, { ...definition, module: mod.name });
+  }
+  const settingDefaults: Record<string, unknown> = {};
+  for (const [key, definition] of settings) settingDefaults[key] = definition.default;
+  Object.assign(settingDefaults, config.preset?.settings, config.settings);
+
+  const permissions = new Map<string, PermissionDefinition>();
+  if (admin) {
+    for (const [key, definition] of Object.entries(CORE_PERMISSIONS)) permissions.set(key, definition);
+    for (const mod of modules) {
+      for (const [key, definition] of Object.entries(mod.permissions ?? {})) {
+        for (const role of definition.roles ?? []) {
+          if (!ADJUSTABLE_ROLES.includes(role)) {
+            throw new Error(`Permission "${key}" gives "${role}", which isn't a role. Roles: ${ADJUSTABLE_ROLES.join(", ")} (the owner has every permission).`);
+          }
+        }
+        permissions.set(key, definition);
+      }
     }
   }
-  Object.assign(settingDefaults, config.preset?.settings, config.settings);
 
   const t = createTranslator(
     mergeVocabulary(CORE_VOCABULARY, ...modules.map((mod) => mod.vocabulary), config.preset?.vocabulary, config.vocabulary),
@@ -126,37 +222,68 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
   const paths: Record<string, string> = { ...config.preset?.paths, ...config.paths };
   const routes: ResolvedRoute[] = [];
   const byPath = new Map<string, string>();
-  for (const mod of modules) {
-    for (const route of mod.routes ?? []) {
+  const sources: Array<{ module: Pick<ModuleDefinition, "name" | "package">; routes: readonly ModuleRoute[] }> = [
+    ...(admin ? [{ module: { name: "core", package: "tueely" }, routes: CORE_ROUTES }] : []),
+    ...modules.map((mod) => ({ module: mod, routes: mod.routes ?? [] })),
+  ];
+  for (const { module: mod, routes: own } of sources) {
+    for (const route of own) {
+      const area = route.area ?? "site";
+      // Staff pages exist only on a site with the admin.
+      if (!admin && (area === "admin" || area === "staff")) continue;
       const resolvedPath = trimSlashes(paths[route.id] ?? route.path);
+      // The page reads its parameters by name: a new path must keep them all.
+      if (pathParams(resolvedPath) !== pathParams(route.path)) {
+        throw new Error(`The path for "${route.id}" must keep its parameters (${pathParams(route.path) || "none"}), as in "${route.path}", not "${resolvedPath}".`);
+      }
+      if (area === "admin" && resolvedPath !== ADMIN_PATH && !resolvedPath.startsWith(`${ADMIN_PATH}/`)) {
+        throw new Error(`Route "${route.id}" is an admin page, so its path must start with "${ADMIN_PATH}/", not "${resolvedPath}".`);
+      }
       const clash = byPath.get(resolvedPath);
       if (clash) {
         throw new Error(`Routes "${clash}" and "${route.id}" both use the path "/${resolvedPath}". Rename one in the site config's paths.`);
       }
       byPath.set(resolvedPath, route.id);
-      routes.push({ ...route, module: mod, resolvedPath });
+      routes.push({ ...route, module: { name: mod.name, package: mod.package }, resolvedPath, area });
     }
   }
   const routeById = new Map(routes.map((route) => [route.id, route]));
 
-  const href = (routeId: string) => {
+  const href = (routeId: string, params?: Readonly<Record<string, string>>) => {
     const route = routeById.get(routeId);
     if (!route) throw new Error(`No enabled module has a route "${routeId}".`);
-    return `/${route.resolvedPath}`;
+    if (!params) return `/${route.resolvedPath}`;
+    return `/${route.resolvedPath.replace(/:(\w+)/g, (match, name: string) => (name in params ? encodeURIComponent(params[name] ?? "") : match))}`;
   };
 
+  const adminNav: ResolvedAdminLink[] = admin
+    ? [
+        ...modules.flatMap((mod) => (mod.adminNav ?? []).map((link) => ({ ...link, module: mod.name }))),
+        ...CORE_ADMIN_NAV.map((link) => ({ ...link, module: "core" })),
+      ]
+        .filter((link) => routeById.has(link.route))
+        .map((link) => ({ ...link, href: href(link.route) }))
+    : [];
+
   const defaultNav: NavLink[] = modules.flatMap((mod) =>
-    (mod.nav ?? []).map((link) => ({ href: href(link.route), label: t(link.label) })),
+    (mod.nav ?? []).filter((link) => routeById.has(link.route)).map((link) => ({ href: href(link.route), label: t(link.label) })),
   );
 
   const site = { locale: "en-CA", currency: "CAD", timezone: "America/Toronto", ...config.site };
   checkSiteInfo(site);
 
-  const defaultSitemap = ["/", ...routes.filter((route) => !/[:*]/.test(route.resolvedPath)).map((route) => `/${route.resolvedPath}`)];
+  const defaultSitemap = [
+    "/",
+    ...routes
+      .filter((route) => route.area === "site" && !route.private && !/[:*]/.test(route.resolvedPath))
+      .map((route) => `/${route.resolvedPath}`),
+  ];
   const sitemapPaths = [...new Set(config.sitemap ? config.sitemap(defaultSitemap) : defaultSitemap)];
   for (const path of sitemapPaths) {
     if (!path.startsWith("/")) throw new Error(`Sitemap paths start with "/", like "/visit", not "${path}".`);
   }
+
+  const redirects = resolveRedirects(config.redirects ?? {}, routes);
 
   return Object.freeze({
     site,
@@ -166,31 +293,48 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
     businessType: site.businessType ?? config.preset?.businessType ?? "LocalBusiness",
     openingHours: site.hours ? parseOpeningHours(site.hours) : null,
     sitemapPaths,
+    admin,
+    redirects,
+    permissions,
+    settings,
+    adminNav,
     has: (name: string) => name === "core" || byName.has(name),
     t,
     href,
+    hasRoute: (routeId: string) => routeById.has(routeId),
     settingDefault: <T>(key: string) => settingDefaults[key] as T | undefined,
   });
 }
 
-// core's own wording, the first layer: modules, the preset and the site can
-// change any of it with the same keys. {time} and {day} are filled in.
-const CORE_VOCABULARY: Vocabulary = {
-  "core.hours": "Opening hours",
-  "core.openNow": "Open now",
-  "core.closedNow": "Closed now",
-  "core.until": "until {time}",
-  "core.opensToday": "opens today at {time}",
-  "core.opensTomorrow": "opens tomorrow at {time}",
-  "core.opensOn": "opens {day} at {time}",
-  "core.closed": "Closed",
-  "core.openAllDay": "Open 24 hours",
-  "core.contact": "Contact",
-  "core.address": "Address",
-  "core.phone": "Phone",
-  "core.email": "Email",
-  "core.directions": "Get directions",
-};
+/** Checks the config's redirects: each from a path to a path or full URL, and none from a page the site has. */
+function resolveRedirects(redirects: Readonly<Record<string, string>>, routes: readonly ResolvedRoute[]): ReadonlyMap<string, string> {
+  const resolved = new Map<string, string>();
+  const taken = new Set(["/", ...routes.map((route) => `/${route.resolvedPath}`)]);
+  for (const [from, to] of Object.entries(redirects)) {
+    if (!/^\/[^?#\s]*$/.test(from)) throw new Error(`Redirects go from a path like "/reservations", not "${from}".`);
+    if (!/^(\/(?!\/)[^\s]*|https?:\/\/[^\s]+)$/i.test(to)) throw new Error(`The redirect for "${from}" goes to a path like "/book" or a full URL, not "${to}".`);
+    const path = from.length > 1 ? from.replace(/\/+$/, "") : from;
+    if (taken.has(path)) throw new Error(`The redirect for "${from}" would hide the site's own page there.`);
+    if (resolved.has(path)) throw new Error(`"${from}" is redirected twice.`);
+    resolved.set(path, to);
+  }
+  return resolved;
+}
+
+function resolveAdmin(admin: SiteConfig["admin"]): ResolvedAdmin | null {
+  if (!admin) return null;
+  const options: AdminConfig = admin === true ? {} : admin;
+  const signIn: SignInMethod[] = [...new Set<SignInMethod>(options.signIn ?? ["google", "code"])];
+  if (signIn.length === 0) throw new Error("admin.signIn needs at least one way to sign in: google, code or pin.");
+  for (const method of signIn) {
+    if (!SIGN_IN_METHODS.includes(method)) throw new Error(`admin.signIn takes ${SIGN_IN_METHODS.join(", ")}, not "${method}".`);
+  }
+  const codeRole = options.codeRole ?? "manager";
+  if (!ADJUSTABLE_ROLES.includes(codeRole)) {
+    throw new Error(`admin.codeRole must be ${ADJUSTABLE_ROLES.join(", ")}, not "${codeRole}". The access code never signs in as the owner.`);
+  }
+  return Object.freeze({ path: ADMIN_PATH, signIn: Object.freeze(signIn), codeRole, layoutFile: ADMIN_LAYOUT_FILE });
+}
 
 // Mistakes here would otherwise show up as wrong hours or broken links on
 // the live site. tueelyRoutes(config) resolves the config during the build,
@@ -207,6 +351,9 @@ function checkSiteInfo(site: ResolvedSiteInfo): void {
   if (site.businessType !== undefined && !/^[A-Z][A-Za-z]+$/.test(site.businessType)) {
     throw new Error(`site.businessType must be a schema.org type such as "Restaurant", "Bakery" or "Store", not "${site.businessType}".`);
   }
+  if (site.themeColor !== undefined && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(site.themeColor)) {
+    throw new Error(`site.themeColor must be a colour like "#1d3f9a", not "${site.themeColor}".`);
+  }
 }
 
 function isWebAddress(text: string): boolean {
@@ -216,6 +363,11 @@ function isWebAddress(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A path's parameters, sorted: "item/:item" gives ":item". */
+function pathParams(path: string): string {
+  return [...path.matchAll(/:\w+|\*/g)].map((match) => match[0]).sort().join(", ");
 }
 
 function trimSlashes(path: string): string {
