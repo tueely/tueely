@@ -12,7 +12,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "check": "node scripts/check-boundaries.mjs && turbo run build typecheck test check:package",
+    "check": "node --test scripts/check-boundaries.test.mjs && node scripts/check-boundaries.mjs && turbo run build typecheck test check:package",
     "changeset": "changeset",
     "new-module": "node scripts/new-module/index.mjs",
     "release:plan": "turbo run build && changeset publish-plan",

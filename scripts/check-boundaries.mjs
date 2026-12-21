@@ -10,7 +10,7 @@
 //
 // Tests (*.test.ts) are exempt.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,47 +33,55 @@ const RULES = {
 // Areas whose files anyone allowed may import directly (internal helpers).
 const OPEN_AREAS = new Set(["node"]);
 
-const files = walk(src).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
-const problems = [];
+export function findProblems(srcDir) {
+  const sourceRoot = resolve(srcDir);
+  const files = walk(sourceRoot).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
+  const problems = [];
 
-for (const file of files) {
-  const from = relative(src, file);
-  const area = areaOf(from);
-  const rule = RULES[area.startsWith("modules/") ? "module" : area];
-  if (!rule) {
-    problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
-    continue;
-  }
-  const allowedModules = area.startsWith("modules/") ? declaredModules(area) : [];
-
-  for (const specifier of importsOf(readFileSync(file, "utf8"))) {
-    if (!specifier.startsWith(".")) {
-      const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
-      if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
+  for (const file of files) {
+    const from = relative(sourceRoot, file);
+    const area = areaOf(from);
+    const rule = RULES[area.startsWith("modules/") ? "module" : area];
+    if (!rule) {
+      problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
       continue;
     }
-    const target = relative(src, resolve(dirname(file), specifier)).replace(/\.js$/, ".ts");
-    const targetArea = areaOf(target);
-    if (targetArea === area) continue;
+    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : [];
 
-    const isModule = targetArea.startsWith("modules/");
-    const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
-    if (!permitted) {
-      problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
-      continue;
-    }
-    const publicEntry = `${targetArea}/index.ts`;
-    if (!OPEN_AREAS.has(targetArea) && target !== publicEntry && target !== `${targetArea}/index.tsx`) {
-      problems.push(`${from}: imports ${target} directly. Import from ${publicEntry} instead`);
+    for (const specifier of importsOf(readFileSync(file, "utf8"))) {
+      if (!specifier.startsWith(".")) {
+        const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
+        if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
+        continue;
+      }
+      const target = relative(sourceRoot, resolve(dirname(file), specifier)).replace(/\.js$/, ".ts");
+      const targetArea = areaOf(target);
+      if (targetArea === area) continue;
+
+      const isModule = targetArea.startsWith("modules/");
+      const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
+      if (!permitted) {
+        problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
+        continue;
+      }
+      const publicEntry = `${targetArea}/index.ts`;
+      if (!OPEN_AREAS.has(targetArea) && target !== publicEntry && target !== `${targetArea}/index.tsx`) {
+        problems.push(`${from}: imports ${target} directly. Import from ${publicEntry} instead`);
+      }
     }
   }
+
+  return { files, problems };
 }
 
-if (problems.length > 0) {
-  console.error(`Boundary check failed:\n${problems.map((p) => `  ${p}`).join("\n")}`);
-  process.exit(1);
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+  const { files, problems } = findProblems(src);
+  if (problems.length > 0) {
+    console.error(`Boundary check failed:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`Boundaries OK (${files.length} files).`);
 }
-console.log(`Boundaries OK (${files.length} files).`);
 
 function areaOf(path) {
   const parts = path.split("/");
@@ -82,8 +90,8 @@ function areaOf(path) {
   return parts[0];
 }
 
-function declaredModules(area) {
-  const index = readFileSync(join(src, area, "index.ts"), "utf8");
+function declaredModules(sourceRoot, area) {
+  const index = readFileSync(join(sourceRoot, area, "index.ts"), "utf8");
   return ["requires", "enhances"].flatMap((key) => {
     const list = new RegExp(`${key}:\\s*\\[([^\\]]*)\\]`).exec(index)?.[1] ?? "";
     return [...list.matchAll(/["']([^"']+)["']/g)].map((match) => match[1]);
