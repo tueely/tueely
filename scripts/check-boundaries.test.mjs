@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { findProblems } from "./check-boundaries.mjs";
@@ -18,6 +19,23 @@ function inspect(files) {
     rmSync(src, { recursive: true });
   }
 }
+
+test("the CLI still rejects forbidden imports through a symlinked checkout", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "tueely-cli-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const checkout = join(root, "checkout");
+  const alias = join(root, "alias");
+  const core = join(checkout, "packages/tueely/src/core");
+  mkdirSync(core, { recursive: true });
+  mkdirSync(join(checkout, "scripts"));
+  copyFileSync(new URL("./check-boundaries.mjs", import.meta.url), join(checkout, "scripts/check-boundaries.mjs"));
+  writeFileSync(join(core, "index.ts"), 'import "react";\n');
+  symlinkSync(checkout, alias, "junction");
+
+  const result = spawnSync(process.execPath, [join(alias, "scripts/check-boundaries.mjs")], { encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /imports "react", which core may not use/);
+});
 
 test("reports React imports from core", () => {
   const { problems } = inspect({ "core/index.ts": 'import React from "react";\n' });

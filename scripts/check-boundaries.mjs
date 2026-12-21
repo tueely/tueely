@@ -10,9 +10,9 @@
 //
 // Tests (*.test.ts) are exempt.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const src = fileURLToPath(new URL("../packages/tueely/src/", import.meta.url));
 
@@ -74,7 +74,7 @@ export function findProblems(srcDir) {
   return { files, problems };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
   const { files, problems } = findProblems(src);
   if (problems.length > 0) {
     console.error(`Boundary check failed:\n${problems.map((p) => `  ${p}`).join("\n")}`);
