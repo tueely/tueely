@@ -3,16 +3,16 @@
 //
 // Each folder under packages/tueely/src may import only from the folders
 // listed for it below, and only through their public entries: index.ts,
-// and for a module also server.ts and ui.tsx, for the admin server.ts. A
+// plus server.ts and ui.tsx for a module and server.ts for the admin. A
 // module can use core's public API, never core's internals. A module may
 // import another module only if it lists that module in `requires` or
-// `enhances`. And
-// each folder may only use the outside packages listed for it, so core
-// stays free of React and Node, and the Worker never pulls in Node code.
+// `enhances`. And each folder may only use the outside packages listed for
+// it, so core stays free of React and Node, and the Worker never pulls in
+// Node code.
 //
 // Tests (*.test.ts) are exempt.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,49 +43,57 @@ const OPEN_AREAS = new Set(["node"]);
 // and sites, as tueely/<module>/server and tueely/<module>/ui.
 const ENTRIES = { module: ["index", "server", "ui"], admin: ["index", "server"] };
 
-const files = walk(src).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
-const problems = [];
+export function findProblems(srcDir) {
+  const sourceRoot = resolve(srcDir);
+  const files = walk(sourceRoot).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
+  const problems = [];
 
-for (const file of files) {
-  const from = relative(src, file);
-  const area = areaOf(from);
-  const rule = RULES[area.startsWith("modules/") ? "module" : area];
-  if (!rule) {
-    problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
-    continue;
-  }
-  const allowedModules = area.startsWith("modules/") ? declaredModules(area) : [];
-
-  for (const specifier of importsOf(readFileSync(file, "utf8"))) {
-    if (!specifier.startsWith(".")) {
-      const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
-      if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
+  for (const file of files) {
+    const from = relative(sourceRoot, file);
+    const area = areaOf(from);
+    const rule = RULES[area.startsWith("modules/") ? "module" : area];
+    if (!rule) {
+      problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
       continue;
     }
-    const target = relative(src, resolve(dirname(file), specifier)).replace(/\.js$/, ".ts");
-    const targetArea = areaOf(target);
-    if (targetArea === area) continue;
+    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : [];
 
-    const isModule = targetArea.startsWith("modules/");
-    const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
-    if (!permitted) {
-      problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
-      continue;
-    }
-    const entries = (isModule ? ENTRIES.module : ENTRIES[targetArea]) ?? ["index"];
-    // Imports name the built file, "./ui.js", so a .tsx entry shows here as .ts too.
-    const isEntry = entries.some((name) => target === `${targetArea}/${name}.ts`);
-    if (!OPEN_AREAS.has(targetArea) && !isEntry) {
-      problems.push(`${from}: imports ${target} directly. Import from ${entries.map((name) => `${targetArea}/${name}.ts`).join(" or ")} instead`);
+    for (const specifier of importsOf(readFileSync(file, "utf8"))) {
+      if (!specifier.startsWith(".")) {
+        const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
+        if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
+        continue;
+      }
+      const target = relative(sourceRoot, resolve(dirname(file), specifier)).replace(/\.js$/, ".ts");
+      const targetArea = areaOf(target);
+      if (targetArea === area) continue;
+
+      const isModule = targetArea.startsWith("modules/");
+      const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
+      if (!permitted) {
+        problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
+        continue;
+      }
+      const entries = (isModule ? ENTRIES.module : ENTRIES[targetArea]) ?? ["index"];
+      // Imports name the built file, "./ui.js", so a .tsx entry shows here as .ts too.
+      const isEntry = entries.some((name) => target === `${targetArea}/${name}.ts`);
+      if (!OPEN_AREAS.has(targetArea) && !isEntry) {
+        problems.push(`${from}: imports ${target} directly. Import from ${entries.map((name) => `${targetArea}/${name}.ts`).join(" or ")} instead`);
+      }
     }
   }
+
+  return { files, problems };
 }
 
-if (problems.length > 0) {
-  console.error(`Boundary check failed:\n${problems.map((p) => `  ${p}`).join("\n")}`);
-  process.exit(1);
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+  const { files, problems } = findProblems(src);
+  if (problems.length > 0) {
+    console.error(`Boundary check failed:\n${problems.map((p) => `  ${p}`).join("\n")}`);
+    process.exit(1);
+  }
+  console.log(`Boundaries OK (${files.length} files).`);
 }
-console.log(`Boundaries OK (${files.length} files).`);
 
 function areaOf(path) {
   const parts = path.split("/");
@@ -94,8 +102,8 @@ function areaOf(path) {
   return parts[0];
 }
 
-function declaredModules(area) {
-  const index = readFileSync(join(src, area, "index.ts"), "utf8");
+function declaredModules(sourceRoot, area) {
+  const index = readFileSync(join(sourceRoot, area, "index.ts"), "utf8");
   return ["requires", "enhances"].flatMap((key) => {
     const list = new RegExp(`${key}:\\s*\\[([^\\]]*)\\]`).exec(index)?.[1] ?? "";
     return [...list.matchAll(/["']([^"']+)["']/g)].map((match) => match[1]);
