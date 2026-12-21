@@ -1,4 +1,4 @@
-# Tueely
+# Tueely &mdash; Websites, Ordering and Tills for Small Businesses
 
 The open-source package behind Tueely sites: websites, menus and catalogues, online ordering, delivery, bookings, a till and an admin, for small businesses. It runs on Cloudflare Workers with one D1 database per business.
 
