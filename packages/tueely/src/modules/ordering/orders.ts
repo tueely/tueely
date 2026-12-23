@@ -668,6 +668,8 @@ export interface OrderFilter {
   readonly search?: string;
   readonly includeTests?: boolean;
   readonly limit?: number;
+  /** How many to pass over first, for a list shown a page at a time. */
+  readonly offset?: number;
 }
 
 /** Order history, newest first. */
@@ -700,9 +702,9 @@ export async function listOrders(db: Database, filter: OrderFilter): Promise<Ord
     where.push("(code LIKE ? OR customer_name LIKE ? OR customer_email LIKE ? OR receipt_no = ? OR (? != '' AND REPLACE(REPLACE(customer_phone, ' ', ''), '-', '') LIKE ?))");
     values.push(`%${search}%`, `%${search}%`, `%${search}%`, /^\d{1,9}$/.test(search) ? Number(search) : -1, digits.length >= 4 ? digits : "", `%${digits.slice(-9)}%`);
   }
-  values.push(Math.min(Math.max(1, filter.limit ?? 100), 1000));
+  values.push(Math.min(Math.max(1, filter.limit ?? 100), 1000), Math.max(0, filter.offset ?? 0));
   const { results } = await db
-    .prepare(`SELECT * FROM ordering_orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT ?`)
+    .prepare(`SELECT * FROM ordering_orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
     .bind(...values)
     .all<OrderRow>();
   return withLines(db, results);

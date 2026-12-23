@@ -1,11 +1,35 @@
 // Checkout: the cart, pickup or delivery, when, the customer's details, a
 // tip and how to pay. Card orders go on to Stripe's page; the rest go
 // straight to the order's own page.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Form, Link, redirect, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { wordsFor } from "../../../admin/index.js";
+import { fillWords, wordsFor } from "../../../admin/index.js";
+import { formatAddress } from "../../../core/index.js";
 import { clientIp, getPageMeta, getTueely, overLimit } from "../../../server/index.js";
-import { Button, buttonClass, Field, formatPrice, Input, Notice, TextArea } from "../../../ui/index.js";
+import {
+  Button,
+  buttonClass,
+  Choice,
+  ChoiceCard,
+  ChoiceGroup,
+  Field,
+  formatPrice,
+  IconCalendarDays,
+  IconCheck,
+  IconClock,
+  IconCreditCard,
+  IconLock,
+  IconShoppingBag,
+  IconTruck,
+  IconWallet,
+  Input,
+  Notice,
+  PageHeader,
+  Select,
+  TextArea,
+  useAnswer,
+} from "../../../ui/index.js";
+import { Stepper } from "../cart-panel.js";
 import { cartForServer, useCart } from "../cart.js";
 import {
   createCheckoutSession,
@@ -25,17 +49,20 @@ import {
   type OrderWithLines,
   type StripeLine,
 } from "../server.js";
+import { TotalsList, type TotalRow } from "../totals-list.js";
 import type { CartPricing } from "./api-cart.js";
 
 const WORDS = [
   "ordering.checkout.title",
   "ordering.cart.title",
   "ordering.cart.empty",
+  "ordering.cart.emptyHint",
   "ordering.cart.browse",
   "ordering.cart.remove",
   "ordering.cart.less",
   "ordering.cart.more",
   "ordering.cart.checking",
+  "ordering.checkout.addMore",
   "ordering.checkout.how",
   "ordering.fulfillment.pickup",
   "ordering.fulfillment.delivery",
@@ -47,6 +74,8 @@ const WORDS = [
   "ordering.checkout.when",
   "ordering.checkout.asap",
   "ordering.checkout.later",
+  "ordering.checkout.laterAbout",
+  "ordering.checkout.needAddress",
   "ordering.checkout.day",
   "ordering.checkout.time",
   "ordering.checkout.noSlots",
@@ -61,6 +90,7 @@ const WORDS = [
   "ordering.checkout.noTip",
   "ordering.checkout.pay",
   "ordering.payment.card",
+  "ordering.payment.cardAbout",
   "ordering.payment.in_store",
   "ordering.payment.atDoor",
   "ordering.checkout.place",
@@ -98,6 +128,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     accepting: config.accepting,
     pauseMessage: config.pauseMessage || site.t("ordering.paused"),
     pickup: config.pickup,
+    pickupFrom: site.site.contact?.address ? formatAddress(site.site.contact.address) : null,
+    deliveryAbout: site.t("ordering.checkout.deliveryAbout", { km: config.deliveryRadiusKm }),
     delivery: config.delivery,
     payOnline: config.payOnline,
     payInStore: config.payInStore,
@@ -218,7 +250,7 @@ export default function CheckoutPage() {
   const [payment, setPayment] = useState<"card" | "in_store">(data.payOnline ? "card" : "in_store");
   const [pricing, setPricing] = useState<CartPricing | null>(null);
   const [checking, setChecking] = useState(false);
-  const problemRef = useRef<HTMLDivElement>(null);
+  const answer = useAnswer(result);
 
   const subtotal = pricing?.totals.subtotalMinor ?? cart.subtotalMinor;
   const tipMinor = tip.kind === "percent" ? Math.round((subtotal * tip.percent) / 100) : 0;
@@ -266,259 +298,253 @@ export default function CheckoutPage() {
     }
   }, [pricing, when]);
 
-  useEffect(() => {
-    if (result?.problem) problemRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [result]);
-
-  if (!cart.ready) return <main className="mx-auto max-w-3xl px-6 py-12" aria-busy="true" />;
+  if (!cart.ready) return <main className="min-h-[70vh]" aria-busy="true" />;
 
   if (cart.items.length === 0) {
     return (
-      <main className="mx-auto max-w-3xl px-6 py-12">
-        <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{w["ordering.cart.title"]}</h1>
-        {data.cancelled ? <Notice className="mt-6">{w["ordering.checkout.cancelled"]}</Notice> : null}
-        <p className="mt-6 text-muted-foreground">{w["ordering.cart.empty"]}</p>
-        <Link to={data.catalogHref} className={`${buttonClass("primary", "md")} mt-6`}>
-          {w["ordering.cart.browse"]}
-        </Link>
+      <main className="pb-24">
+        <PageHeader quiet title={w["ordering.cart.empty"]} intro={w["ordering.cart.emptyHint"]}>
+          {data.cancelled ? <Notice>{w["ordering.checkout.cancelled"]}</Notice> : null}
+          <Link to={data.catalogHref} className={`${buttonClass("primary", "lg")} justify-self-start`}>
+            {w["ordering.cart.browse"]}
+          </Link>
+        </PageHeader>
       </main>
     );
   }
 
   const placing = navigation.state === "submitting";
-  const deliveryOk = fulfillment === "pickup" || pricing?.delivery?.ok === true;
+  const isDelivery = fulfillment === "delivery";
+  const deliveryOk = !isDelivery || pricing?.delivery?.ok === true;
   const blocked = !data.accepting || !pricing?.ok || !deliveryOk || Boolean(pricing?.minimum) || Boolean(pricing?.deliveryMinimum) || (when === "asap" && !pricing?.asap.ok);
-  const radio = "size-4 accent-[var(--color-primary)]";
-  const choice = "flex items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm has-[:checked]:border-primary";
+  const payText = (value: "card" | "in_store") => (value === "in_store" && isDelivery ? w["ordering.payment.atDoor"] : w[`ordering.payment.${value}`]);
+  const payIcon = { card: <IconCreditCard className="size-5.5" />, in_store: <IconWallet className="size-5.5" /> };
+  const error = (field: string) => (result?.field === field ? result.problem : undefined);
+  const totals: TotalRow[] = pricing
+    ? [
+        { label: w["ordering.totals.subtotal"], value: money(pricing.totals.subtotalMinor) },
+        ...(isDelivery && pricing.delivery?.ok ? [{ label: w["ordering.totals.delivery"], value: money(pricing.totals.deliveryMinor) }] : []),
+        ...(pricing.totals.taxMinor > 0 ? [{ label: data.taxLine, value: money(pricing.totals.taxMinor) }] : []),
+        ...(pricing.totals.tipMinor > 0 ? [{ label: w["ordering.totals.tip"], value: money(pricing.totals.tipMinor) }] : []),
+        { label: w["ordering.totals.total"], value: money(pricing.totals.totalMinor), strong: true },
+      ]
+    : [];
 
   return (
-    <main className="mx-auto grid max-w-5xl gap-10 px-6 py-12 lg:grid-cols-[1fr_22rem]">
-      <div className="flex flex-col gap-8">
-        <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{w["ordering.checkout.title"]}</h1>
-        {data.cancelled ? <Notice>{w["ordering.checkout.cancelled"]}</Notice> : null}
-        {!data.accepting ? <Notice tone="danger">{data.pauseMessage}</Notice> : null}
-        {data.checkoutNote ? <Notice>{data.checkoutNote}</Notice> : null}
-
-        <Form method="post" className="flex flex-col gap-8" id="checkout">
-          <input type="hidden" name="cart" value={cartKey} />
-          <input type="hidden" name="expectedTotal" value={pricing?.totals.totalMinor ?? ""} />
-          <input type="hidden" name="fulfillment" value={fulfillment} />
-          <input type="hidden" name="when" value={when} />
-          <input type="hidden" name="address" value={fulfillment === "delivery" ? checkedAddress : ""} />
-          <input type="hidden" name="tipMinor" value={tipMinor} />
-          <input type="hidden" name="payment" value={payment} />
-
-          {data.pickup && data.delivery ? (
-            <fieldset className="flex flex-col gap-3">
-              <legend className="mb-2 text-lg font-semibold">{w["ordering.checkout.how"]}</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {(["pickup", "delivery"] as const).map((value) => (
-                  <label key={value} className={choice}>
-                    <input type="radio" className={radio} checked={fulfillment === value} onChange={() => setFulfillment(value)} />
-                    {w[`ordering.fulfillment.${value}`]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+    <main ref={answer} className="pb-20 lg:pb-28">
+      <PageHeader quiet title={w["ordering.checkout.title"]} back={{ href: data.catalogHref, label: w["ordering.checkout.addMore"] }} />
+      <div className="site-width grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_25rem] xl:gap-x-24">
+        <div className="grid min-w-0 gap-10">
+          {data.cancelled || !data.accepting || data.checkoutNote ? (
+            <div className="grid gap-3">
+              {data.cancelled ? <Notice>{w["ordering.checkout.cancelled"]}</Notice> : null}
+              {!data.accepting ? <Notice tone="danger">{data.pauseMessage}</Notice> : null}
+              {data.checkoutNote ? <Notice>{data.checkoutNote}</Notice> : null}
+            </div>
           ) : null}
 
-          {fulfillment === "delivery" ? (
-            <section className="flex flex-col gap-3">
-              <h2 className="text-lg font-semibold">{w["ordering.checkout.address"]}</h2>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <Field label={w["ordering.checkout.addressHint"]} className="flex-1" error={pricing?.delivery && !pricing.delivery.ok ? pricing.delivery.message : undefined}>
-                  {(ids) => (
-                    <Input
-                      {...ids}
-                      autoComplete="street-address"
-                      value={address}
-                      onChange={(event) => setAddress(event.target.value)}
-                      onBlur={() => setCheckedAddress(address.trim())}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          setCheckedAddress(address.trim());
-                        }
-                      }}
-                    />
-                  )}
-                </Field>
-                <Button type="button" tone="secondary" onClick={() => setCheckedAddress(address.trim())}>
-                  {w["ordering.checkout.checkAddress"]}
-                </Button>
-              </div>
-              {pricing?.delivery?.ok ? <p className="text-sm text-success">{w["ordering.delivery.ok"].replace("{km}", pricing.delivery.km.toFixed(1))}</p> : null}
-              <Field label={w["ordering.checkout.addressDetails"]}>{(ids) => <Input {...ids} name="addressDetails" maxLength={200} />}</Field>
-            </section>
-          ) : null}
+          {/* What's sent is in the hidden fields. The "choose-" ones only share a name so the arrow keys move between them. */}
+          <Form method="post" className="grid min-w-0 gap-11" id="checkout">
+            <input type="hidden" name="cart" value={cartKey} />
+            <input type="hidden" name="expectedTotal" value={pricing?.totals.totalMinor ?? ""} />
+            <input type="hidden" name="fulfillment" value={fulfillment} />
+            <input type="hidden" name="when" value={when} />
+            <input type="hidden" name="address" value={isDelivery ? checkedAddress : ""} />
+            <input type="hidden" name="tipMinor" value={tipMinor} />
+            <input type="hidden" name="payment" value={payment} />
 
-          <fieldset className="flex flex-col gap-3">
-            <legend className="mb-2 text-lg font-semibold">{w["ordering.checkout.when"]}</legend>
-            <label className={`${choice} ${pricing && !pricing.asap.ok ? "opacity-60" : ""}`}>
-              <input type="radio" className={radio} checked={when === "asap"} disabled={pricing ? !pricing.asap.ok : false} onChange={() => setWhen("asap")} />
-              <span className="flex flex-col">
-                <span className="font-medium">{w["ordering.checkout.asap"]}</span>
-                {pricing ? <span className="text-xs text-muted-foreground">{pricing.asap.text}</span> : null}
-              </span>
-            </label>
-            <label className={choice}>
-              <input
-                type="radio"
-                className={radio}
-                checked={when !== "asap"}
-                disabled={days.length === 0}
-                onChange={() => setWhen(chosenDay?.times[0]?.value ?? "asap")}
-              />
-              <span className="font-medium">{w["ordering.checkout.later"]}</span>
-            </label>
-            {when !== "asap" && chosenDay ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={w["ordering.checkout.day"]}>
-                  {(ids) => (
-                    <select
-                      {...ids}
-                      className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
-                      value={chosenDay.date}
-                      onChange={(event) => {
-                        const next = days.find((entry) => entry.date === event.target.value);
-                        setDay(event.target.value);
-                        setWhen(next?.times[0]?.value ?? "asap");
-                      }}
-                    >
-                      {days.map((entry) => (
-                        <option key={entry.date} value={entry.date}>
-                          {entry.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-                <Field label={w["ordering.checkout.time"]}>
-                  {(ids) => (
-                    <select {...ids} className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm" value={when} onChange={(event) => setWhen(event.target.value)}>
-                      {chosenDay.times.map((time) => (
-                        <option key={time.value} value={time.value}>
-                          {time.label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-              </div>
+            {data.pickup && data.delivery ? (
+              <ChoiceGroup legend={w["ordering.checkout.how"]}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <ChoiceCard title={w["ordering.fulfillment.pickup"]} detail={data.pickupFrom} icon={<IconShoppingBag className="size-5.5" />} name="choose-how" value="pickup" checked={!isDelivery} onChange={() => setFulfillment("pickup")} />
+                  <ChoiceCard title={w["ordering.fulfillment.delivery"]} detail={data.deliveryAbout} icon={<IconTruck className="size-5.5" />} name="choose-how" value="delivery" checked={isDelivery} onChange={() => setFulfillment("delivery")} />
+                </div>
+              </ChoiceGroup>
             ) : null}
-            {pricing && days.length === 0 && !pricing.asap.ok ? <p className="text-sm text-muted-foreground">{w["ordering.checkout.noSlots"]}</p> : null}
-          </fieldset>
 
-          <section className="flex flex-col gap-4">
-            <h2 className="text-lg font-semibold">{w["ordering.checkout.contact"]}</h2>
-            <Field label={w["ordering.checkout.name"]} error={result?.field === "name" ? result.problem : undefined}>
-              {(ids) => <Input {...ids} name="name" autoComplete="name" required maxLength={80} />}
-            </Field>
-            <Field label={w["ordering.checkout.phone"]} hint={w["ordering.checkout.phoneHint"]} error={result?.field === "phone" ? result.problem : undefined}>
-              {(ids) => <Input {...ids} name="phone" type="tel" autoComplete="tel" required maxLength={40} />}
-            </Field>
-            <Field
-              label={payment === "card" ? w["ordering.checkout.email"] : `${w["ordering.checkout.email"]} (${w["core.admin.optional"]})`}
-              hint={w["ordering.checkout.emailHint"]}
-              error={result?.field === "email" ? result.problem : undefined}
-            >
-              {(ids) => <Input {...ids} name="email" type="email" autoComplete="email" required={payment === "card"} maxLength={120} />}
-            </Field>
-            <Field label={w["ordering.checkout.notes"]}>{(ids) => <TextArea {...ids} name="notes" rows={2} maxLength={500} />}</Field>
-          </section>
+            {isDelivery ? (
+              <ChoiceGroup legend={w["ordering.checkout.address"]}>
+                <div className="grid gap-5">
+                  <Field label={w["ordering.checkout.addressHint"]} error={pricing?.delivery && !pricing.delivery.ok ? pricing.delivery.message : undefined}>
+                    {(ids) => (
+                      <div className="flex gap-2">
+                        <Input
+                          {...ids}
+                          autoComplete="street-address"
+                          value={address}
+                          onChange={(event) => setAddress(event.target.value)}
+                          onBlur={() => setCheckedAddress(address.trim())}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              setCheckedAddress(address.trim());
+                            }
+                          }}
+                        />
+                        <Button type="button" tone="secondary" className="shrink-0" onClick={() => setCheckedAddress(address.trim())}>
+                          {w["ordering.checkout.checkAddress"]}
+                        </Button>
+                      </div>
+                    )}
+                  </Field>
+                  {pricing?.delivery?.ok ? (
+                    <p role="status" className="-mt-2 flex items-center gap-2 text-[0.9375rem] font-semibold text-success">
+                      <IconCheck className="size-5 shrink-0" />
+                      {fillWords(w["ordering.delivery.ok"], { km: pricing.delivery.km.toFixed(1) })}
+                    </p>
+                  ) : null}
+                  <Field label={w["ordering.checkout.addressDetails"]}>{(ids) => <Input {...ids} name="addressDetails" maxLength={200} />}</Field>
+                </div>
+              </ChoiceGroup>
+            ) : null}
 
-          {data.tipPercents.length > 0 ? (
-            <fieldset className="flex flex-col gap-3">
-              <legend className="mb-2 text-lg font-semibold">{w["ordering.checkout.tip"]}</legend>
-              <div className="flex flex-wrap gap-2">
-                <label className={choice}>
-                  <input type="radio" className={radio} checked={tip.kind === "none"} onChange={() => setTip({ kind: "none" })} />
-                  {w["ordering.checkout.noTip"]}
-                </label>
-                {data.tipPercents.map((percent) => (
-                  <label key={percent} className={choice}>
-                    <input type="radio" className={radio} checked={tip.kind === "percent" && tip.percent === percent} onChange={() => setTip({ kind: "percent", percent })} />
-                    {percent}% · {money(Math.round((subtotal * percent) / 100))}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          ) : null}
-
-          {data.payOnline && data.payInStore ? (
-            <fieldset className="flex flex-col gap-3">
-              <legend className="mb-2 text-lg font-semibold">{w["ordering.checkout.pay"]}</legend>
+            <ChoiceGroup legend={w["ordering.checkout.when"]}>
               <div className="grid gap-3 sm:grid-cols-2">
-                {(["card", "in_store"] as const).map((value) => (
-                  <label key={value} className={choice}>
-                    <input type="radio" className={radio} checked={payment === value} onChange={() => setPayment(value)} />
-                    {value === "in_store" && fulfillment === "delivery" ? w["ordering.payment.atDoor"] : w[`ordering.payment.${value}`]}
-                  </label>
-                ))}
+                <ChoiceCard title={w["ordering.checkout.asap"]} detail={pricing?.asap.text} icon={<IconClock className="size-5.5" />} name="choose-when" value="asap" checked={when === "asap"} disabled={pricing ? !pricing.asap.ok : false} onChange={() => setWhen("asap")} />
+                <ChoiceCard
+                  title={w["ordering.checkout.later"]}
+                  detail={w["ordering.checkout.laterAbout"]}
+                  icon={<IconCalendarDays className="size-5.5" />}
+                  name="choose-when"
+                  value="later"
+                  checked={when !== "asap"}
+                  disabled={days.length === 0}
+                  onChange={() => setWhen(chosenDay?.times[0]?.value ?? "asap")}
+                />
               </div>
-            </fieldset>
-          ) : null}
-        </Form>
-      </div>
+              {when !== "asap" && chosenDay ? (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Field label={w["ordering.checkout.day"]}>
+                    {(ids) => (
+                      <Select
+                        {...ids}
+                        value={chosenDay.date}
+                        onChange={(event) => {
+                          const next = days.find((entry) => entry.date === event.target.value);
+                          setDay(event.target.value);
+                          setWhen(next?.times[0]?.value ?? "asap");
+                        }}
+                      >
+                        {days.map((entry) => (
+                          <option key={entry.date} value={entry.date}>
+                            {entry.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label={w["ordering.checkout.time"]}>
+                    {(ids) => (
+                      <Select {...ids} value={when} onChange={(event) => setWhen(event.target.value)}>
+                        {chosenDay.times.map((time) => (
+                          <option key={time.value} value={time.value}>
+                            {time.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </Field>
+                </div>
+              ) : null}
+              {pricing && days.length === 0 && !pricing.asap.ok ? <p className="mt-3 text-[0.9375rem] text-muted-foreground">{w["ordering.checkout.noSlots"]}</p> : null}
+            </ChoiceGroup>
 
-      <aside className="flex flex-col gap-4 lg:sticky lg:top-6 lg:self-start">
-        <section className="rounded-2xl border border-border bg-card p-5">
-          <h2 className="text-lg font-semibold">{w["ordering.cart.title"]}</h2>
-          <ul className="mt-4 flex flex-col divide-y divide-border">
+            <ChoiceGroup legend={w["ordering.checkout.contact"]}>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field label={w["ordering.checkout.name"]} error={error("name")} className="sm:col-span-2">
+                  {(ids) => <Input {...ids} name="name" autoComplete="name" required maxLength={80} />}
+                </Field>
+                <Field label={w["ordering.checkout.phone"]} hint={w["ordering.checkout.phoneHint"]} error={error("phone")}>
+                  {(ids) => <Input {...ids} name="phone" type="tel" autoComplete="tel" required maxLength={40} />}
+                </Field>
+                <Field label={payment === "card" ? w["ordering.checkout.email"] : `${w["ordering.checkout.email"]} (${w["core.admin.optional"]})`} hint={w["ordering.checkout.emailHint"]} error={error("email")}>
+                  {(ids) => <Input {...ids} name="email" type="email" autoComplete="email" required={payment === "card"} maxLength={120} />}
+                </Field>
+                <Field label={w["ordering.checkout.notes"]} className="sm:col-span-2">
+                  {(ids) => <TextArea {...ids} name="notes" rows={2} maxLength={500} />}
+                </Field>
+              </div>
+            </ChoiceGroup>
+
+            {data.tipPercents.length > 0 ? (
+              <ChoiceGroup legend={w["ordering.checkout.tip"]}>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(4.75rem,1fr))] gap-2 sm:max-w-lg">
+                  <Choice name="choose-tip" value="0" checked={tip.kind === "none"} onChange={() => setTip({ kind: "none" })} className="min-h-14 px-2!">
+                    {w["ordering.checkout.noTip"]}
+                  </Choice>
+                  {data.tipPercents.map((percent) => (
+                    <Choice key={percent} name="choose-tip" value={percent} checked={tip.kind === "percent" && tip.percent === percent} onChange={() => setTip({ kind: "percent", percent })} className="type-figures min-h-14 flex-col px-2! leading-tight">
+                      {percent}%<span className="text-[0.8125rem] font-normal opacity-75">{money(Math.round((subtotal * percent) / 100))}</span>
+                    </Choice>
+                  ))}
+                </div>
+              </ChoiceGroup>
+            ) : null}
+
+            <ChoiceGroup legend={w["ordering.checkout.pay"]} error={error("payment")}>
+              {data.payOnline && data.payInStore ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(["card", "in_store"] as const).map((value) => (
+                    <ChoiceCard key={value} name="choose-pay" value={value} title={payText(value)} icon={payIcon[value]} checked={payment === value} onChange={() => setPayment(value)} />
+                  ))}
+                </div>
+              ) : (
+                <p className="flex items-center gap-3 font-semibold">
+                  <span className="text-muted-foreground">{payIcon[payment]}</span>
+                  {payText(payment)}
+                </p>
+              )}
+            </ChoiceGroup>
+          </Form>
+        </div>
+
+        <aside className="grid gap-6 rounded-card bg-muted p-5 sm:p-7 lg:sticky lg:top-28">
+          <h2 className="display-sm">{w["ordering.cart.title"]}</h2>
+          <ul className="border-t border-foreground/15">
             {cart.items.map((item) => (
-              <li key={item.key} className={`flex flex-col gap-2 py-3 ${pricing?.problemItem === item.itemId ? "text-danger" : ""}`}>
-                <div className="flex items-start justify-between gap-3 text-sm">
-                  <span>
-                    <span className="font-medium">{item.name}</span>
-                    {item.optionText ? <span className="block text-xs text-muted-foreground">{item.optionText}</span> : null}
-                    {item.notes ? <span className="block text-xs italic text-muted-foreground">{item.notes}</span> : null}
-                  </span>
-                  <span className="shrink-0">{money(item.unitPriceMinor * item.quantity)}</span>
+              <li key={item.key} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 border-b border-foreground/15 py-4 ${pricing?.problemItem === item.itemId ? "text-danger" : ""}`}>
+                <div className="min-w-0">
+                  <p className="font-semibold leading-snug">{item.name}</p>
+                  {item.optionText ? <p className="mt-0.5 text-sm text-muted-foreground">{item.optionText}</p> : null}
+                  {item.notes ? <p className="mt-0.5 text-sm italic text-muted-foreground">{item.notes}</p> : null}
                 </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" className={buttonClass("secondary", "sm")} aria-label={w["ordering.cart.less"]} onClick={() => cart.setQuantity(item.key, item.quantity - 1)}>
-                    −
-                  </button>
-                  <span className="w-6 text-center text-sm">{item.quantity}</span>
-                  <button type="button" className={buttonClass("secondary", "sm")} aria-label={w["ordering.cart.more"]} onClick={() => cart.setQuantity(item.key, item.quantity + 1)}>
-                    +
-                  </button>
-                  <button type="button" className="ml-auto text-xs text-muted-foreground underline-offset-4 hover:underline" onClick={() => cart.remove(item.key)}>
-                    {w["ordering.cart.remove"]}
-                  </button>
-                </div>
+                <p className="type-figures text-right font-semibold">{money(item.unitPriceMinor * item.quantity)}</p>
+                <Stepper
+                  quantity={item.quantity}
+                  less={`${w["ordering.cart.less"]}: ${item.name}`}
+                  more={`${w["ordering.cart.more"]}: ${item.name}`}
+                  onChange={(quantity) => cart.setQuantity(item.key, quantity)}
+                  className="bg-card"
+                />
+                <button type="button" className="tap-box cursor-pointer justify-self-end text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => cart.remove(item.key)}>
+                  {w["ordering.cart.remove"]}
+                </button>
               </li>
             ))}
           </ul>
-          {pricing?.problem ? <Notice tone="danger" className="mt-3">{pricing.problem}</Notice> : null}
-          {pricing?.minimum ? <Notice tone="danger" className="mt-3">{pricing.minimum}</Notice> : null}
-          {pricing?.deliveryMinimum ? <Notice tone="danger" className="mt-3">{pricing.deliveryMinimum}</Notice> : null}
-          {pricing ? (
-            <dl className="mt-4 flex flex-col gap-1.5 border-t border-border pt-4 text-sm">
-              <Row label={w["ordering.totals.subtotal"]} value={money(pricing.totals.subtotalMinor)} />
-              {fulfillment === "delivery" && pricing.delivery?.ok ? <Row label={w["ordering.totals.delivery"]} value={money(pricing.totals.deliveryMinor)} /> : null}
-              {pricing.totals.taxMinor > 0 ? <Row label={data.taxLine} value={money(pricing.totals.taxMinor)} /> : null}
-              {pricing.totals.tipMinor > 0 ? <Row label={w["ordering.totals.tip"]} value={money(pricing.totals.tipMinor)} /> : null}
-              <Row label={w["ordering.totals.total"]} value={money(pricing.totals.totalMinor)} strong />
-            </dl>
-          ) : (
-            <p className="mt-4 text-sm text-muted-foreground">{w["ordering.cart.checking"]}</p>
-          )}
-        </section>
-        <div ref={problemRef}>{result?.problem ? <Notice tone="danger">{result.problem}</Notice> : null}</div>
-        <Button form="checkout" size="lg" disabled={blocked || placing || checking}>
-          {placing ? w["ordering.checkout.placing"] : payment === "card" ? w["ordering.checkout.placeAndPay"] : w["ordering.checkout.place"]}
-        </Button>
-      </aside>
+          {pricing ? <TotalsList rows={totals} /> : <p className="text-[0.9375rem] text-muted-foreground">{w["ordering.cart.checking"]}</p>}
+          <div className="grid gap-3 empty:hidden">
+            {[pricing?.problem, pricing?.minimum, pricing?.deliveryMinimum, result?.problem].map((problem) =>
+              problem ? (
+                <Notice key={problem} tone="danger">
+                  {problem}
+                </Notice>
+              ) : null,
+            )}
+          </div>
+          <div className="grid gap-3">
+            <Button form="checkout" size="lg" className="w-full" disabled={blocked || placing || checking}>
+              {payment === "card" ? <IconLock className="size-4.5" /> : null}
+              {placing ? w["ordering.checkout.placing"] : payment === "card" ? w["ordering.checkout.placeAndPay"] : w["ordering.checkout.place"]}
+            </Button>
+            {isDelivery && !pricing?.delivery ? (
+              <p className="text-center text-sm text-muted-foreground">{w["ordering.checkout.needAddress"]}</p>
+            ) : payment === "card" ? (
+              <p className="text-center text-sm text-muted-foreground">{w["ordering.payment.cardAbout"]}</p>
+            ) : null}
+          </div>
+        </aside>
+      </div>
     </main>
-  );
-}
-
-function Row({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className={`flex items-center justify-between gap-3 ${strong ? "mt-1 border-t border-border pt-2 text-base font-semibold" : "text-muted-foreground"}`}>
-      <dt>{label}</dt>
-      <dd className={strong ? "text-foreground" : ""}>{value}</dd>
-    </div>
   );
 }

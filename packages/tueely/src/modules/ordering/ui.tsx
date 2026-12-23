@@ -1,13 +1,16 @@
 // What the catalog's pages show when ordering is on: an add button on each
-// item, a dialog for its choices, and a bar with the cart that stays at
-// the bottom of the screen. Other modules and sites import these from here.
+// item, and a dialog for its choices. Other modules and sites import these,
+// and the cart's own parts, from here.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Button, buttonClass, formatPrice, TextArea } from "../../ui/index.js";
+import { Button, buttonClass, formatPrice, IconButton, IconCheck, IconClose, IconPlus, TextArea } from "../../ui/index.js";
 import { useCart } from "./cart.js";
+import { recentText, Stepper, useFrameCart } from "./cart-panel.js";
 
 export { cartForServer, lineKey, useCart } from "./cart.js";
 export type { Cart, CartItem, RecentOrder } from "./cart.js";
+export { CART_WORDS, CartButton, CartPanel, CartStrip, Stepper, useFrameCart } from "./cart-panel.js";
+export type { CartFrame, StepperProps } from "./cart-panel.js";
 
 /** The words the components need, from the loader: wordsFor(site.t, ORDERING_UI_WORDS). */
 export const ORDERING_UI_WORDS = [
@@ -23,6 +26,8 @@ export const ORDERING_UI_WORDS = [
   "ordering.chooseBetween",
   "ordering.required",
   "ordering.itemNotes",
+  "ordering.cart.less",
+  "ordering.cart.more",
   "ordering.close",
   "ordering.activeOrder",
   "ordering.activeOrderLink",
@@ -54,13 +59,16 @@ export interface AddToCartProps {
   readonly locale: string;
   /** Ordering paused: the button shows, switched off. */
   readonly paused?: boolean;
+  /** "plus" is a small round button for a list; "button" says what it does. Default "button". */
+  readonly look?: "button" | "plus";
+  readonly size?: "sm" | "md" | "lg";
   readonly className?: string;
 }
 
 const fill = (text: string, values: Readonly<Record<string, string | number>>) => text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
 
 /** "Add": straight into the cart, or a dialog first when the item has choices. */
-export function AddToCart({ item, words, currency, locale, paused = false, className }: AddToCartProps) {
+export function AddToCart({ item, words, currency, locale, paused = false, look = "button", size = "sm", className }: AddToCartProps) {
   const cart = useCart();
   const [added, setAdded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -71,32 +79,38 @@ export function AddToCart({ item, words, currency, locale, paused = false, class
   }, [added]);
 
   if (item.isSoldOut) {
-    return (
-      <span className={`text-xs font-medium text-muted-foreground ${className ?? ""}`}>{words["catalog.soldOut"]}</span>
-    );
+    return <span className={`text-sm font-medium text-muted-foreground ${className ?? ""}`}>{words["catalog.soldOut"]}</span>;
   }
   const hasChoices = item.groups.some((group) => group.options.length > 0);
+  const shared = {
+    type: "button" as const,
+    disabled: paused || !cart.ready,
+    title: paused ? words["ordering.paused"] : undefined,
+    "aria-label": `${words["ordering.addToCart"]}: ${item.name}`,
+    onClick: () => {
+      if (hasChoices) {
+        setOpen(true);
+        return;
+      }
+      cart.add({ itemId: item.id, name: item.name, unitPriceMinor: item.priceMinor, optionIds: [], optionText: "", notes: "" });
+      setAdded(true);
+    },
+  };
   return (
     <>
-      <Button
-        type="button"
-        size="sm"
-        tone={added ? "secondary" : "primary"}
-        disabled={paused || !cart.ready}
-        title={paused ? words["ordering.paused"] : undefined}
-        className={className}
-        aria-label={`${words["ordering.addToCart"]}: ${item.name}`}
-        onClick={() => {
-          if (hasChoices) {
-            setOpen(true);
-            return;
-          }
-          cart.add({ itemId: item.id, name: item.name, unitPriceMinor: item.priceMinor, optionIds: [], optionText: "", notes: "" });
-          setAdded(true);
-        }}
-      >
-        {added ? words["ordering.added"] : words["ordering.add"]}
-      </Button>
+      {look === "plus" ? (
+        <IconButton {...shared} tone="primary" className={`${added ? "bg-success! text-success-foreground!" : ""} ${className ?? ""}`}>
+          {added ? <IconCheck /> : <IconPlus />}
+        </IconButton>
+      ) : (
+        <Button {...shared} size={size} tone="primary" className={`${added ? "bg-success! text-success-foreground!" : ""} ${className ?? ""}`}>
+          {added ? <IconCheck className="size-[1.1em]" /> : <IconPlus className="size-[1.1em]" />}
+          {added ? words["ordering.added"] : words["ordering.add"]}
+        </Button>
+      )}
+      <span role="status" className="sr-only">
+        {added ? `${words["ordering.added"]}: ${item.name}` : ""}
+      </span>
       {open ? (
         <ChoicesDialog
           item={item}
@@ -175,11 +189,14 @@ export function ChoicesDialog({ item, words, currency, locale, onClose, onAdd }:
       onClose={onClose}
       onCancel={onClose}
       aria-labelledby={`choices-${item.id}`}
-      className="m-auto w-[min(32rem,calc(100vw-2rem))] rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/40"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="tueely-dialog m-auto w-[min(34rem,calc(100vw-1.5rem))] overflow-hidden rounded-[min(var(--radius-card),1.5rem)] bg-card p-0 text-foreground shadow-2xl"
     >
       <form
         method="dialog"
-        className="flex max-h-[85vh] flex-col"
+        className="flex max-h-[88dvh] flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           if (missing) return;
@@ -187,61 +204,57 @@ export function ChoicesDialog({ item, words, currency, locale, onClose, onAdd }:
           onAdd({ unitPriceMinor: unitPrice, optionIds: chosen.map((option) => option.id), optionText: chosen.map((option) => option.name).join(", "), notes: notes.trim(), quantity });
         }}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border p-5">
-          <h2 id={`choices-${item.id}`} className="text-lg font-semibold">
+        <div className="flex items-start justify-between gap-4 border-b border-border py-4 pl-6 pr-3">
+          <h2 id={`choices-${item.id}`} className="display-sm pt-1.5">
             {item.name}
           </h2>
-          <button type="button" onClick={onClose} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
-            {words["ordering.close"]}
-          </button>
+          <IconButton aria-label={words["ordering.close"]} onClick={onClose}>
+            <IconClose />
+          </IconButton>
         </div>
-        <div className="flex flex-col gap-5 overflow-y-auto p-5">
+        <div className="flex flex-col gap-7 overflow-y-auto overscroll-contain px-6 py-6">
           {item.groups.map((group) => (
-            <fieldset key={group.id} className="flex flex-col gap-2">
-              <legend className="mb-1 flex w-full items-baseline justify-between gap-2 text-sm font-semibold">
-                <span>{group.name}</span>
-                <span className="text-xs font-normal text-muted-foreground">
+            <fieldset key={group.id}>
+              <legend className="flex w-full items-baseline justify-between gap-3">
+                <span className="font-bold">{group.name}</span>
+                <span className="text-sm text-muted-foreground">
                   {rule(group)}
-                  {group.minSelect > 0 ? ` · ${words["ordering.required"]}` : ""}
+                  {group.minSelect > 0 ? `, ${words["ordering.required"].toLowerCase()}` : ""}
                 </span>
               </legend>
-              {group.options.map((option) => (
-                <label key={option.id} className={`flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm ${option.isAvailable ? "" : "opacity-50"}`}>
-                  <span className="flex items-center gap-3">
-                    <input
-                      type={group.maxSelect === 1 ? "radio" : "checkbox"}
-                      name={`group-${group.id}`}
-                      checked={picked.has(option.id)}
-                      disabled={!option.isAvailable}
-                      onChange={() => toggle(group.id, option.id)}
-                      className="size-4 accent-[var(--color-primary)]"
-                    />
-                    {option.name}
-                    {option.isAvailable ? "" : ` · ${words["catalog.soldOut"]}`}
-                  </span>
-                  {option.priceMinor !== 0 ? <span className="text-muted-foreground">+{formatPrice(option.priceMinor, currency, locale)}</span> : null}
-                </label>
-              ))}
+              <div className="mt-2 divide-y divide-border border-y border-border">
+                {group.options.map((option) => (
+                  <label key={option.id} className={`flex items-center justify-between gap-3 py-3 ${option.isAvailable ? "cursor-pointer" : "opacity-50"}`}>
+                    <span className="flex items-center gap-3.5">
+                      <input
+                        type={group.maxSelect === 1 ? "radio" : "checkbox"}
+                        name={`group-${group.id}`}
+                        checked={picked.has(option.id)}
+                        disabled={!option.isAvailable}
+                        onChange={() => toggle(group.id, option.id)}
+                        className="size-5 accent-[var(--color-link)]"
+                      />
+                      <span className="font-medium">
+                        {option.name}
+                        {option.isAvailable ? "" : ` (${words["catalog.soldOut"].toLowerCase()})`}
+                      </span>
+                    </span>
+                    {option.priceMinor !== 0 ? <span className="type-figures text-muted-foreground">+{formatPrice(option.priceMinor, currency, locale)}</span> : null}
+                  </label>
+                ))}
+              </div>
             </fieldset>
           ))}
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
             {words["ordering.itemNotes"]}
-            <TextArea rows={2} maxLength={200} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            <TextArea rows={2} maxLength={200} value={notes} onChange={(event) => setNotes(event.target.value)} className="font-normal" />
           </label>
         </div>
-        <div className="flex items-center justify-between gap-3 border-t border-border p-5">
-          <div className="flex items-center gap-2">
-            <button type="button" className={buttonClass("secondary", "sm")} aria-label="−" onClick={() => setQuantity((value) => Math.max(1, value - 1))}>
-              −
-            </button>
-            <span className="w-8 text-center text-sm font-semibold" aria-live="polite">
-              {quantity}
-            </span>
-            <button type="button" className={buttonClass("secondary", "sm")} aria-label="+" onClick={() => setQuantity((value) => Math.min(99, value + 1))}>
-              +
-            </button>
-          </div>
-          <Button disabled={Boolean(missing)}>{fill(words["ordering.addFor"], { price: formatPrice(unitPrice * quantity, currency, locale) })}</Button>
+        <div className="flex items-center justify-between gap-3 border-t border-border px-6 py-4">
+          <Stepper quantity={quantity} min={1} max={99} less={words["ordering.cart.less"]} more={words["ordering.cart.more"]} onChange={setQuantity} />
+          <Button size="lg" disabled={Boolean(missing)} className="flex-1">
+            {fill(words["ordering.addFor"], { price: formatPrice(unitPrice * quantity, currency, locale) })}
+          </Button>
         </div>
       </form>
     </dialog>
@@ -257,16 +270,22 @@ export interface CartBarProps {
   readonly locale: string;
 }
 
-/** A bar at the bottom of the screen: the cart's count and subtotal, and the way to checkout. */
+/**
+ * A bar at the bottom of the screen: the cart's count and subtotal, and the
+ * way to checkout. For a site with its own frame. With tueely/site's frame
+ * it draws nothing, because the header has the cart already.
+ */
 export function CartBar({ checkoutHref, orderHref, words, currency, locale }: CartBarProps) {
   const cart = useCart();
-  if (!cart.ready) return null;
+  const framed = useFrameCart();
+  if (framed || !cart.ready) return null;
+  const bar = "sticky bottom-0 z-20 mt-8 border-t border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur";
   if (cart.count === 0) {
     if (!cart.recent) return null;
     return (
-      <div className="sticky bottom-0 z-20 mt-8 border-t border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 text-sm">
-          <span>{fill(words["ordering.activeOrder"], { code: cart.recent.code, status: "" }).replace(/:\s*$/, "")}</span>
+      <div className={bar}>
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 text-sm font-medium">
+          <span>{recentText(words["ordering.activeOrder"], cart.recent.code)}</span>
           <Link to={orderHref.replace("__token__", encodeURIComponent(cart.recent.token))} className={buttonClass("secondary", "sm")}>
             {words["ordering.activeOrderLink"]}
           </Link>
@@ -275,11 +294,11 @@ export function CartBar({ checkoutHref, orderHref, words, currency, locale }: Ca
     );
   }
   return (
-    <div className="sticky bottom-0 z-20 mt-8 border-t border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur">
+    <div className={bar}>
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-        <span className="text-sm text-foreground">
-          {cart.count === 1 ? words["ordering.cartCountOne"] : fill(words["ordering.cartCount"], { count: cart.count })} ·{" "}
-          <strong>{formatPrice(cart.subtotalMinor, currency, locale)}</strong>
+        <span className="flex items-baseline gap-3 text-sm text-foreground">
+          {cart.count === 1 ? words["ordering.cartCountOne"] : fill(words["ordering.cartCount"], { count: cart.count })}
+          <strong className="type-figures text-base">{formatPrice(cart.subtotalMinor, currency, locale)}</strong>
         </span>
         <Link to={checkoutHref} className={buttonClass("primary", "md")}>
           {words["ordering.viewCart"]}

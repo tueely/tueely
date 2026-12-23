@@ -200,6 +200,15 @@ export interface OptionGroupInput {
   }>;
 }
 
+/** The place after the last item in a category, or after the last category. */
+export async function nextPosition(db: Database, list: { readonly category: string | null } | "categories"): Promise<number> {
+  const row =
+    list === "categories"
+      ? await db.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM catalog_categories").first<{ next: number }>()
+      : await db.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM catalog_items WHERE category_id IS ?").bind(list.category).first<{ next: number }>();
+  return row?.next ?? 1;
+}
+
 export type SaveProblem = "invalid" | "skuTaken" | "barcodeTaken" | "slugTaken" | "notFound";
 
 /**

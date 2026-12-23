@@ -1,9 +1,10 @@
 // The photos: add, caption, feature on the home page, order, hide, delete.
+import { useEffect, useRef, useState } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
-import { formChecked, formText, getTueely, logActivity, readImageField, requireStaff } from "../../../server/index.js";
-import { Badge, Button, Checkbox, Field, ImageField, Input } from "../../../ui/index.js";
-import { addPhoto, deletePhoto, getPhoto, listPhotos, movePhoto, updatePhoto, type PhotoInput } from "../server.js";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, MoveButtons, PhotoField, useAdminWords, wordsFor } from "../../../admin/index.js";
+import { formChecked, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
+import { Badge, Button, Field, IconButton, IconClose, IconPlus, IconStar, Input, Notice, Switch } from "../../../ui/index.js";
+import { addPhoto, deletePhoto, getPhoto, listPhotos, movePhoto, updatePhoto, type GalleryPhoto, type PhotoInput } from "../server.js";
 
 export { AdminErrorBoundary as ErrorBoundary };
 
@@ -11,11 +12,8 @@ const WORDS = [
   "gallery.admin.title",
   "gallery.admin.intro",
   "gallery.admin.add",
+  "gallery.admin.edit",
   "gallery.admin.photo",
-  "gallery.admin.upload",
-  "gallery.admin.url",
-  "gallery.admin.remove",
-  "gallery.admin.photoHint",
   "gallery.admin.alt",
   "gallery.admin.altHint",
   "gallery.admin.caption",
@@ -23,15 +21,13 @@ const WORDS = [
   "gallery.admin.linkHint",
   "gallery.admin.featured",
   "gallery.admin.visible",
-  "gallery.admin.save",
   "gallery.admin.saved",
   "gallery.admin.delete",
   "gallery.admin.deleteConfirm",
-  "gallery.admin.up",
-  "gallery.admin.down",
   "gallery.admin.hidden",
   "gallery.admin.featuredBadge",
   "gallery.admin.empty",
+  "core.nav.close",
 ] as const;
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
@@ -42,7 +38,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 
 type Result = { ok: boolean; message: string };
 
-export async function action({ context, request }: ActionFunctionArgs): Promise<Result> {
+export async function action({ context, request }: ActionFunctionArgs): Promise<Result | null> {
   const staff = await requireStaff(context, request, "gallery.manage");
   const tueely = getTueely(context);
   const { db, site } = tueely;
@@ -51,9 +47,9 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   const fail = (key: string): Result => ({ ok: false, message: site.t(key) });
   const id = formText(form, "id", 40);
 
-  if (intent === "up" || intent === "down") {
-    await movePhoto(db, id, intent === "up" ? -1 : 1);
-    return { ok: true, message: site.t("gallery.admin.saved") };
+  if (intent === "move") {
+    await movePhoto(db, id, formText(form, "by", 3) === "-1" ? -1 : 1);
+    return null;
   }
   if (intent === "delete") {
     const photo = await deletePhoto(db, id);
@@ -66,7 +62,7 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   const current = intent === "save" ? await getPhoto(db, id) : null;
   if (intent === "save" && !current) return fail("gallery.admin.notFound");
   const image = await readImageField(tueely, form, "image", current?.imageUrl ?? null);
-  if (!image.ok) return fail(image.problem === "type" ? "gallery.admin.photoType" : image.problem === "size" ? "gallery.admin.photoSize" : "gallery.admin.photoUrl");
+  if (!image.ok) return { ok: false, message: photoProblem(tueely, image.problem) };
   if (!image.url) return fail("gallery.admin.needPhoto");
   const alt = formText(form, "alt", 200);
   if (!alt) return fail("gallery.admin.needAlt");
@@ -78,7 +74,7 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
     caption: formText(form, "caption", 200) || null,
     linkUrl: link || null,
     isFeatured: formChecked(form, "featured"),
-    isVisible: intent === "add" ? true : formChecked(form, "visible"),
+    isVisible: formChecked(form, "visible"),
   };
   if (intent === "add") {
     await addPhoto(db, input);
@@ -88,85 +84,122 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   return (await updatePhoto(db, id, input)) ? { ok: true, message: site.t("gallery.admin.saved") } : fail("gallery.admin.notFound");
 }
 
+type Words = Awaited<ReturnType<typeof loader>>["words"];
+
 export default function AdminGalleryPage() {
   const { words: w, photos } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const navigation = useNavigation();
-  const busy = navigation.state !== "idle";
-  const imageWords = { upload: w["gallery.admin.upload"], url: w["gallery.admin.url"], remove: w["gallery.admin.remove"], hint: w["gallery.admin.photoHint"] };
+  // The photo being changed, or "new".
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    if (result?.ok) setOpen(null);
+  }, [result]);
+  const editing = photos.find((photo) => photo.id === open) ?? null;
+  const add = (
+    <Button type="button" size={photos.length > 0 ? "md" : "lg"} onClick={() => setOpen("new")}>
+      <IconPlus className="size-4.5" />
+      {w["gallery.admin.add"]}
+    </Button>
+  );
   return (
-    <AdminPage title={w["gallery.admin.title"]} description={w["gallery.admin.intro"]}>
-      <ActionNotice result={result} saved={w["gallery.admin.saved"]} />
-      <AdminSection title={w["gallery.admin.add"]}>
-        {/* A new key after each save empties the form for the next photo. */}
-        <Form key={photos.length} method="post" encType="multipart/form-data" className="grid gap-4 md:grid-cols-2">
-          <input type="hidden" name="intent" value="add" />
-          <ImageField name="image" label={w["gallery.admin.photo"]} current={null} words={imageWords} />
-          <div className="flex flex-col gap-4">
-            <Field label={w["gallery.admin.alt"]} hint={w["gallery.admin.altHint"]}>
-              {(props) => <Input {...props} name="alt" maxLength={200} required />}
-            </Field>
-            <Field label={w["gallery.admin.caption"]}>{(props) => <Input {...props} name="caption" maxLength={200} />}</Field>
-            <Field label={w["gallery.admin.link"]} hint={w["gallery.admin.linkHint"]}>
-              {(props) => <Input {...props} name="link" maxLength={300} placeholder="/menu" />}
-            </Field>
-            <Checkbox name="featured" label={w["gallery.admin.featured"]} />
-            <Button className="self-start" disabled={busy}>
-              {w["gallery.admin.add"]}
-            </Button>
-          </div>
-        </Form>
-      </AdminSection>
-
-      {photos.length === 0 ? <p className="text-muted-foreground">{w["gallery.admin.empty"]}</p> : null}
-      <ul className="flex flex-col gap-4">
-        {photos.map((photo, index) => (
-          <li key={photo.id} className="rounded-card border border-border bg-card p-4">
-            <Form method="post" encType="multipart/form-data" className="grid gap-4 md:grid-cols-[12rem_1fr]">
-              <input type="hidden" name="id" value={photo.id} />
-              <div className="flex flex-col gap-2">
-                <img src={photo.imageUrl} alt={photo.alt} className={`aspect-square w-full rounded-lg object-cover ${photo.isVisible ? "" : "opacity-50"}`} />
-                <span className="flex flex-wrap gap-1.5">
-                  {photo.isFeatured ? <Badge tone="primary">{w["gallery.admin.featuredBadge"]}</Badge> : null}
-                  {!photo.isVisible ? <Badge>{w["gallery.admin.hidden"]}</Badge> : null}
-                </span>
+    <AdminPage title={w["gallery.admin.title"]} description={w["gallery.admin.intro"]} actions={photos.length > 0 ? add : undefined}>
+      <ActionNotice result={open && result && !result.ok ? null : result} saved={w["gallery.admin.saved"]} />
+      {photos.length === 0 ? (
+        <AdminSection flush>
+          <EmptyState action={add}>{w["gallery.admin.empty"]}</EmptyState>
+        </AdminSection>
+      ) : (
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 2xl:grid-cols-5 xl:grid-cols-4">
+          {photos.map((photo, index) => (
+            <li key={photo.id} className="relative flex flex-col overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border bg-card">
+              <button type="button" onClick={() => setOpen(photo.id)} aria-label={`${w["gallery.admin.edit"]}: ${photo.caption ?? photo.alt}`} className="group cursor-pointer overflow-hidden text-left outline-offset-[-3px]">
+                <img src={photo.imageUrl} alt="" loading="lazy" className={`aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${photo.isVisible ? "" : "opacity-40"}`} />
+              </button>
+              <div className="pointer-events-none absolute left-2.5 top-2.5 flex gap-1.5">
+                {photo.isFeatured ? (
+                  <Badge tone="primary">
+                    <IconStar className="mr-1 size-3 fill-current" />
+                    {w["gallery.admin.featuredBadge"]}
+                  </Badge>
+                ) : null}
+                {photo.isVisible ? null : <Badge className="bg-card!">{w["gallery.admin.hidden"]}</Badge>}
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label={w["gallery.admin.alt"]}>{(props) => <Input {...props} name="alt" defaultValue={photo.alt} maxLength={200} required />}</Field>
-                <Field label={w["gallery.admin.caption"]}>{(props) => <Input {...props} name="caption" defaultValue={photo.caption ?? ""} maxLength={200} />}</Field>
-                <Field label={w["gallery.admin.link"]}>{(props) => <Input {...props} name="link" defaultValue={photo.linkUrl ?? ""} maxLength={300} />}</Field>
-                <Field label={w["gallery.admin.url"]}>{(props) => <Input {...props} name="imageUrl" defaultValue={photo.imageUrl} maxLength={500} />}</Field>
-                <Checkbox name="featured" label={w["gallery.admin.featured"]} defaultChecked={photo.isFeatured} />
-                <Checkbox name="visible" label={w["gallery.admin.visible"]} defaultChecked={photo.isVisible} />
-                <div className="flex flex-wrap gap-2 sm:col-span-2">
-                  <Button name="intent" value="save" size="sm" disabled={busy}>
-                    {w["gallery.admin.save"]}
-                  </Button>
-                  <Button name="intent" value="up" size="sm" tone="secondary" disabled={busy || index === 0}>
-                    {w["gallery.admin.up"]}
-                  </Button>
-                  <Button name="intent" value="down" size="sm" tone="secondary" disabled={busy || index === photos.length - 1}>
-                    {w["gallery.admin.down"]}
-                  </Button>
-                  <Button
-                    name="intent"
-                    value="delete"
-                    size="sm"
-                    tone="danger"
-                    className="ml-auto"
-                    disabled={busy}
-                    onClick={(event) => {
-                      if (!window.confirm(w["gallery.admin.deleteConfirm"])) event.preventDefault();
-                    }}
-                  >
-                    {w["gallery.admin.delete"]}
-                  </Button>
-                </div>
+              <div className="flex items-center justify-end gap-1 py-1.5 pl-3.5 pr-1.5 max-sm:flex-wrap max-sm:pt-2.5">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold max-sm:basis-full max-sm:pr-2">{photo.caption ?? photo.alt}</span>
+                <MoveButtons across id={photo.id} name={photo.caption ?? photo.alt} first={index === 0} last={index === photos.length - 1} />
               </div>
-            </Form>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open === "new" || editing ? <PhotoDialog key={open} photo={editing} words={w} problem={result && !result.ok ? result.message : null} onClose={() => setOpen(null)} /> : null}
     </AdminPage>
+  );
+}
+
+/** One photo with everything about it, over the page. */
+function PhotoDialog({ photo, words: w, problem, onClose }: { readonly photo: GalleryPhoto | null; readonly words: Words; readonly problem: string | null; readonly onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const word = useAdminWords();
+  const busy = useNavigation().state !== "idle";
+  // A problem from before it was opened belongs to another photo.
+  const [stale] = useState(problem);
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={photo ? w["gallery.admin.edit"] : w["gallery.admin.add"]}
+      onClose={onClose}
+      onClick={(event) => (event.target === dialog.current ? dialog.current.close() : null)}
+      className="tueely-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-[min(var(--radius-card),1rem)] bg-card p-0 text-foreground shadow-2xl"
+    >
+      <Form method="post" encType="multipart/form-data" preventScrollReset>
+        {photo ? <input type="hidden" name="id" value={photo.id} /> : null}
+        <header className="flex items-center justify-between gap-4 border-b border-border px-5 py-3 sm:px-6">
+          <h2 className="text-lg font-bold">{photo ? w["gallery.admin.edit"] : w["gallery.admin.add"]}</h2>
+          <IconButton aria-label={w["core.nav.close"]} onClick={() => dialog.current?.close()} className="-mr-2">
+            <IconClose className="size-5" />
+          </IconButton>
+        </header>
+        <div className="grid gap-6 p-5 sm:grid-cols-2 sm:p-6">
+          <PhotoField name="image" label={w["gallery.admin.photo"]} current={photo?.imageUrl ?? null} shape="aspect-square" />
+          <div className="grid content-start gap-5">
+            {problem && problem !== stale ? <Notice tone="danger">{problem}</Notice> : null}
+            <Field label={w["gallery.admin.alt"]} hint={w["gallery.admin.altHint"]}>
+              {(ids) => <Input {...ids} name="alt" defaultValue={photo?.alt ?? ""} maxLength={200} required />}
+            </Field>
+            <Field label={w["gallery.admin.caption"]}>{(ids) => <Input {...ids} name="caption" defaultValue={photo?.caption ?? ""} maxLength={200} />}</Field>
+            <Field label={w["gallery.admin.link"]} hint={w["gallery.admin.linkHint"]}>
+              {(ids) => <Input {...ids} name="link" defaultValue={photo?.linkUrl ?? ""} maxLength={300} />}
+            </Field>
+            <Switch name="visible" value="1" label={w["gallery.admin.visible"]} defaultChecked={photo?.isVisible ?? true} />
+            <Switch name="featured" value="1" label={w["gallery.admin.featured"]} defaultChecked={photo?.isFeatured ?? false} />
+          </div>
+        </div>
+        <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5 sm:px-6">
+          <Button name="intent" value={photo ? "save" : "add"} disabled={busy}>
+            {photo ? word("core.admin.save") : w["gallery.admin.add"]}
+          </Button>
+          {photo ? (
+            <Button
+              name="intent"
+              value="delete"
+              tone="ghost"
+              formNoValidate
+              disabled={busy}
+              className="text-danger"
+              onClick={(event) => {
+                if (!window.confirm(w["gallery.admin.deleteConfirm"])) event.preventDefault();
+              }}
+            >
+              {w["gallery.admin.delete"]}
+            </Button>
+          ) : null}
+        </footer>
+      </Form>
+    </dialog>
   );
 }

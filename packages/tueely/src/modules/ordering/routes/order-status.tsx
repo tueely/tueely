@@ -4,27 +4,23 @@
 import { useEffect } from "react";
 import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { wordsFor } from "../../../admin/index.js";
-import { formatAddress } from "../../../core/index.js";
+import { formatAddress, formatPhone, localeRegion, mapSearchUrl, phoneHref } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { Badge, buttonClass, formatPrice, Notice } from "../../../ui/index.js";
+import { Badge, buttonClass, formatPrice, IconMapPin, IconPhone, IconReceipt, MoreLink } from "../../../ui/index.js";
 import { useCart } from "../cart.js";
-import { getCheckoutSession, getOrderByToken, markPaid, orderingConfig, progressSteps, stripeKeys, whenText, type OrderWithLines } from "../server.js";
+import { aroundText, getCheckoutSession, getOrderByToken, markPaid, orderingConfig, progressSteps, stripeKeys, whenText, type OrderWithLines } from "../server.js";
+import { TotalsList, type TotalRow } from "../totals-list.js";
 
 const WORDS = [
   "ordering.order.items",
   "ordering.order.keep",
   "ordering.order.receipt",
   "ordering.order.test",
-  "ordering.order.pickupFrom",
-  "ordering.order.deliverTo",
+  "ordering.order.steps",
   "ordering.order.confirming",
   "ordering.order.notPaid",
   "ordering.order.cancelledNote",
-  "ordering.totals.subtotal",
-  "ordering.totals.discount",
-  "ordering.totals.delivery",
-  "ordering.totals.tip",
-  "ordering.totals.total",
+  "ordering.detail.directions",
   "ordering.mine.title",
 ] as const;
 
@@ -59,6 +55,22 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const steps = progressSteps(order.fulfillment);
   const reached = steps.indexOf(order.status);
 
+  const isLive = order.status === "pending_payment" || order.status === "new" || order.status === "accepted" || order.status === "ready" || order.status === "out_for_delivery";
+  const place = order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : contact?.address ? formatAddress(contact.address) : null;
+  const payment =
+    order.refundedMinor > 0
+      ? site.t("ordering.order.refunded", { amount: money(order.refundedMinor) })
+      : order.paidMinor > 0
+        ? site.t("ordering.order.paid", { amount: money(order.paidMinor) })
+        : order.paymentMethod === "in_store" && order.status !== "cancelled"
+          ? site.t(order.fulfillment === "delivery" ? "ordering.order.payAtDoor" : "ordering.order.payInStore", { amount: money(order.totalMinor) })
+          : null;
+  const facts = [
+    { label: site.t("ordering.order.placed"), text: whenText(site, order.createdAt, now) },
+    place ? { label: site.t(order.fulfillment === "delivery" ? "ordering.order.deliverTo" : "ordering.order.pickupFrom"), text: place } : null,
+    payment ? { label: site.t("ordering.field.payment"), text: payment } : null,
+  ];
+
   return {
     meta: getPageMeta(context, request, { title: site.t("ordering.order.title", { code: order.code }) }),
     words: wordsFor(site.t, WORDS),
@@ -68,37 +80,27 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     thanks: site.t("ordering.order.thanks", { name: order.customerName.split(" ")[0] ?? order.customerName }),
     status: order.status,
     statusText: site.t(statusKey),
-    steps: order.status === "cancelled" || order.status === "expired" || order.channel === "counter" ? [] : steps.map((step, index) => ({ label: site.t(step === "completed" ? `ordering.customerStatus.completed.${order.fulfillment}` : `ordering.customerStatus.${step}`), done: index <= reached })),
-    placed: site.t("ordering.order.placedAt", { time: whenText(site, order.createdAt, now) }),
+    steps: order.status === "cancelled" || order.status === "expired" || order.channel === "counter" ? [] : steps.map((step, index) => ({ label: site.t(step === "completed" ? `ordering.customerStatus.completed.${order.fulfillment}` : `ordering.customerStatus.${step}`), done: index <= reached, isNow: index === reached })),
     promise:
       order.promisedAt && (order.status === "new" || order.status === "accepted" || order.status === "out_for_delivery" || order.status === "pending_payment")
-        ? site.t(order.fulfillment === "delivery" ? "ordering.order.arrivingAt" : "ordering.order.readyAt", { time: whenText(site, order.promisedAt, now) })
+        ? site.t(order.fulfillment === "delivery" ? "ordering.order.arrivingAt" : "ordering.order.readyAt", { time: aroundText(site, order.promisedAt, now) })
         : null,
-    place: order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : contact?.address ? formatAddress(contact.address) : null,
-    isDelivery: order.fulfillment === "delivery",
-    payment:
-      order.refundedMinor > 0
-        ? site.t("ordering.order.refunded", { amount: money(order.refundedMinor) })
-        : order.paidMinor > 0
-          ? site.t("ordering.order.paid", { amount: money(order.paidMinor) })
-          : order.paymentMethod === "in_store" && order.status !== "cancelled"
-            ? site.t(order.fulfillment === "delivery" ? "ordering.order.payAtDoor" : "ordering.order.payInStore", { amount: money(order.totalMinor) })
-            : null,
+    facts: facts.filter((fact) => fact !== null),
+    directions: order.fulfillment === "pickup" && isLive && contact?.address ? mapSearchUrl(contact.address) : null,
     cancelReason: order.cancelReason ? site.t("ordering.order.reason", { reason: order.cancelReason }) : null,
-    questions: contact?.phone ? site.t("ordering.order.questions", { phone: contact.phone }) : null,
+    call: contact?.phone ? { text: site.t("ordering.order.call", { phone: formatPhone(contact.phone, localeRegion(locale)) }), href: phoneHref(contact.phone) } : null,
     lines: order.lines.map((line) => ({ id: line.id, name: line.name, quantity: line.quantity, options: line.options.map((option) => option.name).join(", "), notes: line.notes, total: money(line.lineTotalMinor) })),
     totals: totalsOf(order, money, site.t, config.taxLabel),
     isTest: order.isTest,
-    hasReceipt: order.paidMinor > 0,
-    receiptHref: site.href("ordering.receipt", { token: order.token }),
+    receiptHref: order.paidMinor > 0 ? site.href("ordering.receipt", { token: order.token }) : null,
     ordersHref: site.href("ordering.orders"),
-    live: order.status === "pending_payment" || order.status === "new" || order.status === "accepted" || order.status === "ready" || order.status === "out_for_delivery",
+    live: isLive,
     justPlaced: url.searchParams.has("placed") || url.searchParams.has("paid"),
   };
 }
 
 function totalsOf(order: OrderWithLines, money: (minor: number) => string, t: (key: string, values?: Record<string, string | number>) => string, taxLabel: string) {
-  const rows: Array<{ label: string; value: string; strong?: boolean }> = [{ label: t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
+  const rows: TotalRow[] = [{ label: t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
   if (order.discountMinor > 0) rows.push({ label: t("ordering.totals.discount"), value: `−${money(order.discountMinor)}` });
   if (order.deliveryMinor > 0) rows.push({ label: t("ordering.totals.delivery"), value: money(order.deliveryMinor) });
   if (order.taxMinor > 0) rows.push({ label: t(order.taxIncluded ? "ordering.totals.taxIncluded" : "ordering.totals.tax", { label: taxLabel }), value: money(order.taxMinor) });
@@ -130,83 +132,91 @@ export default function OrderStatusPage() {
 
   const closed = data.status === "cancelled" || data.status === "expired";
   return (
-    <main className="mx-auto flex max-w-2xl flex-col gap-6 px-6 py-12">
-      <header className="flex flex-col gap-2">
-        <p className="text-sm text-muted-foreground">{data.title}</p>
-        <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{closed ? data.statusText : data.justPlaced ? data.thanks : data.statusText}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={closed ? "danger" : data.status === "completed" ? "success" : "primary"}>{data.statusText}</Badge>
-          {data.isTest ? <Badge>{w["ordering.order.test"]}</Badge> : null}
-        </div>
-      </header>
-
-      {data.status === "pending_payment" ? <Notice>{w["ordering.order.confirming"]}</Notice> : null}
-      {data.status === "expired" ? <Notice tone="danger">{w["ordering.order.notPaid"]}</Notice> : null}
-      {data.status === "cancelled" ? (
-        <Notice tone="danger">
-          {w["ordering.order.cancelledNote"]} {data.cancelReason}
-        </Notice>
-      ) : null}
-
-      {data.steps.length > 0 ? (
-        <ol className="grid grid-cols-4 gap-2" aria-label={data.statusText}>
-          {data.steps.map((step) => (
-            <li key={step.label} className="flex flex-col gap-2">
-              <span className={`h-1.5 rounded-full ${step.done ? "bg-primary" : "bg-muted"}`} />
-              <span className={`text-xs ${step.done ? "font-medium text-foreground" : "text-muted-foreground"}`}>{step.label}</span>
-            </li>
-          ))}
-        </ol>
-      ) : null}
-
-      <section className="rounded-2xl border border-border bg-card p-5 text-sm">
-        {data.promise ? <p className="text-base font-semibold text-foreground">{data.promise}</p> : null}
-        <p className="mt-1 text-muted-foreground">{data.placed}</p>
-        {data.place ? (
-          <p className="mt-3">
-            <span className="text-muted-foreground">{data.isDelivery ? w["ordering.order.deliverTo"] : w["ordering.order.pickupFrom"]}: </span>
-            {data.place}
+    <main className="pb-20 pt-6 sm:pt-10 lg:pb-28">
+      <div className="site-width grid gap-12">
+        <section className={`rounded-card p-6 sm:p-10 lg:p-12 ${closed ? "bg-muted" : "bg-primary text-primary-foreground"}`}>
+          <p className="type-figures flex flex-wrap items-center gap-x-4 gap-y-2 font-semibold">
+            {data.title}
+            {data.isTest ? <Badge>{w["ordering.order.test"]}</Badge> : null}
           </p>
-        ) : null}
-        {data.payment ? <p className="mt-3 font-medium">{data.payment}</p> : null}
-        {data.questions ? <p className="mt-3 text-muted-foreground">{data.questions}</p> : null}
-      </section>
+          <h1 className="display-lg mt-3">{!closed && data.justPlaced ? data.thanks : data.statusText}</h1>
+          <div aria-live="polite" className="mt-4 grid max-w-2xl gap-2 text-lg leading-relaxed">
+            {data.promise ? <p className="text-xl font-bold sm:text-2xl">{data.promise}</p> : null}
+            {data.status === "pending_payment" ? <p>{w["ordering.order.confirming"]}</p> : null}
+            {data.status === "expired" ? <p>{w["ordering.order.notPaid"]}</p> : null}
+            {data.status === "cancelled" ? (
+              <p>
+                {w["ordering.order.cancelledNote"]} {data.cancelReason}
+              </p>
+            ) : null}
+          </div>
+          {data.steps.length > 0 ? (
+            <ol aria-label={w["ordering.order.steps"]} className="mt-8 grid grid-cols-4 gap-1.5 sm:mt-10 sm:gap-2.5">
+              {data.steps.map((step) => (
+                <li key={step.label} aria-current={step.isNow ? "step" : undefined} className={`grid content-start gap-2.5 text-[0.8125rem] leading-snug sm:text-[0.9375rem] ${step.done ? "font-bold" : "opacity-65"}`}>
+                  <span aria-hidden="true" className={`h-2 rounded-full ${step.done ? "bg-ink" : "bg-ink/20"}`} />
+                  {step.label}
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5">
-        <h2 className="text-lg font-semibold">{w["ordering.order.items"]}</h2>
-        <ul className="mt-3 flex flex-col divide-y divide-border text-sm">
-          {data.lines.map((line) => (
-            <li key={line.id} className="flex justify-between gap-3 py-2">
-              <span>
-                {line.quantity} × {line.name}
-                {line.options ? <span className="block text-xs text-muted-foreground">{line.options}</span> : null}
-                {line.notes ? <span className="block text-xs italic text-muted-foreground">{line.notes}</span> : null}
-              </span>
-              <span>{line.total}</span>
-            </li>
-          ))}
-        </ul>
-        <dl className="mt-3 flex flex-col gap-1 border-t border-border pt-3 text-sm">
-          {data.totals.map((row) => (
-            <div key={row.label} className={`flex justify-between ${row.strong ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
+        <div className="grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_23rem] xl:gap-x-24">
+          <section>
+            <h2 className="display-sm">{w["ordering.order.items"]}</h2>
+            <ul className="mt-5 border-t-2 border-foreground">
+              {data.lines.map((line) => (
+                <li key={line.id} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 border-b border-border py-4">
+                  <span className="type-number text-xl leading-tight">{line.quantity}</span>
+                  <span>
+                    <span className="font-semibold">{line.name}</span>
+                    {line.options ? <span className="mt-0.5 block text-sm text-muted-foreground">{line.options}</span> : null}
+                    {line.notes ? <span className="mt-0.5 block text-sm italic text-muted-foreground">{line.notes}</span> : null}
+                  </span>
+                  <span className="type-figures font-semibold">{line.total}</span>
+                </li>
+              ))}
+            </ul>
+            <TotalsList rows={data.totals} className="mt-5 sm:ml-auto sm:max-w-xs" />
+          </section>
+
+          <aside className="grid gap-7">
+            <dl className="grid border-t-2 border-foreground">
+              {data.facts.map((fact) => (
+                <div key={fact.label} className="grid gap-0.5 border-b border-border py-4">
+                  <dt className="text-sm text-muted-foreground">{fact.label}</dt>
+                  <dd className="font-semibold leading-snug">{fact.text}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="flex flex-wrap gap-2.5">
+              {data.directions ? (
+                <a href={data.directions} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+                  <IconMapPin className="size-4.5" />
+                  {w["ordering.detail.directions"]}
+                </a>
+              ) : null}
+              {data.call ? (
+                <a href={data.call.href} className={buttonClass("secondary")}>
+                  <IconPhone className="size-4.5" />
+                  {data.call.text}
+                </a>
+              ) : null}
+              {data.receiptHref ? (
+                <Link to={data.receiptHref} className={buttonClass("secondary")}>
+                  <IconReceipt className="size-4.5" />
+                  {w["ordering.order.receipt"]}
+                </Link>
+              ) : null}
             </div>
-          ))}
-        </dl>
-      </section>
-
-      <div className="flex flex-wrap gap-3">
-        {data.hasReceipt ? (
-          <Link to={data.receiptHref} className={buttonClass("secondary", "md")}>
-            {w["ordering.order.receipt"]}
-          </Link>
-        ) : null}
-        <Link to={data.ordersHref} className={buttonClass("ghost", "md")}>
-          {w["ordering.mine.title"]}
-        </Link>
+            <div className="grid justify-items-start gap-4 text-[0.9375rem] text-muted-foreground">
+              {data.live ? <p>{w["ordering.order.keep"]}</p> : null}
+              <MoreLink href={data.ordersHref} label={w["ordering.mine.title"]} className="text-foreground" />
+            </div>
+          </aside>
+        </div>
       </div>
-      {data.live ? <p className="text-xs text-muted-foreground">{w["ordering.order.keep"]}</p> : null}
     </main>
   );
 }

@@ -11,6 +11,7 @@ import {
   localeRegion,
   localMinutes,
   normalizePhone,
+  parseClockTime,
   weekdayOf,
   zonedTime,
   type ResolvedSite,
@@ -38,6 +39,8 @@ export interface Booking {
   readonly phone: string | null;
   readonly email: string | null;
   readonly partySize: number;
+  /** What it's for, on a site with a list of services: "Colour and cut". */
+  readonly service: string | null;
   /** The day and time on the business's clock: "2026-12-24", "19:30". */
   readonly date: string;
   readonly time: string;
@@ -52,6 +55,8 @@ export interface Booking {
 
 export interface BookingSettings {
   readonly open: boolean;
+  /** Off for appointments, where it's always one person. */
+  readonly askParty: boolean;
   readonly maxParty: number;
   readonly daysAhead: number;
   readonly noticeMinutes: number;
@@ -62,8 +67,9 @@ export interface BookingSettings {
 
 export async function bookingSettings(tueely: TueelyServerContext): Promise<BookingSettings> {
   const get = <T>(key: string) => tueely.settings.get<T>(`bookings.${key}`);
-  const [open, maxParty, daysAhead, noticeMinutes, lastMinutes, slotMinutes, note] = await Promise.all([
+  const [open, askParty, maxParty, daysAhead, noticeMinutes, lastMinutes, slotMinutes, note] = await Promise.all([
     get<boolean>("open"),
+    get<boolean>("askParty"),
     get<number>("maxParty"),
     get<number>("daysAhead"),
     get<number>("noticeMinutes"),
@@ -73,6 +79,7 @@ export async function bookingSettings(tueely: TueelyServerContext): Promise<Book
   ]);
   return {
     open: open ?? true,
+    askParty: askParty ?? true,
     maxParty: maxParty ?? 20,
     daysAhead: daysAhead ?? 60,
     noticeMinutes: noticeMinutes ?? 30,
@@ -110,8 +117,8 @@ export function bookingTimes(
 }
 
 export interface BookingCalendar {
-  /** The days with times left, from today. */
-  readonly days: readonly { readonly date: string; readonly label: string; readonly times: number }[];
+  /** The days with times left, from today. `weekday`, `day` and `month` are for a calendar tile: "Thu", "24", "Dec". */
+  readonly days: readonly { readonly date: string; readonly label: string; readonly weekday: string; readonly day: string; readonly month: string; readonly times: number }[];
   /** Lists of times, shared by the days that have the same ones. */
   readonly times: readonly (readonly { readonly value: number; readonly label: string }[])[];
 }
@@ -122,7 +129,9 @@ export function bookingCalendar(site: ResolvedSite, week: WeeklyHours, special: 
   const today = localDate(now, timezone);
   const lists: { value: number; label: string }[][] = [];
   const index = new Map<string, number>();
-  const days: { date: string; label: string; times: number }[] = [];
+  const days: { date: string; label: string; weekday: string; day: string; month: string; times: number }[] = [];
+  const short = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  const [weekday, dayOfMonth, month] = [short({ weekday: "short" }), short({ day: "numeric" }), short({ month: "short" })];
   for (let offset = 0; offset < settings.daysAhead; offset++) {
     const date = addDays(today, offset);
     const times = bookingTimes(rangesOn(date, week, special), date, timezone, settings, now);
@@ -134,7 +143,8 @@ export function bookingCalendar(site: ResolvedSite, week: WeeklyHours, special: 
       index.set(key, at);
     }
     const label = offset === 0 ? site.t("bookings.today") : offset === 1 ? site.t("bookings.tomorrow") : formatDate(date, locale);
-    days.push({ date, label, times: at });
+    const noon = new Date(`${date}T12:00:00Z`);
+    days.push({ date, label, weekday: weekday.format(noon), day: dayOfMonth.format(noon), month: month.format(noon), times: at });
   }
   return { days, times: lists };
 }
@@ -149,6 +159,8 @@ export interface BookingInput {
   /** Minutes after that day's midnight, as the form sends them: "1170". */
   readonly time: string;
   readonly notes: string;
+  /** What it's for, one of the site's services by name. */
+  readonly service?: string;
 }
 
 export interface BookingProblem {
@@ -179,7 +191,7 @@ export async function createBooking(tueely: TueelyServerContext, input: BookingI
   if (!phone) return fail("bookings.problem.phone", "phone");
   const email = input.email.trim().toLowerCase().slice(0, 120);
   if (email && !EMAIL.test(email)) return fail("bookings.problem.email", "email");
-  const party = /^\d{1,4}$/.test(input.party.trim()) ? Number(input.party.trim()) : 0;
+  const party = settings.askParty ? wholeNumber(input.party) : 1;
   if (party < 1 || party > settings.maxParty) return fail("bookings.problem.party", "party", { max: settings.maxParty });
 
   const { timezone } = site.site;
@@ -190,19 +202,79 @@ export async function createBooking(tueely: TueelyServerContext, input: BookingI
   const hours = await getSiteHours(tueely);
   const ranges = hours.week ? rangesOn(input.date, hours.week, hours.special) : [];
   if (ranges.length === 0) return fail("bookings.problem.closedDay", "date");
-  const minutes = /^\d{1,4}$/.test(input.time.trim()) ? Number(input.time.trim()) : -1;
+  const minutes = input.time.trim() ? wholeNumber(input.time, -1) : -1;
   if (!bookingTimes(ranges, input.date, timezone, settings, now).includes(minutes)) return fail("bookings.problem.time", "time");
 
   // Kept as the clock shows it: a slot after midnight is the next day's.
   const startsAt = zonedTime(input.date, minutes, timezone);
   const row = await db
     .prepare(
-      `INSERT INTO bookings_requests (id, name, phone, email, party_size, date, time, starts_at, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO bookings_requests (id, name, phone, email, party_size, service, date, time, starts_at, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     )
-    .bind(newId(), name, phone, email || null, party, localDate(startsAt, timezone), clockTime(localMinutes(startsAt, timezone)), new Date(startsAt).toISOString(), input.notes.trim().slice(0, 500) || null)
+    .bind(
+      newId(),
+      name,
+      phone,
+      email || null,
+      party,
+      input.service?.trim().slice(0, 120) || null,
+      localDate(startsAt, timezone),
+      clockTime(localMinutes(startsAt, timezone)),
+      new Date(startsAt).toISOString(),
+      input.notes.trim().slice(0, 500) || null,
+    )
     .first<BookingRow>();
   return { ok: true, booking: toBooking(row!) };
+}
+
+function wholeNumber(text: string, otherwise = 0): number {
+  return /^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : otherwise;
+}
+
+/**
+ * A booking staff took by phone or in person, or changed. Theirs are
+ * confirmed at once, and can be at any time of day and for any number:
+ * they know what the room can take. `time` is on the clock: "19:30".
+ */
+export async function keepBooking(tueely: TueelyServerContext, input: BookingInput, id: string | null = null): Promise<BookingResult> {
+  const { site, db } = tueely;
+  const fail = (key: string, field: keyof BookingInput): BookingResult => ({ ok: false, problem: { key }, field });
+  const name = input.name.trim().slice(0, 80);
+  if (!name) return fail("bookings.problem.name", "name");
+  const phone = input.phone.trim() ? normalizePhone(input.phone, localeRegion(site.site.locale)) : null;
+  if (input.phone.trim() && !phone) return fail("bookings.problem.phone", "phone");
+  const email = input.email.trim().toLowerCase().slice(0, 120);
+  if (email && !EMAIL.test(email)) return fail("bookings.problem.email", "email");
+  const minutes = parseClockTime(input.time.trim());
+  if (!isLocalDate(input.date) || minutes === null) return fail("bookings.problem.when", "date");
+  const values = [
+    name,
+    phone,
+    email || null,
+    Math.max(1, wholeNumber(input.party, 1)),
+    input.service?.trim().slice(0, 120) || null,
+    input.date,
+    clockTime(minutes),
+    new Date(zonedTime(input.date, minutes, site.site.timezone)).toISOString(),
+    input.notes.trim().slice(0, 500) || null,
+  ];
+  const row = id
+    ? await db
+        .prepare(
+          `UPDATE bookings_requests SET name = ?, phone = ?, email = ?, party_size = ?, service = ?, date = ?, time = ?, starts_at = ?, notes = ?, updated_at = ?
+           WHERE id = ? RETURNING *`,
+        )
+        .bind(...values, new Date().toISOString(), id)
+        .first<BookingRow>()
+    : await db
+        .prepare(
+          `INSERT INTO bookings_requests (name, phone, email, party_size, service, date, time, starts_at, notes, status, id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?) RETURNING *`,
+        )
+        .bind(...values, newId())
+        .first<BookingRow>();
+  return row ? { ok: true, booking: toBooking(row) } : fail("bookings.admin.changed", "name");
 }
 
 export type BookingView = "new" | "upcoming" | "all";
@@ -271,9 +343,15 @@ export function partyText(site: ResolvedSite, count: number): string {
   return count === 1 ? site.t("bookings.partyOne") : site.t("bookings.partyMany", { count });
 }
 
-/** "Friday, December 25, 7:30 p.m.", in the site's words. */
-export function bookingWhen(site: ResolvedSite, booking: Pick<Booking, "date" | "time">): string {
-  return `${formatDate(booking.date, site.site.locale)}, ${formatTime(booking.time, site.site.locale)}`;
+/** "1 booking", "5 bookings", in the site's words. */
+export function bookingCount(site: ResolvedSite, count: number): string {
+  return count === 1 ? site.t("bookings.admin.countOne") : site.t("bookings.admin.countMany", { count });
+}
+
+/** "Friday, December 25, 7:30 p.m.", in the site's words. Only the day with "date". */
+export function bookingWhen(site: ResolvedSite, booking: Pick<Booking, "date" | "time">, part?: "date"): string {
+  const day = formatDate(booking.date, site.site.locale);
+  return part === "date" ? day : `${day}, ${formatTime(booking.time, site.site.locale)}`;
 }
 
 interface BookingRow {
@@ -282,6 +360,8 @@ interface BookingRow {
   phone: string | null;
   email: string | null;
   party_size: number;
+  /** Missing until migration 0002 has run. */
+  service?: string | null;
   date: string;
   time: string;
   starts_at: string;
@@ -299,6 +379,7 @@ function toBooking(row: BookingRow): Booking {
     phone: row.phone,
     email: row.email,
     partySize: Number(row.party_size),
+    service: row.service ?? null,
     date: row.date,
     time: row.time,
     startsAt: row.starts_at,

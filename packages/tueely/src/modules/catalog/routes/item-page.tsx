@@ -1,9 +1,9 @@
 // One item's own page: /item/:item. Its photo, description, choices and
 // price, with structured data so search engines show it as a product.
-import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { siteOrigin } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { formatPrice, JsonLd, Price } from "../../../ui/index.js";
+import { BackLink, Badge, formatPrice, JsonLd, Photo, Price } from "../../../ui/index.js";
 import { AddToCart, CartBar } from "../../ordering/ui.js";
 import { orderingExtras } from "../ordering-extras.js";
 import { getItemPage, itemStructuredData, tagLabel } from "../server.js";
@@ -53,45 +53,35 @@ export default function ItemPage() {
   const data = useLoaderData<typeof loader>();
   const { item, ordering, currency, locale } = data;
   return (
-    <main className="mx-auto max-w-5xl px-6 py-12">
+    <main className="site-width pb-[clamp(4rem,8vw,8rem)] pt-8 lg:pt-12">
       <JsonLd data={data.structuredData} />
-      <Link to={data.back.href} className="text-sm text-muted-foreground hover:text-primary">
-        ← {data.back.label}
-      </Link>
-      <article className="mt-6 grid gap-10 md:grid-cols-2">
-        {item.imageUrl ? <img src={item.imageUrl} alt={item.name} className="aspect-square w-full rounded-card object-cover" /> : null}
-        <div className="flex flex-col gap-4">
-          {item.brand ? <p className="text-sm uppercase tracking-wide text-muted-foreground">{item.brand}</p> : null}
-          <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{item.name}</h1>
+      <BackLink {...data.back} />
+      <article className="mt-6 grid gap-x-14 gap-y-8 lg:grid-cols-[1.15fr_1fr]">
+        <Photo priority src={item.imageUrl} alt={item.name} className="aspect-square rounded-photo lg:sticky lg:top-28 lg:self-start" />
+        <div className="flex max-w-xl flex-col gap-6 lg:py-4">
+          <div>
+            {item.brand ? <p className="mb-2 text-muted-foreground">{item.brand}</p> : null}
+            <h1 className="display-lg">{item.name}</h1>
+          </div>
           {data.showPrices ? (
-            <p className="flex items-baseline gap-3">
-              <Price minor={item.priceMinor} currency={currency} locale={locale} className={`text-2xl font-semibold ${item.wasPriceMinor ? "text-danger" : "text-foreground"}`} />
-              {data.words.wasPrice ? <s className="text-muted-foreground">{data.words.wasPrice}</s> : null}
-              {item.unitLabel ? <span className="text-sm text-muted-foreground">{item.unitLabel}</span> : null}
+            <p className="type-figures flex flex-wrap items-baseline gap-x-3">
+              <Price minor={item.priceMinor} currency={currency} locale={locale} className={`text-3xl font-bold ${item.wasPriceMinor ? "text-danger" : ""}`} />
+              {data.words.wasPrice ? <s className="text-lg text-muted-foreground">{data.words.wasPrice}</s> : null}
+              {item.unitLabel ? <span className="text-muted-foreground">{item.unitLabel}</span> : null}
             </p>
           ) : null}
-          {item.description ? <p className="whitespace-pre-line text-muted-foreground">{item.description}</p> : null}
+          {item.description ? <p className="whitespace-pre-line text-pretty text-lg leading-relaxed text-muted-foreground">{item.description}</p> : null}
           {data.tags.length > 0 ? (
-            <ul aria-label={data.words.tags} className="flex flex-wrap gap-1.5">
+            <ul aria-label={data.words.tags} className="flex flex-wrap gap-2">
               {data.tags.map((label) => (
-                <li key={label} className="rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
-                  {label}
+                <li key={label}>
+                  <Badge className="px-2.5! py-1! text-sm!">{label}</Badge>
                 </li>
               ))}
             </ul>
           ) : null}
-          {data.groups.length > 0 ? (
-            <dl className="flex flex-col gap-2 text-sm">
-              {data.groups.map((group) => (
-                <div key={group.id}>
-                  <dt className="font-medium text-foreground">{group.name}</dt>
-                  <dd className="text-muted-foreground">{group.options.map((option) => (option.extra ? `${option.name} (${option.extra})` : option.name)).join(", ")}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-          {item.isSoldOut ? <p className="w-fit rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground">{data.words.soldOut}</p> : null}
-          {data.words.onlyLeft ? <p className="text-sm font-medium text-danger">{data.words.onlyLeft}</p> : null}
+          {item.isSoldOut ? <p className="w-fit rounded-control bg-ink px-4 py-2 font-bold text-ink-foreground">{data.words.soldOut}</p> : null}
+          {data.words.onlyLeft ? <p className="font-bold text-danger">{data.words.onlyLeft}</p> : null}
           {ordering && !item.isSoldOut ? (
             <AddToCart
               item={{ id: item.id, name: item.name, priceMinor: item.priceMinor, isSoldOut: item.isSoldOut, groups: ordering.groups[item.id] ?? [] }}
@@ -99,8 +89,19 @@ export default function ItemPage() {
               currency={currency}
               locale={locale}
               paused={ordering.paused}
-              className="self-start"
+              size="lg"
+              className="w-full sm:w-auto sm:self-start sm:px-10!"
             />
+          ) : null}
+          {data.groups.length > 0 ? (
+            <dl className="mt-2 divide-y divide-border border-y border-border">
+              {data.groups.map((group) => (
+                <div key={group.id} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[9rem_1fr]">
+                  <dt className="font-bold">{group.name}</dt>
+                  <dd className="text-muted-foreground">{group.options.map((option) => (option.extra ? `${option.name} (${option.extra})` : option.name)).join(", ")}</dd>
+                </div>
+              ))}
+            </dl>
           ) : null}
         </div>
       </article>

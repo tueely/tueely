@@ -2,7 +2,7 @@
 // a sale), brand and unit, tags, and, when the site takes orders, Add.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { formatPrice, Price } from "../../ui/index.js";
+import { formatPrice, Photo, Price } from "../../ui/index.js";
 import type { CatalogItem } from "./server.js";
 
 export interface ItemCardWords {
@@ -23,72 +23,117 @@ export interface ItemCardProps {
   readonly href?: string | null;
   /** The add button, when the site takes orders. */
   readonly action?: ReactNode;
+  /**
+   * card     the photo above the words, for a grid of things people shop by eye;
+   * row      the words beside a small photo, for a long list such as a menu;
+   * feature  a card with a big photo, for the first of a few favourites.
+   */
+  readonly layout?: "card" | "row" | "feature";
 }
 
-export function ItemCard({ item, words, tagWords, currency, locale, showPrices, href, action }: ItemCardProps) {
-  const name = (
-    <h3 className={`font-medium ${item.isSoldOut ? "text-muted-foreground line-through" : "text-foreground"}`}>
-      {href ? (
-        <Link to={href} className="hover:text-primary">
-          {item.name}
-        </Link>
-      ) : (
-        item.name
-      )}
-    </h3>
-  );
-  const note = item.isSoldOut ? (
-    <p className="w-fit rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">{words.soldOut}</p>
-  ) : item.fewLeft !== null ? (
-    <p className="text-xs font-medium text-danger">{words.onlyLeft.replace("{count}", String(item.fewLeft))}</p>
-  ) : null;
+export function ItemCard({ item, layout = "card", ...rest }: ItemCardProps) {
+  return layout === "row" ? <ItemRow item={item} {...rest} /> : <ItemTile item={item} big={layout === "feature"} {...rest} />;
+}
+
+type PartProps = Omit<ItemCardProps, "layout">;
+
+function ItemTile({ item, words, tagWords, currency, locale, showPrices, href, action, big }: PartProps & { readonly big: boolean }) {
   const button = item.isSoldOut ? null : (action ?? null);
   return (
-    <li className="flex flex-col overflow-hidden rounded-card border border-border bg-card">
-      {item.imageUrl ? (
-        href ? (
-          <Link to={href} tabIndex={-1} aria-hidden="true">
-            <img src={item.imageUrl} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover" />
-          </Link>
-        ) : (
-          <img src={item.imageUrl} alt="" loading="lazy" className="aspect-[4/3] w-full object-cover" />
-        )
-      ) : null}
-      <div className="flex flex-1 flex-col gap-2 p-5">
-        <div className="flex items-baseline justify-between gap-4">
-          <span className="flex flex-col">
-            {item.brand ? <span className="text-xs uppercase tracking-wide text-muted-foreground">{item.brand}</span> : null}
-            {name}
-          </span>
-          {showPrices ? (
-            <span className="flex shrink-0 flex-col items-end">
-              <Price minor={item.priceMinor} currency={currency} locale={locale} className={item.wasPriceMinor ? "font-semibold text-danger" : "text-foreground"} />
-              {item.wasPriceMinor ? (
-                <s className="text-xs text-muted-foreground" aria-label={words.wasPrice.replace("{price}", formatPrice(item.wasPriceMinor, currency, locale))}>
-                  {formatPrice(item.wasPriceMinor, currency, locale)}
-                </s>
-              ) : null}
-              {item.unitLabel ? <span className="text-xs text-muted-foreground">{item.unitLabel}</span> : null}
-            </span>
-          ) : null}
-        </div>
-        {item.description ? <p className="text-sm text-muted-foreground">{item.description}</p> : null}
-        {item.tags.length > 0 ? (
-          <ul aria-label={words.tags} className="flex flex-wrap gap-1.5">
-            {item.tags.map((value) => (
-              <li key={value} className="rounded-full border border-border px-2.5 py-0.5 text-xs text-muted-foreground">
-                {tagWords.get(value) ?? value}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {note || button ? (
-          <div className="mt-auto flex items-center justify-between gap-3">
-            {note ?? <span />}
-            {button}
-          </div>
-        ) : null}
+    <li className={`group relative flex flex-col ${big ? "h-full" : ""}`}>
+      <div className={`relative ${big ? "flex-1" : ""}`}>
+        <Photo
+          src={item.imageUrl}
+          alt=""
+          name={item.name}
+          className={`rounded-photo ${big ? "aspect-square lg:aspect-auto lg:h-full lg:min-h-[28rem]" : "aspect-square"} ${item.isSoldOut ? "opacity-60 grayscale" : ""}`}
+          imageClassName={href ? "transition-transform duration-500 ease-out group-hover:scale-[1.03]" : ""}
+        />
+        <Flag item={item} words={words} className="absolute left-3 top-3" />
+        {button ? <div className="absolute bottom-3 right-3 z-10">{button}</div> : null}
       </div>
+      <div className="flex items-start justify-between gap-4 pt-3.5">
+        <div className="min-w-0">
+          {item.brand ? <p className="text-sm text-muted-foreground">{item.brand}</p> : null}
+          <h3 className={`font-bold leading-snug ${big ? "text-xl sm:text-2xl" : "text-[1.0625rem]"}`}>
+            <ItemName item={item} href={href} stretch />
+          </h3>
+        </div>
+        {showPrices ? <ItemPrice item={item} words={words} currency={currency} locale={locale} className={`text-right ${big ? "text-xl sm:text-2xl" : "text-[1.0625rem]"}`} /> : null}
+      </div>
+      {item.description ? <p className={`mt-1 text-pretty leading-relaxed text-muted-foreground ${big ? "max-w-lg" : "line-clamp-2 text-[0.9375rem]"}`}>{item.description}</p> : null}
+      <Tags item={item} words={words} tagWords={tagWords} className="mt-2" />
     </li>
+  );
+}
+
+function ItemRow({ item, words, tagWords, currency, locale, showPrices, href, action }: PartProps) {
+  const button = item.isSoldOut ? null : (action ?? null);
+  return (
+    <li className="group relative flex items-stretch gap-5 border-b border-border py-5 sm:py-6">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {item.brand ? <p className="text-sm text-muted-foreground">{item.brand}</p> : null}
+        <h3 className="text-lg font-bold leading-snug">
+          <ItemName item={item} href={href} stretch />
+        </h3>
+        {item.description ? <p className="mt-1 line-clamp-3 text-pretty text-[0.9375rem] leading-relaxed text-muted-foreground">{item.description}</p> : null}
+        <Tags item={item} words={words} tagWords={tagWords} className="mt-2" />
+        <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-2.5">
+          {showPrices ? <ItemPrice item={item} words={words} currency={currency} locale={locale} className="text-lg" inline /> : null}
+          <Flag item={item} words={words} />
+        </div>
+      </div>
+      {item.imageUrl || button ? (
+        <div className={`relative shrink-0 ${item.imageUrl ? "size-28 sm:size-32" : "flex w-11 items-end"}`}>
+          {item.imageUrl ? <Photo src={item.imageUrl} alt="" name={item.name} className={`size-full rounded-photo ${item.isSoldOut ? "opacity-60 grayscale" : ""}`} /> : null}
+          {button ? <div className={`z-10 ${item.imageUrl ? "absolute -bottom-2 -right-2 rounded-control ring-4 ring-background" : "relative"}`}>{button}</div> : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The name, linked to the item's page when it has one. `stretch` makes the whole card the link, under its button. */
+function ItemName({ item, href, stretch = false }: { readonly item: CatalogItem; readonly href?: string | null | undefined; readonly stretch?: boolean }) {
+  const text = <span className={item.isSoldOut ? "text-muted-foreground" : ""}>{item.name}</span>;
+  if (!href) return text;
+  return (
+    <Link to={href} prefetch="intent" className={`underline-offset-4 hover:underline ${stretch ? "after:absolute after:inset-0" : ""}`}>
+      {text}
+    </Link>
+  );
+}
+
+function ItemPrice({ item, words, currency, locale, className, inline = false }: { readonly item: CatalogItem; readonly words: ItemCardWords; readonly currency: string; readonly locale: string; readonly className?: string; readonly inline?: boolean }) {
+  return (
+    <p className={`type-figures shrink-0 font-bold leading-snug ${inline ? "flex flex-wrap items-baseline gap-x-2" : ""} ${className ?? ""}`}>
+      <Price minor={item.priceMinor} currency={currency} locale={locale} className={item.wasPriceMinor ? "text-danger" : ""} />
+      {item.wasPriceMinor ? (
+        <s className={`text-[0.8em] font-medium text-muted-foreground ${inline ? "" : "ml-2"}`} aria-label={words.wasPrice.replace("{price}", formatPrice(item.wasPriceMinor, currency, locale))}>
+          {formatPrice(item.wasPriceMinor, currency, locale)}
+        </s>
+      ) : null}
+      {item.unitLabel ? <span className={`text-sm font-medium text-muted-foreground ${inline ? "" : "block"}`}>{item.unitLabel}</span> : null}
+    </p>
+  );
+}
+
+/** Sold out, or only a few left. */
+function Flag({ item, words, className }: { readonly item: CatalogItem; readonly words: ItemCardWords; readonly className?: string }) {
+  const text = item.isSoldOut ? words.soldOut : item.fewLeft !== null ? words.onlyLeft.replace("{count}", String(item.fewLeft)) : null;
+  if (!text) return null;
+  return <p className={`w-fit rounded-[min(var(--radius-control),0.375rem)] px-2.5 py-1 text-xs font-bold ${item.isSoldOut ? "bg-ink text-ink-foreground" : "bg-accent text-accent-foreground"} ${className ?? ""}`}>{text}</p>;
+}
+
+function Tags({ item, words, tagWords, className }: { readonly item: CatalogItem; readonly words: ItemCardWords; readonly tagWords: ReadonlyMap<string, string>; readonly className?: string }) {
+  if (item.tags.length === 0) return null;
+  return (
+    <ul aria-label={words.tags} className={`flex flex-wrap gap-1.5 ${className ?? ""}`}>
+      {item.tags.map((value) => (
+        <li key={value} className="rounded-[min(var(--radius-control),0.375rem)] bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+          {tagWords.get(value) ?? value}
+        </li>
+      ))}
+    </ul>
   );
 }

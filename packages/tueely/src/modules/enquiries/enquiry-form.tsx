@@ -1,6 +1,6 @@
 // The form on the contact and quote pages.
 import { Form, Link, useActionData, useNavigation } from "react-router";
-import { BotTrap, Button, Field, Input, Notice, TextArea } from "../../ui/index.js";
+import { BotTrap, Button, buttonClass, Field, Input, Notice, TextArea, useAnswer } from "../../ui/index.js";
 import type { EnquiryActionData, EnquiryWords } from "./page.js";
 
 export interface EnquiryFormProps {
@@ -10,27 +10,31 @@ export interface EnquiryFormProps {
   readonly dates: { readonly min: string; readonly max: string };
   /** The page's own address, to send another. */
   readonly href: string;
+  /** What the message starts with, when another page sent them here about something. */
+  readonly start: string;
 }
 
-export function EnquiryForm({ kind, words: w, open, dates, href }: EnquiryFormProps) {
+export function EnquiryForm({ kind, words: w, open, dates, href, start }: EnquiryFormProps) {
   const result = useActionData<EnquiryActionData>();
+  const answer = useAnswer(result);
   const navigation = useNavigation();
   const sending = navigation.state === "submitting";
   const error = (field: string) => (result && !result.ok && result.field === field ? result.message : undefined);
 
   if (result?.ok) {
     return (
-      <div className="flex flex-col items-start gap-4">
-        <Notice tone="success">{result.message}</Notice>
-        <Link to={href} className="text-sm text-primary underline-offset-4 hover:underline">
+      <section ref={answer} tabIndex={-1} className="rounded-card bg-primary p-7 text-primary-foreground outline-none sm:p-12">
+        <h2 className="display-lg">{w["enquiries.sentTitle"]}</h2>
+        <p className="mt-4 max-w-xl text-lg leading-relaxed sm:text-xl">{result.message}</p>
+        <Link to={href} className={`${buttonClass("outline")} mt-8`}>
           {w["enquiries.sendAnother"]}
         </Link>
-      </div>
+      </section>
     );
   }
   if (!open) return <Notice tone="info">{w["enquiries.closed"]}</Notice>;
   return (
-    <Form method="post" className="relative grid gap-5 sm:grid-cols-2">
+    <Form ref={answer} method="post" className="relative grid gap-5 sm:grid-cols-2">
       <BotTrap />
       {result && !result.field ? (
         <Notice tone="danger" className="sm:col-span-2">
@@ -57,7 +61,7 @@ export function EnquiryForm({ kind, words: w, open, dates, href }: EnquiryFormPr
         </>
       ) : null}
       <Field label={kind === "quote" ? w["enquiries.details"] : w["enquiries.message"]} error={error("message")} className="sm:col-span-2">
-        {(props) => <TextArea {...props} name="message" rows={5} maxLength={2000} required />}
+        {(props) => <TextArea {...props} name="message" rows={7} maxLength={2000} defaultValue={start} required />}
       </Field>
       <div className="sm:col-span-2">
         <Button type="submit" size="lg" disabled={sending}>

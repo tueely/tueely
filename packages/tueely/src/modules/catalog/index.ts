@@ -1,5 +1,5 @@
 // Module shape.
-import { defineModule, type ModuleRoute } from "../../core/index.js";
+import { defineModule, type ListedPage, type ModuleRoute } from "../../core/index.js";
 import type { Database } from "../../server/index.js";
 import { countLowStock } from "./stock.js";
 
@@ -38,6 +38,9 @@ export function catalog(options: CatalogOptions = {}) {
 
   return defineModule({
     name: "catalog",
+    title: "catalog.title",
+    about: "catalog.about",
+    icon: "catalog",
     package: "tueely",
     enhances: ["ordering"],
     options,
@@ -52,6 +55,18 @@ export function catalog(options: CatalogOptions = {}) {
         description: "Show prices on the public site.",
         label: "catalog.setting.showPrices",
       },
+      "catalog.layout": {
+        default: "cards",
+        description: "How the catalog's page lists its items: cards with big photos, or a list with small ones.",
+        label: "catalog.setting.layout",
+        input: {
+          kind: "choice",
+          choices: [
+            { value: "cards", label: "catalog.setting.layout.cards" },
+            { value: "list", label: "catalog.setting.layout.list" },
+          ],
+        },
+      },
       "catalog.sectionNav": {
         default: false,
         description: "Show a bar of category links that stays at the top of the page while scrolling.",
@@ -65,6 +80,14 @@ export function catalog(options: CatalogOptions = {}) {
     },
     vocabulary: {
       "catalog.title": "Catalog",
+      "catalog.action": "See what we sell",
+      "catalog.about": "What you sell, with photos, prices, choices and a sold-out switch.",
+      "catalog.option.stock": "Stock counts",
+      "catalog.option.stockAbout": "Count what's left of each item, and see what's running low.",
+      "catalog.option.barcodes": "Barcodes",
+      "catalog.option.barcodesAbout": "A barcode on each item, to scan at the till.",
+      "catalog.option.pages": "A page for every item",
+      "catalog.option.pagesAbout": "For a shop with many products, so each one can be found and shared.",
       "catalog.intro": "Everything we offer.",
       "catalog.item": "Item",
       "catalog.items": "Items",
@@ -74,6 +97,7 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.soldOut": "Sold out",
       "catalog.empty": "Nothing here yet. Check back soon.",
       "catalog.featured": "Featured",
+      "catalog.seeAll": "See everything",
       "catalog.all": "All",
       "catalog.filter": "Filter",
       "catalog.tags": "Tags",
@@ -95,6 +119,9 @@ export function catalog(options: CatalogOptions = {}) {
 
       "catalog.setting.showSoldOut": "Show sold-out items, marked as sold out",
       "catalog.setting.showPrices": "Show prices on the site",
+      "catalog.setting.layout": "How items are listed",
+      "catalog.setting.layout.cards": "Cards with big photos",
+      "catalog.setting.layout.list": "A list with small photos",
       "catalog.setting.sectionNav": "Show a bar of category links that stays at the top while scrolling",
       "catalog.setting.search": "Show a search box",
 
@@ -103,6 +130,7 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.permission.stock": "Receive, count and write off stock",
       "catalog.permission.costs": "See what items cost the business",
 
+      "catalog.setup": "Add what you sell, with prices and photos",
       "catalog.admin.title": "Catalog",
       "catalog.admin.about": "Items, prices, photos, choices and categories.",
       "catalog.admin.stock": "Stock",
@@ -114,15 +142,16 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.admin.filter": "Find an item",
       "catalog.admin.showArchived": "Show archived items",
       "catalog.admin.hideArchived": "Back to the catalog",
-      "catalog.admin.archived": "Archived",
+      "catalog.admin.archivedNone": "Nothing is archived.",
       "catalog.admin.hidden": "Hidden",
       "catalog.admin.available": "Available",
-      "catalog.admin.markSoldOut": "Mark sold out",
-      "catalog.admin.markAvailable": "Mark available",
-      "catalog.admin.show": "Show on site",
-      "catalog.admin.hide": "Hide",
-      "catalog.admin.feature": "Feature",
-      "catalog.admin.unfeature": "Unfeature",
+      "catalog.admin.onSite": "On the site",
+      "catalog.admin.allCategories": "All categories",
+      "catalog.admin.arrange": "Change the order",
+      "catalog.admin.arrangeDone": "Done",
+      "catalog.admin.empty": "Add the first thing you sell. Categories such as \"Mains\" or \"Shoes\" can come later.",
+      "catalog.admin.noneFound": "No items by that name.",
+      "catalog.admin.left": "{count} in stock",
       "catalog.admin.noCategory": "No category",
       "catalog.admin.itemCount": "{count} items",
       "catalog.admin.itemCountOne": "1 item",
@@ -131,11 +160,15 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.admin.skuTaken": "Another item has that code.",
       "catalog.admin.barcodeTaken": "Another item has that barcode.",
       "catalog.admin.slugTaken": "Another item has that address.",
-      "catalog.admin.invalid": "Check the highlighted fields and try again.",
+      "catalog.admin.invalid": "Something in the form isn't right. Check it and try again.",
+      "catalog.admin.needName": "Give it a name.",
+      "catalog.admin.badPrice": "Write a price as a number, such as 12.50.",
+      "catalog.admin.badCount": "Write a whole number.",
+      "catalog.admin.badTags": "Tags are letters and numbers, with commas between them.",
+      "catalog.admin.badChoices": "Check the choices: every extra charge is a number, such as 1.50.",
+      "catalog.admin.badHours": "Give both a start and an end, or leave both empty.",
       "catalog.admin.notFound": "That item isn't there any more.",
-      "catalog.admin.photoType": "Use a JPEG, PNG, WebP or AVIF photo.",
-      "catalog.admin.photoSize": "That photo is too large. Make it smaller and try again.",
-      "catalog.admin.photoUrl": "Give a full address starting https://, or a path starting /.",
+      "catalog.admin.see": "See it on the site",
 
       "catalog.field.name": "Name",
       "catalog.field.description": "Description",
@@ -146,10 +179,6 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.field.cost": "What it costs us",
       "catalog.field.costHint": "For profit in the sales report. Only staff who may see costs see this.",
       "catalog.field.photo": "Photo",
-      "catalog.field.photoUpload": "Upload a photo",
-      "catalog.field.photoUrl": "Or use a photo's address",
-      "catalog.field.photoRemove": "Remove the photo",
-      "catalog.field.photoHint": "JPEG, PNG, WebP or AVIF, up to 1.5 MB.",
       "catalog.field.brand": "Brand",
       "catalog.field.unit": "Sold as",
       "catalog.field.unitHint": "\"each\", \"per kg\", \"500 g\"",
@@ -160,12 +189,20 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.field.tags": "Tags",
       "catalog.field.tagsHint": "Separated by commas: vegetarian, spicy, new",
       "catalog.field.position": "Order",
-      "catalog.field.positionHint": "Lower numbers come first.",
-      "catalog.field.visible": "Show on the site",
+      "catalog.field.positionHint": "Lower numbers come first. Empty puts it last. You can also move things in the list.",
+      "catalog.field.group.site": "On the website",
+      "catalog.field.group.stock": "Stock",
+      "catalog.field.group.hours": "When it can be ordered",
+      "catalog.field.group.more": "Tags, codes and other details",
+      "catalog.field.visible": "Show it",
       "catalog.field.featured": "Featured",
+      "catalog.field.featuredHint": "Shows it on the home page too.",
       "catalog.field.soldOut": "Sold out",
+      "catalog.field.soldOutHint": "People still see it, but can't order it.",
       "catalog.field.orderable": "Can be ordered online",
-      "catalog.field.archived": "Archived: no longer sold, kept for reports",
+      "catalog.field.orderableHint": "Off for what's only sold in person.",
+      "catalog.field.archived": "Archived",
+      "catalog.field.archivedHint": "No longer sold. Kept for reports.",
       "catalog.field.trackStock": "Count stock",
       "catalog.field.startingStock": "How many there are now",
       "catalog.field.stockNow": "In stock: {count}. Change it on the stock page.",
@@ -174,15 +211,15 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.field.maxPerOrder": "Most per order",
       "catalog.field.bin": "Where it's kept",
       "catalog.field.taxable": "Sales tax applies",
-      "catalog.field.availableFrom": "Orderable from",
-      "catalog.field.availableUntil": "Orderable until",
-      "catalog.field.availableHint": "Both empty: whenever the business is open. Such as 11:00 to 15:00 for lunch.",
+      "catalog.field.availableFrom": "From",
+      "catalog.field.availableUntil": "Until",
+      "catalog.field.availableHint": "Such as 11:00 to 15:00 for lunch. Leave both empty for whenever you're open.",
 
       "catalog.options.title": "Choices",
-      "catalog.options.hint": "Such as a size, or extras. A customer picks between the least and the most for each group.",
-      "catalog.options.group": "Group name",
-      "catalog.options.min": "Least",
-      "catalog.options.max": "Most",
+      "catalog.options.hint": "Such as a size, or extras. People pick from each group when they order.",
+      "catalog.options.group": "Group, such as \"Size\"",
+      "catalog.options.min": "Pick at least",
+      "catalog.options.max": "Pick at most",
       "catalog.options.choice": "Choice",
       "catalog.options.price": "Extra charge",
       "catalog.options.default": "Picked to start",
@@ -192,7 +229,12 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.options.removeGroup": "Remove group",
       "catalog.options.removeChoice": "Remove",
 
-      "catalog.stock.summary": "{items} items counted, {units} units, worth {value} at cost",
+      "catalog.stock.items": "Items counted",
+      "catalog.stock.units": "Units in stock",
+      "catalog.stock.worth": "Worth, at cost",
+      "catalog.stock.adjustAbout": "A delivery adds to the count. Counting sets it. Anything damaged comes off.",
+      "catalog.stock.start": "Open the catalog",
+      "catalog.stock.recentNone": "No changes yet.",
       "catalog.stock.withoutCost": "{count} counted items have no cost, so aren't in that value.",
       "catalog.stock.withoutCostOne": "1 counted item has no cost, so isn't in that value.",
       "catalog.stock.low": "Running low",
@@ -212,6 +254,7 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.stock.change": "Change",
       "catalog.stock.after": "After",
       "catalog.stock.reason": "Why",
+      "catalog.stock.who": "Who",
       "catalog.stock.reason.sale": "Sold at the till",
       "catalog.stock.reason.order": "Ordered online",
       "catalog.stock.reason.cancelled": "Order cancelled",
@@ -243,11 +286,20 @@ export function catalog(options: CatalogOptions = {}) {
     },
     routes,
     nav: [{ route: "catalog.index", label: "catalog.title" }],
+    action: { route: "catalog.index", label: "catalog.action", standIn: 1 },
     adminNav: [
-      { route: "catalog.admin", label: "catalog.admin.title", description: "catalog.admin.about", permission: "catalog.availability" },
+      { route: "catalog.admin", label: "catalog.admin.title", description: "catalog.admin.about", permission: "catalog.availability", group: "sell", icon: "catalog" },
       ...(options.stock
-        ? [{ route: "catalog.stock", label: "catalog.admin.stock", description: "catalog.admin.stockAbout", permission: "catalog.stock", count: countLowStock }]
+        ? [{ route: "catalog.stock", label: "catalog.admin.stock", description: "catalog.admin.stockAbout", permission: "catalog.stock", group: "sell" as const, icon: "stock" as const, countLabel: "catalog.stock.low", count: countLowStock }]
         : []),
+    ],
+    setup: [
+      {
+        label: "catalog.setup",
+        route: "catalog.admin",
+        permission: "catalog.edit",
+        done: async ({ db }) => (await db.prepare("SELECT 1 AS found FROM catalog_items LIMIT 1").first()) !== null,
+      },
     ],
     migrations: "migrations/catalog",
     ...(options.pages ? { sitemapPaths } : {}),
@@ -255,18 +307,18 @@ export function catalog(options: CatalogOptions = {}) {
 }
 
 /** With item pages: every visible category's and item's page. */
-async function sitemapPaths(db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string): Promise<string[]> {
+async function sitemapPaths(db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string): Promise<ListedPage[]> {
   const [categories, items] = await Promise.all([
-    db.prepare("SELECT coalesce(slug, id) AS key FROM catalog_categories WHERE is_visible = 1 ORDER BY position, name").all<{ key: string }>(),
+    db.prepare("SELECT coalesce(slug, id) AS key, name FROM catalog_categories WHERE is_visible = 1 ORDER BY position, name").all<{ key: string; name: string }>(),
     db
       .prepare(
-        "SELECT coalesce(i.slug, i.id) AS key FROM catalog_items i LEFT JOIN catalog_categories c ON c.id = i.category_id " +
+        "SELECT coalesce(i.slug, i.id) AS key, i.name FROM catalog_items i LEFT JOIN catalog_categories c ON c.id = i.category_id " +
           "WHERE i.is_visible = 1 AND i.is_archived = 0 AND (c.id IS NULL OR c.is_visible = 1) ORDER BY i.position, i.name LIMIT 45000",
       )
-      .all<{ key: string }>(),
+      .all<{ key: string; name: string }>(),
   ]);
   return [
-    ...categories.results.map((row) => href("catalog.category", { category: row.key })),
-    ...items.results.map((row) => href("catalog.item", { item: row.key })),
+    ...categories.results.map((row) => ({ path: href("catalog.category", { category: row.key }), title: row.name })),
+    ...items.results.map((row) => ({ path: href("catalog.item", { item: row.key }), title: row.name })),
   ];
 }

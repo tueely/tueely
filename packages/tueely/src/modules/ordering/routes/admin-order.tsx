@@ -2,10 +2,10 @@
 // and everything that happened to it. Move it on, cancel it, or refund it.
 import type { ReactNode } from "react";
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
-import { currencyDigits, phoneHref } from "../../../core/index.js";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
+import { currencyDigits, formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
 import { formMoney, formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Badge, Button, buttonClass, Checkbox, Field, formatPrice, Input, Notice, Select } from "../../../ui/index.js";
+import { Badge, Button, buttonClass, Checkbox, Field, formatPrice, IconChevronDown, IconMail, IconMapPin, IconPhone, IconReceipt, Input, Select } from "../../../ui/index.js";
 import {
   advanceOrder,
   cancelOrder,
@@ -48,7 +48,9 @@ const WORDS = [
   "ordering.field.notes",
   "ordering.field.when",
   "ordering.field.payment",
-  "ordering.order.items",
+  "ordering.detail.items",
+  "ordering.detail.ordered",
+  "ordering.detail.unpaid",
   "ordering.order.receipt",
   "ordering.board.test",
   "ordering.action.accepted",
@@ -73,6 +75,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const money = (minor: number) => formatPrice(minor, currency, locale);
   const at = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const method = (name: string) => (name === "mobile" ? config.mobileMoneyName : site.t(`ordering.method.${name}`));
+  const paidWith = [...new Set(payments.filter((payment) => payment.kind === "payment").map((payment) => method(payment.method)))];
   const canRefund = staff.permissions.has("ordering.refunds");
   const refundable = order.paidMinor - order.refundedMinor;
   const totals: Array<{ label: string; value: string; strong?: boolean }> = [{ label: site.t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
@@ -91,21 +94,26 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     status: order.status,
     statusText: site.t(`ordering.status.${order.status}`),
     isTest: order.isTest,
+    closed: order.status === "cancelled" || order.status === "expired",
+    done: order.status === "completed",
     fulfillment: site.t(`ordering.fulfillment.${order.fulfillment}`),
     customer: order.customerName,
-    phone: order.customerPhone,
-    phoneHref: order.customerPhone ? phoneHref(order.customerPhone) : null,
+    phone: order.customerPhone ? { text: formatPhone(order.customerPhone, localeRegion(locale)), href: phoneHref(order.customerPhone) } : null,
     email: order.customerEmail,
     address: order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : null,
     directions: order.fulfillment === "delivery" ? directionsUrl(order) : null,
     notes: order.notes,
+    ordered: at.format(new Date(order.createdAt)),
     when: order.promisedAt ? whenText(site, order.promisedAt) : null,
-    payment: `${paymentText(site, order)}${order.stripePayment ? ` · ${order.stripePayment}` : ""}`,
+    // How it was paid, or how it will be.
+    isPaid: order.paidMinor >= order.totalMinor,
+    payment: order.paidMinor >= order.totalMinor && paidWith.length > 0 ? new Intl.ListFormat(locale).format(paidWith) : paymentText(site, order),
+    paymentReference: order.stripePayment,
     lines: order.lines.map((line) => ({
       id: line.id,
       name: line.name,
       quantity: line.quantity,
-      refunded: line.refundedQuantity,
+      refunded: line.refundedQuantity > 0 ? site.t("ordering.detail.refundedCount", { count: line.refundedQuantity }) : null,
       left: line.quantity - line.refundedQuantity,
       options: line.options.map((option) => option.name).join(", "),
       notes: line.notes,
@@ -116,7 +124,8 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     totals,
     payments: payments.map((payment) => ({
       id: payment.id,
-      label: `${payment.kind === "refund" ? `${site.t("ordering.status.refund")}: ` : ""}${method(payment.method)}${payment.reference ? ` · ${payment.reference}` : ""}`,
+      label: `${payment.kind === "refund" ? `${site.t("ordering.status.refund")}: ` : ""}${method(payment.method)}`,
+      reference: payment.reference,
       amount: `${payment.kind === "refund" ? "−" : ""}${money(payment.amountMinor)}`,
       when: at.format(new Date(payment.createdAt)),
       by: payment.staffLabel,
@@ -125,7 +134,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
       id: event.id,
       what: site.t(`ordering.status.${event.status}`),
       note: event.note && !/^(card|in_store|paid|till|collected)$/.test(event.note) ? event.note : null,
-      who: event.actor,
+      who: event.actor === "customer" ? site.t("ordering.detail.byCustomer") : event.actor,
       when: at.format(new Date(event.createdAt)),
     })),
     next: nextStatuses(order.status, order.fulfillment),
@@ -142,6 +151,8 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
 }
 
 export async function action({ context, request, params }: ActionFunctionArgs) {
+  // What someone may do depends on the order, so each step below asks again.
+  await requireStaff(context, request);
   const form = await request.formData();
   const intent = formText(form, "intent", 20);
   const tueely = getTueely(context);
@@ -218,197 +229,246 @@ export default function AdminOrderPage() {
   const result = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
   const { words: w } = data;
+  const row = "flex items-baseline justify-between gap-6";
   return (
     <AdminPage
       title={data.title}
-      description={data.statusText}
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone={data.closed ? "danger" : data.done ? "success" : "primary"}>{data.statusText}</Badge>
+          <Badge>{data.fulfillment}</Badge>
+          {data.isTest ? <Badge>{w["ordering.board.test"]}</Badge> : null}
+        </span>
+      }
       back={{ href: data.backHref, label: w["ordering.detail.back"] }}
       actions={
-        data.receiptHref ? (
-          <Link to={`${data.receiptHref}?print=1`} target="_blank" rel="noopener" className={buttonClass("secondary", "sm")}>
-            {w["ordering.detail.print"]}
-          </Link>
-        ) : null
+        <>
+          {data.receiptHref ? (
+            <Link to={`${data.receiptHref}?print=1`} target="_blank" rel="noopener" className={buttonClass("secondary")}>
+              <IconReceipt className="size-4.5" />
+              {w["ordering.detail.print"]}
+            </Link>
+          ) : null}
+          {data.next.map((to) => (
+            <Form key={to} method="post">
+              <input type="hidden" name="intent" value="advance" />
+              <Button name="to" value={to} disabled={busy}>
+                {w[`ordering.action.${to}` as "ordering.action.accepted"]}
+              </Button>
+            </Form>
+          ))}
+        </>
       }
     >
-      {result ? <Notice tone={result.ok ? "success" : "danger"}>{result.message}</Notice> : null}
-      <div className="flex flex-wrap gap-2">
-        <Badge tone="primary">{data.statusText}</Badge>
-        <Badge>{data.fulfillment}</Badge>
-        {data.isTest ? <Badge>{w["ordering.board.test"]}</Badge> : null}
-      </div>
+      <ActionNotice result={result} saved="" />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-6">
+          <AdminSection flush title={w["ordering.detail.items"]}>
+            <ul>
+              {data.lines.map((line) => (
+                <li key={line.id} className="grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 border-b border-border px-5 py-3.5 text-[0.9375rem] sm:px-6">
+                  <span className="type-number text-lg leading-[1.3]">{line.quantity}</span>
+                  <span>
+                    <span className="font-semibold">{line.name}</span>
+                    {line.refunded ? (
+                      <Badge tone="danger" className="ml-2">
+                        {line.refunded}
+                      </Badge>
+                    ) : null}
+                    {line.options ? <span className="block text-sm text-muted-foreground">{line.options}</span> : null}
+                    {line.notes ? <span className="mt-1 block w-fit rounded-[0.375rem] bg-accent px-2 py-1 text-sm font-medium text-accent-foreground">{line.notes}</span> : null}
+                    {line.bin ? <span className="block text-sm text-muted-foreground">{line.bin}</span> : null}
+                  </span>
+                  <span className="type-figures font-semibold">{line.total}</span>
+                </li>
+              ))}
+            </ul>
+            <dl className="type-figures grid gap-1.5 px-5 py-4 text-[0.9375rem] sm:px-6">
+              {data.totals.map((total) => (
+                <div key={total.label} className={`${row} ${total.strong ? "py-1 text-lg font-bold" : "text-muted-foreground"}`}>
+                  <dt>{total.label}</dt>
+                  <dd>{total.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </AdminSection>
 
-      {data.next.length > 0 ? (
-        <Form method="post" className="flex flex-wrap gap-2">
-          <input type="hidden" name="intent" value="advance" />
-          {data.next.map((to) => (
-            <Button key={to} name="to" value={to} disabled={busy}>
-              {w[`ordering.action.${to}` as "ordering.action.accepted"]}
-            </Button>
-          ))}
-        </Form>
-      ) : null}
-
-      <AdminSection title={w["ordering.field.customer"]}>
-        <dl className="grid gap-3 text-sm sm:grid-cols-2">
-          <Detail label={w["ordering.field.customer"]} value={data.customer} />
-          {data.phone ? (
-            <Detail
-              label={w["ordering.field.phone"]}
-              value={
-                <a href={data.phoneHref ?? undefined} className="text-primary underline-offset-4 hover:underline">
-                  {data.phone}
-                </a>
-              }
-            />
+          {data.payments.length > 0 ? (
+            <AdminSection flush title={w["ordering.detail.payments"]}>
+              <ul>
+                {data.payments.map((payment) => (
+                  <li key={payment.id} className={`${row} border-b border-border px-5 py-3.5 text-[0.9375rem] last:border-0 sm:px-6`}>
+                    <span className="min-w-0">
+                      <span className="font-semibold">{payment.label}</span>
+                      <span className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                        <span>{payment.when}</span>
+                        {payment.by ? <span>{payment.by}</span> : null}
+                        {payment.reference ? <span className="break-all">{payment.reference}</span> : null}
+                      </span>
+                    </span>
+                    <span className="type-figures font-semibold">{payment.amount}</span>
+                  </li>
+                ))}
+              </ul>
+            </AdminSection>
           ) : null}
-          {data.email ? <Detail label={w["ordering.field.email"]} value={data.email} /> : null}
-          {data.when ? <Detail label={w["ordering.field.when"]} value={data.when} /> : null}
-          {data.address ? (
-            <Detail
-              label={w["ordering.field.address"]}
-              value={
-                <>
-                  {data.address}{" "}
+
+          {data.events.length > 0 ? (
+            <AdminSection title={w["ordering.detail.timeline"]}>
+              <ol className="grid">
+                {data.events.map((event) => (
+                  <li key={event.id} className="group relative pb-5 pl-7 text-[0.9375rem] last:pb-0">
+                    <span aria-hidden="true" className="absolute left-0 top-1.5 size-3 rounded-full border-2 border-foreground bg-card group-last:bg-foreground" />
+                    <span aria-hidden="true" className="absolute bottom-0 left-[0.3125rem] top-5 w-0.5 bg-border group-last:hidden" />
+                    <span className="font-semibold">{event.what}</span>
+                    {event.note ? <span className="block leading-snug">{event.note}</span> : null}
+                    <span className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                      <span>{event.when}</span>
+                      {event.who ? <span>{event.who}</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </AdminSection>
+          ) : null}
+        </div>
+
+        <div className="grid min-w-0 gap-6">
+          <AdminSection title={data.customer || w["ordering.field.customer"]}>
+            {data.notes ? <p className="mb-5 rounded-[0.5rem] bg-accent px-3.5 py-2.5 text-[0.9375rem] font-medium leading-snug text-accent-foreground">{data.notes}</p> : null}
+            <ul className="grid gap-3 text-[0.9375rem]">
+              {data.phone ? (
+                <Reach icon={<IconPhone className="size-4.5" />}>
+                  <a href={data.phone.href} className="tap-box type-figures font-semibold underline-offset-4 hover:underline">
+                    {data.phone.text}
+                  </a>
+                </Reach>
+              ) : null}
+              {data.email ? (
+                <Reach icon={<IconMail className="size-4.5" />}>
+                  <a href={`mailto:${data.email}`} className="tap-box break-all font-semibold underline-offset-4 hover:underline">
+                    {data.email}
+                  </a>
+                </Reach>
+              ) : null}
+              {data.address ? (
+                <Reach icon={<IconMapPin className="size-4.5" />}>
+                  {data.address}
                   {data.directions ? (
-                    <a href={data.directions} target="_blank" rel="noopener" className="text-primary underline-offset-4 hover:underline">
+                    <a href={data.directions} target="_blank" rel="noopener" className="tap-box mt-0.5 block w-fit font-semibold text-link underline-offset-4 hover:underline">
                       {w["ordering.detail.directions"]}
                     </a>
                   ) : null}
-                </>
-              }
-            />
+                </Reach>
+              ) : null}
+            </ul>
+            <dl className="mt-5 grid border-t border-border text-[0.9375rem]">
+              <Detail label={w["ordering.detail.ordered"]} value={data.ordered} />
+              {data.when ? <Detail label={w["ordering.field.when"]} value={data.when} /> : null}
+              <Detail
+                label={w["ordering.field.payment"]}
+                value={
+                  <>
+                    {data.isPaid || data.closed ? null : <Badge tone="danger" className="mb-1.5">{w["ordering.detail.unpaid"]}</Badge>}
+                    <span className="block">{data.payment}</span>
+                    {data.paymentReference ? <span className="block break-all text-sm font-normal text-muted-foreground">{data.paymentReference}</span> : null}
+                  </>
+                }
+              />
+            </dl>
+          </AdminSection>
+
+          {data.canRefund ? (
+            <Fold title={w["ordering.detail.refund"]} about={data.refundLeft}>
+              <Form method="post" className="grid gap-5">
+                <input type="hidden" name="intent" value="refund" />
+                <Field label={w["ordering.detail.refundAmount"]}>{(ids) => <Input {...ids} name="amount" inputMode="decimal" defaultValue={data.refundDefault} required />}</Field>
+                <Field label={w["ordering.detail.refundMethod"]}>
+                  {(ids) => (
+                    <Select {...ids} name="method" defaultValue={data.canStripeRefund ? "online" : "cash"}>
+                      {data.canStripeRefund ? <option value="online">{w["ordering.method.online"]}</option> : null}
+                      <option value="cash">{w["ordering.method.cash"]}</option>
+                      <option value="card">{w["ordering.method.card"]}</option>
+                      <option value="mobile">{data.mobileName}</option>
+                    </Select>
+                  )}
+                </Field>
+                {data.lines.some((line) => line.hasItem && line.left > 0) ? (
+                  <fieldset className="grid gap-2.5">
+                    <legend className="mb-2 text-sm font-semibold">{w["ordering.detail.refundLines"]}</legend>
+                    {data.lines
+                      .filter((line) => line.left > 0)
+                      .map((line) => (
+                        <label key={line.id} className="flex items-center justify-between gap-4 text-[0.9375rem]">
+                          <span>{line.name}</span>
+                          <Input type="number" name={`line:${line.id}`} min={0} max={line.left} defaultValue={0} className="h-9! w-20! shrink-0" />
+                        </label>
+                      ))}
+                    <Checkbox name="restock" label={w["ordering.detail.restock"]} defaultChecked className="mt-1.5" />
+                  </fieldset>
+                ) : null}
+                <Field label={w["ordering.detail.refundReason"]}>{(ids) => <Input {...ids} name="reason" maxLength={200} />}</Field>
+                <Button tone="danger" disabled={busy} className="justify-self-start">
+                  {w["ordering.detail.refund"]}
+                </Button>
+              </Form>
+            </Fold>
           ) : null}
-          <Detail label={w["ordering.field.payment"]} value={data.payment} />
-          {data.notes ? <Detail label={w["ordering.field.notes"]} value={data.notes} /> : null}
-        </dl>
-      </AdminSection>
 
-      <AdminSection title={w["ordering.order.items"]}>
-        <ul className="flex flex-col divide-y divide-border text-sm">
-          {data.lines.map((line) => (
-            <li key={line.id} className="flex justify-between gap-3 py-2">
-              <span>
-                <span className="font-medium">
-                  {line.quantity} × {line.name}
-                </span>
-                {line.refunded > 0 ? <span className="ml-2 text-xs text-danger">−{line.refunded}</span> : null}
-                {line.options ? <span className="block text-xs text-muted-foreground">{line.options}</span> : null}
-                {line.notes ? <span className="block text-xs italic text-muted-foreground">{line.notes}</span> : null}
-                {line.bin ? <span className="block text-xs text-muted-foreground">{line.bin}</span> : null}
-              </span>
-              <span>{line.total}</span>
-            </li>
-          ))}
-        </ul>
-        <dl className="mt-3 flex flex-col gap-1 border-t border-border pt-3 text-sm">
-          {data.totals.map((row) => (
-            <div key={row.label} className={`flex justify-between ${row.strong ? "font-semibold" : "text-muted-foreground"}`}>
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </AdminSection>
-
-      {data.payments.length > 0 ? (
-        <AdminSection title={w["ordering.detail.payments"]}>
-          <ul className="flex flex-col gap-1 text-sm">
-            {data.payments.map((payment) => (
-              <li key={payment.id} className="flex flex-wrap justify-between gap-2">
-                <span>
-                  {payment.label} <span className="text-muted-foreground">· {payment.when}{payment.by ? ` · ${payment.by}` : ""}</span>
-                </span>
-                <span className="font-medium">{payment.amount}</span>
-              </li>
-            ))}
-          </ul>
-        </AdminSection>
-      ) : null}
-
-      {data.canRefund ? (
-        <AdminSection title={w["ordering.detail.refund"]} description={data.refundLeft}>
-          <Form method="post" className="grid gap-4 sm:grid-cols-2">
-            <input type="hidden" name="intent" value="refund" />
-            <Field label={w["ordering.detail.refundAmount"]}>{(ids) => <Input {...ids} name="amount" inputMode="decimal" defaultValue={data.refundDefault} required />}</Field>
-            <Field label={w["ordering.detail.refundMethod"]}>
-              {(ids) => (
-                <Select {...ids} name="method" defaultValue={data.canStripeRefund ? "online" : "cash"}>
-                  {data.canStripeRefund ? <option value="online">{w["ordering.method.online"]}</option> : null}
-                  <option value="cash">{w["ordering.method.cash"]}</option>
-                  <option value="card">{w["ordering.method.card"]}</option>
-                  <option value="mobile">{data.mobileName}</option>
-                </Select>
-              )}
-            </Field>
-            {data.lines.some((line) => line.hasItem && line.left > 0) ? (
-              <fieldset className="flex flex-col gap-2 sm:col-span-2">
-                <legend className="mb-1 text-sm font-medium">{w["ordering.detail.refundLines"]}</legend>
-                {data.lines
-                  .filter((line) => line.left > 0)
-                  .map((line) => (
-                    <label key={line.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span>{line.name}</span>
-                      <input type="number" name={`line:${line.id}`} min={0} max={line.left} defaultValue={0} className="w-20 rounded-lg border border-border bg-card px-2 py-1" />
-                    </label>
-                  ))}
-                <Checkbox name="restock" label={w["ordering.detail.restock"]} defaultChecked />
-              </fieldset>
-            ) : null}
-            <Field label={`${w["ordering.detail.refundReason"]}`} className="sm:col-span-2">
-              {(ids) => <Input {...ids} name="reason" maxLength={200} />}
-            </Field>
-            <Button tone="danger" disabled={busy} className="sm:col-span-2 sm:justify-self-start">
-              {w["ordering.detail.refund"]}
-            </Button>
-          </Form>
-        </AdminSection>
-      ) : null}
-
-      {data.canCancel ? (
-        <AdminSection title={w["ordering.detail.cancel"]}>
-          <Form
-            method="post"
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
-            onSubmit={(event) => {
-              if (!window.confirm(data.cancelConfirm)) event.preventDefault();
-            }}
-          >
-            <input type="hidden" name="intent" value="cancel" />
-            <Field label={w["ordering.detail.cancelReason"]} className="flex-1">
-              {(ids) => <Input {...ids} name="reason" maxLength={300} />}
-            </Field>
-            <Button tone="danger" disabled={busy}>
-              {w["ordering.detail.cancel"]}
-            </Button>
-          </Form>
-        </AdminSection>
-      ) : null}
-
-      <AdminSection title={w["ordering.detail.timeline"]}>
-        <ol className="flex flex-col gap-2 text-sm">
-          {data.events.map((event) => (
-            <li key={event.id} className="flex flex-wrap gap-x-2">
-              <span className="font-medium">{event.what}</span>
-              {event.note ? <span>· {event.note}</span> : null}
-              <span className="text-muted-foreground">
-                · {event.when}
-                {event.who ? ` · ${event.who}` : ""}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </AdminSection>
+          {data.canCancel ? (
+            <Fold title={w["ordering.detail.cancel"]}>
+              <Form
+                method="post"
+                className="grid gap-5"
+                onSubmit={(event) => {
+                  if (!window.confirm(data.cancelConfirm)) event.preventDefault();
+                }}
+              >
+                <input type="hidden" name="intent" value="cancel" />
+                <Field label={w["ordering.detail.cancelReason"]}>{(ids) => <Input {...ids} name="reason" maxLength={300} />}</Field>
+                <Button tone="danger" disabled={busy} className="justify-self-start">
+                  {w["ordering.detail.cancel"]}
+                </Button>
+              </Form>
+            </Fold>
+          ) : null}
+        </div>
+      </div>
     </AdminPage>
   );
 }
 
-function Detail({ label, value }: { label: string; value: ReactNode }) {
+function Reach({ icon, children }: { readonly icon: ReactNode; readonly children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-foreground">{value}</dd>
+    <li className="grid grid-cols-[1.125rem_minmax(0,1fr)] gap-x-3 leading-snug">
+      <span className="text-muted-foreground">{icon}</span>
+      <span>{children}</span>
+    </li>
+  );
+}
+
+function Detail({ label, value }: { readonly label: string; readonly value: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 border-b border-border py-3 last:border-0 last:pb-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="font-semibold">{value}</dd>
     </div>
+  );
+}
+
+/** Something rarely done, folded away until it's needed. */
+function Fold({ title, about, children }: { readonly title: string; readonly about?: string; readonly children: ReactNode }) {
+  return (
+    <details className="group rounded-[min(var(--radius-card),1rem)] border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+        <span className="font-bold">{title}</span>
+        <IconChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="px-5 pb-6 sm:px-6">
+        {about ? <p className="mb-5 text-sm text-muted-foreground">{about}</p> : null}
+        {children}
+      </div>
+    </details>
   );
 }
 

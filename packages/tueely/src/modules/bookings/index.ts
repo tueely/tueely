@@ -8,6 +8,7 @@ const section = "bookings.section";
 
 const SETTINGS: Record<string, SettingDefinition> = {
   "bookings.open": { default: true, label: "bookings.setting.open", hint: "bookings.setting.openHint", section },
+  "bookings.askParty": { default: true, label: "bookings.setting.askParty", hint: "bookings.setting.askPartyHint", section },
   "bookings.maxParty": { default: 20, label: "bookings.setting.maxParty", section, input: { kind: "number", min: 1, max: 500 } },
   "bookings.daysAhead": { default: 60, label: "bookings.setting.daysAhead", section, input: { kind: "number", min: 1, max: 365, unit: "core.unit.days" } },
   "bookings.noticeMinutes": { default: 30, label: "bookings.setting.noticeMinutes", hint: "bookings.setting.noticeMinutesHint", section, input: { kind: "number", min: 0, max: 2880, unit: "core.unit.minutes" } },
@@ -20,12 +21,19 @@ const SETTINGS: Record<string, SettingDefinition> = {
  * Requests to book: a table, an appointment. Guests choose a day, a time
  * inside the opening hours and how many people; staff call them back and
  * mark the request confirmed or declined. Nothing is sent to the guest
- * automatically, so the form says the business will be in touch.
+ * automatically, so the form says the business will be in touch. Staff can
+ * add a booking they took by phone, and change any of them.
+ *
+ * With services on, guests also say which one it's for.
  */
 export function bookings() {
   return defineModule({
     name: "bookings",
+    title: "bookings.admin.title",
+    about: "bookings.about",
+    icon: "calendar",
     package: "tueely",
+    enhances: ["services"],
     settings: SETTINGS,
     permissions: { "bookings.manage": { label: "bookings.permission.manage", roles: ["manager", "staff"] } },
     routes: [
@@ -33,15 +41,20 @@ export function bookings() {
       { id: "bookings.inbox", path: "admin/bookings", file: page("admin-bookings"), area: "admin" },
     ],
     nav: [{ route: "bookings.index", label: "bookings.title" }],
+    action: { route: "bookings.index", label: "bookings.action" },
     adminNav: [
       {
         route: "bookings.inbox",
         label: "bookings.admin.title",
         description: "bookings.admin.about",
         permission: "bookings.manage",
+        group: "day",
+        icon: "calendar",
+        countLabel: "bookings.admin.toAnswer",
         count: async (db: Database) => (await db.prepare("SELECT COUNT(*) AS count FROM bookings_requests WHERE status = 'new'").first<{ count: number }>())?.count ?? 0,
       },
     ],
+    dashboard: [{ permission: "bookings.manage", load: async (context) => (await import("./dashboard.js")).bookingsDashboard(context) }],
     migrations: "migrations/bookings",
     vocabulary: BOOKINGS_VOCABULARY,
   });
@@ -49,21 +62,35 @@ export function bookings() {
 
 export const BOOKINGS_VOCABULARY = {
   "bookings.title": "Book",
+  "bookings.about": "People ask for a day and a time on your website, and you confirm. Every booking is in one diary.",
+  "bookings.action": "Book",
   "bookings.intro": "Tell us when you'd like to come and how many of you there'll be. We'll call or email you to confirm.",
+  "bookings.service": "What would you like?",
+  "bookings.serviceAny": "I'm not sure yet",
+  "bookings.who": "Your details",
   "bookings.name": "Your name",
   "bookings.phone": "Phone",
   "bookings.phoneHint": "We call this number to confirm.",
   "bookings.email": "Email (optional)",
   "bookings.party": "How many people",
+  "bookings.partyMore": "How many exactly?",
   "bookings.date": "Day",
   "bookings.time": "Time",
   "bookings.chooseTime": "Choose a time",
+  "bookings.morning": "Morning",
+  "bookings.afternoon": "Afternoon",
+  "bookings.evening": "Evening",
+  "bookings.earlier": "Earlier days",
+  "bookings.later": "Later days",
+  "bookings.summary": "{party}, {when}",
+  "bookings.summaryAt": "{day} at {time}",
   "bookings.closedThatDay": "We're closed that day. Please choose another.",
   "bookings.noTimesLeft": "No times left that day. Please choose another.",
   "bookings.notes": "Anything we should know? (optional)",
   "bookings.notesHint": "A high chair, a birthday, an allergy.",
   "bookings.send": "Send request",
   "bookings.sending": "Sending…",
+  "bookings.sentTitle": "Request sent",
   "bookings.sent": "Thanks, {name}. We've got your request for {party} on {when}, and we'll be in touch to confirm.",
   "bookings.sentAgain": "Make another request",
   "bookings.thanks": "Thanks. We've got your request, and we'll be in touch to confirm.",
@@ -80,6 +107,7 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.problem.email": "That email address doesn't look right.",
   "bookings.problem.party": "Choose how many people, from 1 to {max}. For bigger groups, please call us.",
   "bookings.problem.date": "Choose a day in the next {days} days.",
+  "bookings.problem.when": "Choose a day and a time.",
   "bookings.problem.closedDay": "We're closed that day. Please choose another.",
   "bookings.problem.time": "Choose one of the times offered for that day.",
   "bookings.problem.tooMany": "That's a lot of requests at once. Please call us instead.",
@@ -87,7 +115,8 @@ export const BOOKINGS_VOCABULARY = {
 
   "bookings.admin.title": "Bookings",
   "bookings.admin.about": "Requests to book from the website: call or email back, then mark each one.",
-  "bookings.admin.intro": "Requests from the website. Call or email the guest, then mark the request here. Guests aren't told automatically.",
+  "bookings.admin.intro": "Requests from the website. Call or email each person, then mark the request here. Nobody is told automatically.",
+  "bookings.admin.toAnswer": "Bookings to answer",
   "bookings.admin.view.new": "To answer",
   "bookings.admin.view.upcoming": "Confirmed",
   "bookings.admin.view.all": "All",
@@ -99,6 +128,18 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.admin.done": "Done",
   "bookings.admin.cancel": "Cancelled",
   "bookings.admin.reopen": "Back to new",
+  "bookings.admin.add": "Add a booking",
+  "bookings.admin.addHint": "For one you took by phone or in person. It's confirmed straight away.",
+  "bookings.admin.change": "Change",
+  "bookings.admin.changeTitle": "Change this booking",
+  "bookings.admin.service": "What it's for",
+  "bookings.admin.noService": "Not chosen yet",
+  "bookings.admin.phone": "Phone (optional)",
+  "bookings.admin.notes": "Notes (optional)",
+  "bookings.admin.added": "Added.",
+  "bookings.admin.dayTotal": "{bookings}, {party}",
+  "bookings.admin.countOne": "1 booking",
+  "bookings.admin.countMany": "{count} bookings",
   "bookings.admin.note": "Staff note",
   "bookings.admin.noteHint": "Only staff see this.",
   "bookings.admin.saveNote": "Save note",
@@ -106,6 +147,8 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.admin.changed": "Someone else just changed this request. The list now shows the latest.",
   "bookings.admin.saved": "Saved.",
   "bookings.admin.today": "Today's bookings",
+  "bookings.admin.booked": "Booked for today",
+  "bookings.admin.next": "Next bookings",
   "bookings.admin.call": "Call",
   "bookings.admin.emailGuest": "Email",
   "bookings.admin.showing": "Showing the latest {count}.",
@@ -117,11 +160,15 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.status.done": "Done",
 
   "bookings.activity.status": "Marked {name}'s booking for {when} {status}",
+  "bookings.activity.added": "Added a booking for {name}, {when}",
+  "bookings.activity.changed": "Changed {name}'s booking to {when}",
 
   "bookings.permission.manage": "Answer booking requests",
   "bookings.section": "Bookings",
   "bookings.setting.open": "Take booking requests on the website",
   "bookings.setting.openHint": "Switch off to show a message asking people to call instead.",
+  "bookings.setting.askParty": "Ask how many people",
+  "bookings.setting.askPartyHint": "Switch off for appointments, where it's always one.",
   "bookings.setting.maxParty": "Most people in one request",
   "bookings.setting.daysAhead": "How far ahead people can book",
   "bookings.setting.noticeMinutes": "Least notice",
@@ -130,5 +177,5 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.setting.lastMinutesHint": "With 60, a place that closes at 10 p.m. offers 9 p.m. last.",
   "bookings.setting.slotMinutes": "Times offered every",
   "bookings.setting.note": "Note on the booking page",
-  "bookings.setting.noteHint": "Shown above the form, such as \"For groups over 20, ask about catering.\"",
+  "bookings.setting.noteHint": "Shown beside the form, such as \"For groups over 20, ask about catering.\"",
 } as const;

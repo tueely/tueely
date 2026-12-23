@@ -1,10 +1,10 @@
 // The catalog in the admin: every category and item, with quick switches
-// for sold out, on the site and featured.
-import { useMemo, useState } from "react";
+// for sold out, on the site and featured, and their order.
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { AdminErrorBoundary, AdminPage, AdminSection, adminTable, wordsFor } from "../../../admin/index.js";
-import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Badge, buttonClass, formatPrice, Input } from "../../../ui/index.js";
+import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, MoveButtons, wordsFor } from "../../../admin/index.js";
+import { formText, getTueely, logActivity, moveRow, requireStaff } from "../../../server/index.js";
+import { Badge, buttonClass, formatPrice, IconEye, IconEyeOff, IconPlus, IconSearch, IconStar, Input, Photo, Select } from "../../../ui/index.js";
 import { listCategoriesForAdmin, listItemsForAdmin, setItemFlags } from "../server.js";
 
 const WORDS = [
@@ -13,23 +13,22 @@ const WORDS = [
   "catalog.admin.addItem",
   "catalog.admin.addCategory",
   "catalog.admin.filter",
+  "catalog.admin.allCategories",
   "catalog.admin.showArchived",
   "catalog.admin.hideArchived",
-  "catalog.admin.archived",
+  "catalog.admin.archivedNone",
   "catalog.admin.hidden",
-  "catalog.admin.markSoldOut",
-  "catalog.admin.markAvailable",
-  "catalog.admin.show",
-  "catalog.admin.hide",
-  "catalog.admin.feature",
-  "catalog.admin.unfeature",
+  "catalog.admin.available",
+  "catalog.admin.onSite",
   "catalog.admin.noCategory",
-  "catalog.categories",
-  "catalog.items",
+  "catalog.admin.arrange",
+  "catalog.admin.arrangeDone",
+  "catalog.admin.empty",
+  "catalog.admin.noneFound",
+  "catalog.admin.left",
   "catalog.soldOut",
   "catalog.featured",
   "core.admin.edit",
-  "core.admin.none",
 ] as const;
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
@@ -49,10 +48,10 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     items: items.map((item) => ({
       id: item.id,
       name: item.name,
+      imageUrl: item.imageUrl,
       categoryId: item.categoryId,
       price: formatPrice(item.priceMinor, currency, locale),
       stock: item.stockCount,
-      isSoldOut: item.isSoldOut || (item.stockCount !== null && item.stockCount <= 0),
       isMarkedSoldOut: item.isSoldOut,
       isVisible: item.isVisible,
       isFeatured: item.isFeatured,
@@ -67,6 +66,15 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 
 export async function action({ context, request }: ActionFunctionArgs) {
   const form = await request.formData();
+  if (formText(form, "intent", 10) === "move") {
+    await requireStaff(context, request, "catalog.edit");
+    const isCategory = formText(form, "id", 50).startsWith(CATEGORY);
+    const by = formText(form, "by", 3) === "-1" ? -1 : 1;
+    const { db } = getTueely(context);
+    if (isCategory) await moveRow(db, "catalog_categories", formText(form, "id", 50).slice(CATEGORY.length), by, { tie: "name" });
+    else await moveRow(db, "catalog_items", formText(form, "id", 50), by, { tie: "name", within: "category_id", skip: "is_archived" });
+    return { ok: true };
+  }
   const flag = formText(form, "flag", 20);
   const staff = await requireStaff(context, request, flag === "isSoldOut" ? "catalog.availability" : "catalog.edit");
   const { site, db } = getTueely(context);
@@ -81,138 +89,251 @@ export async function action({ context, request }: ActionFunctionArgs) {
   return { ok: changed };
 }
 
-type Item = Awaited<ReturnType<typeof loader>>["items"][number];
+/** Marks a category's id in the buttons that move things, which send only an id. */
+const CATEGORY = "category:";
+
+type Data = Awaited<ReturnType<typeof loader>>;
+type Item = Data["items"][number];
 
 export default function AdminCatalog() {
-  const { canEdit, archived, categories, items, newItem, newCategory, words } = useLoaderData<typeof loader>();
-  const [filter, setFilter] = useState("");
+  const { canEdit, archived, categories, items, newItem, newCategory, words: w } = useLoaderData<typeof loader>();
+  const [typed, setTyped] = useState("");
+  const [only, setOnly] = useState("");
+  const [arranging, setArranging] = useState(false);
   const shown = useMemo(() => {
-    const typed = filter.trim().toLowerCase();
-    return typed ? items.filter((item) => item.name.toLowerCase().includes(typed)) : items;
-  }, [filter, items]);
-  const groups = [
-    ...categories.map((category) => ({ key: category.id, name: category.name, items: shown.filter((item) => item.categoryId === category.id) })),
-    {
-      key: "none",
-      name: words["catalog.admin.noCategory"],
-      items: shown.filter((item) => item.categoryId === null || !categories.some((category) => category.id === item.categoryId)),
-    },
-  ].filter((group) => group.items.length > 0);
+    const text = typed.trim().toLowerCase();
+    return text ? items.filter((item) => item.name.toLowerCase().includes(text)) : items;
+  }, [typed, items]);
+  const known = new Set(categories.map((category) => category.id));
+  const loose = shown.filter((item) => item.categoryId === null || !known.has(item.categoryId));
+  const groups = categories
+    .map((category, index) => ({ category, index, items: shown.filter((item) => item.categoryId === category.id) }))
+    // An empty category still shows, so it can be filled or removed. Not while looking for an item.
+    .filter((group) => (!only || group.category.id === only) && (group.items.length > 0 || (!typed && !archived)));
+  const isEmpty = categories.length === 0 && items.length === 0;
+  const addItem = (
+    <Link to={newItem} className={buttonClass("primary", isEmpty ? "lg" : "md")}>
+      <IconPlus className="size-4.5" />
+      {w["catalog.admin.addItem"]}
+    </Link>
+  );
 
   return (
     <AdminPage
-      title={words["catalog.admin.title"]}
-      description={words["catalog.admin.about"]}
+      title={w["catalog.admin.title"]}
+      description={w["catalog.admin.about"]}
       actions={
-        canEdit ? (
+        canEdit && !isEmpty ? (
           <>
-            <Link to={newItem} className={buttonClass()}>
-              {words["catalog.admin.addItem"]}
-            </Link>
             <Link to={newCategory} className={buttonClass("secondary")}>
-              {words["catalog.admin.addCategory"]}
+              {w["catalog.admin.addCategory"]}
             </Link>
+            {addItem}
           </>
         ) : null
       }
     >
-      {canEdit && categories.length > 0 && !archived ? (
-        <AdminSection title={words["catalog.categories"]}>
-          <ul className="flex flex-wrap gap-2">
-            {categories.map((category) => (
-              <li key={category.id}>
-                <Link to={category.href} className="flex items-center gap-2 rounded-full border border-border px-3 py-1 text-sm hover:border-primary">
-                  <span className="font-medium text-foreground">{category.name}</span>
-                  <span className="text-muted-foreground">{category.count}</span>
-                  {category.isVisible ? null : <Badge>{words["catalog.admin.hidden"]}</Badge>}
-                </Link>
-              </li>
-            ))}
-          </ul>
+      {isEmpty ? (
+        <AdminSection flush>
+          <EmptyState action={archived || !canEdit ? null : addItem}>{archived ? w["catalog.admin.archivedNone"] : w["catalog.admin.empty"]}</EmptyState>
+        </AdminSection>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-56 flex-1 max-sm:basis-full sm:max-w-sm">
+            <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 size-4.5 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={w["catalog.admin.filter"]} aria-label={w["catalog.admin.filter"]} className="pl-10!" />
+          </div>
+          {categories.length > 1 ? (
+            <Select aria-label={w["catalog.admin.allCategories"]} value={only} onChange={(event) => setOnly(event.target.value)} className="max-w-full sm:w-auto!">
+              <option value="">{w["catalog.admin.allCategories"]}</option>
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <span className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-semibold text-muted-foreground max-sm:w-full sm:ml-auto">
+            {canEdit && !archived && !typed ? (
+              <button type="button" aria-pressed={arranging} onClick={() => setArranging(!arranging)} className={arranging ? buttonClass("ink", "sm") : QUIET}>
+                {arranging ? w["catalog.admin.arrangeDone"] : w["catalog.admin.arrange"]}
+              </button>
+            ) : null}
+            <Link to={archived ? "?" : "?archived=1"} className={QUIET}>
+              {archived ? w["catalog.admin.hideArchived"] : w["catalog.admin.showArchived"]}
+            </Link>
+          </span>
+        </div>
+      )}
+
+      {!isEmpty && groups.length === 0 && (only || loose.length === 0) ? (
+        <AdminSection flush>
+          <EmptyState>{archived && !typed ? w["catalog.admin.archivedNone"] : w["catalog.admin.noneFound"]}</EmptyState>
         </AdminSection>
       ) : null}
 
-      <AdminSection
-        title={archived ? words["catalog.admin.archived"] : words["catalog.items"]}
-        actions={
-          <Link to={archived ? "?" : "?archived=1"} className="text-sm font-medium text-primary">
-            {archived ? words["catalog.admin.hideArchived"] : words["catalog.admin.showArchived"]}
-          </Link>
-        }
-      >
-        <Input
-          type="search"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          placeholder={words["catalog.admin.filter"]}
-          aria-label={words["catalog.admin.filter"]}
-          className="mb-4 max-w-sm"
+      {groups.map(({ category, index, items: rows }) => (
+        <Group
+          key={category.id}
+          words={w}
+          name={category.name}
+          about={category.count}
+          badge={category.isVisible ? null : <Badge>{w["catalog.admin.hidden"]}</Badge>}
+          actions={
+            !canEdit ? null : arranging ? (
+              <MoveButtons id={`${CATEGORY}${category.id}`} name={category.name} first={index === 0} last={index === categories.length - 1} />
+            ) : (
+              <Link to={category.href} className={`text-sm ${QUIET}`}>
+                {w["core.admin.edit"]}
+              </Link>
+            )
+          }
+          items={rows}
+          canEdit={canEdit}
+          arranging={arranging && !typed}
         />
-        {groups.length === 0 ? <p className="text-sm text-muted-foreground">{words["core.admin.none"]}</p> : null}
-        {groups.map((group) => (
-          <div key={group.key} className="mb-6 last:mb-0">
-            <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{group.name}</h3>
-            <div className="overflow-x-auto">
-              <table className={adminTable.table}>
-                <tbody>
-                  {group.items.map((item) => (
-                    <ItemRow key={item.id} item={item} canEdit={canEdit} words={words} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
-      </AdminSection>
+      ))}
+      {loose.length > 0 && !only ? <Group words={w} name={w["catalog.admin.noCategory"]} items={loose} canEdit={canEdit} arranging={arranging && !typed} /> : null}
     </AdminPage>
   );
 }
 
-function ItemRow({ item, canEdit, words }: { item: Item; canEdit: boolean; words: Record<(typeof WORDS)[number], string> }) {
+const QUIET = "tap-box cursor-pointer font-semibold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
+const HEADING = "whitespace-nowrap text-center text-[0.8125rem] font-semibold text-muted-foreground max-sm:hidden";
+/** The columns of a row, and of the headings over them. */
+const COLUMNS = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_6rem_7rem_4.5rem_4.5rem]";
+
+function Group({
+  words: w,
+  name,
+  about,
+  badge,
+  actions,
+  items,
+  canEdit,
+  arranging,
+}: {
+  readonly words: Data["words"];
+  readonly name: string;
+  readonly about?: string;
+  readonly badge?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly items: readonly Item[];
+  readonly canEdit: boolean;
+  readonly arranging: boolean;
+}) {
+  return (
+    <section className="overflow-hidden rounded-[min(var(--radius-card),1rem)] border border-border bg-card">
+      <header className={`${arranging || items.length === 0 ? "flex justify-between gap-4" : COLUMNS} items-center py-3.5 pl-5 pr-5 sm:pl-6 sm:pr-6`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-lg font-bold leading-snug">{name}</h2>
+          {about ? <span className="text-sm text-muted-foreground">{about}</span> : null}
+          {badge}
+          {arranging ? null : actions}
+        </div>
+        {arranging ? (
+          actions
+        ) : items.length > 0 ? (
+          <>
+            <span aria-hidden="true" className="max-sm:hidden" />
+            <span aria-hidden="true" className={HEADING}>
+              {w["catalog.admin.available"]}
+            </span>
+            {canEdit ? (
+              <>
+                <span aria-hidden="true" className={HEADING}>
+                  {w["catalog.featured"]}
+                </span>
+                <span aria-hidden="true" className={HEADING}>
+                  {w["catalog.admin.onSite"]}
+                </span>
+              </>
+            ) : null}
+          </>
+        ) : null}
+      </header>
+      {items.length > 0 ? (
+        <>
+          <ul>
+            {items.map((item, index) =>
+              arranging ? (
+                <li key={item.id} className="flex items-center gap-4 border-t border-border py-2 pl-5 pr-3 sm:pl-6">
+                  <Photo src={item.imageUrl} alt="" name={item.name} className="size-10 shrink-0 rounded-[min(var(--radius-photo),0.5rem)]" />
+                  <span className="min-w-0 flex-1 truncate font-semibold">{item.name}</span>
+                  <MoveButtons id={item.id} name={item.name} first={index === 0} last={index === items.length - 1} />
+                </li>
+              ) : (
+                <ItemRow key={item.id} item={item} canEdit={canEdit} words={w} />
+              ),
+            )}
+          </ul>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function ItemRow({ item, canEdit, words: w }: { readonly item: Item; readonly canEdit: boolean; readonly words: Data["words"] }) {
   const fetcher = useFetcher();
   // Show the change at once; the list catches up when the server answers.
   const pending = fetcher.formData;
-  const flag = (name: "isMarkedSoldOut" | "isVisible" | "isFeatured", field: string) =>
-    pending && pending.get("flag") === field ? pending.get("value") === "1" : item[name];
-  const soldOut = flag("isMarkedSoldOut", "isSoldOut") || (item.stock !== null && item.stock <= 0);
-  const toggle = (field: string, value: boolean, label: string) => (
-    <fetcher.Form method="post" className="inline">
-      <input type="hidden" name="id" value={item.id} />
-      <input type="hidden" name="flag" value={field} />
-      <input type="hidden" name="value" value={value ? "1" : "0"} />
-      <button type="submit" className={buttonClass("secondary", "sm")}>
-        {label}
-      </button>
-    </fetcher.Form>
+  const flag = (name: "isMarkedSoldOut" | "isVisible" | "isFeatured", field: string) => (pending && pending.get("flag") === field ? pending.get("value") === "1" : item[name]);
+  const isMarked = flag("isMarkedSoldOut", "isSoldOut");
+  const isVisible = flag("isVisible", "isVisible");
+  const isFeatured = flag("isFeatured", "isFeatured");
+  const isOut = item.stock !== null && item.stock <= 0;
+  const set = (field: string, value: boolean) => void fetcher.submit({ id: item.id, flag: field, value: value ? "1" : "0" }, { method: "post" });
+  const body = (
+    <>
+      <Photo src={item.imageUrl} alt="" name={item.name} className={`size-12 shrink-0 rounded-[min(var(--radius-photo),0.625rem)] ${isVisible ? "" : "opacity-45"}`} />
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span className={`font-semibold leading-snug ${isVisible ? "" : "text-muted-foreground"}`}>{item.name}</span>
+          {isMarked || isOut ? <Badge tone="danger">{w["catalog.soldOut"]}</Badge> : null}
+          {isVisible ? null : <Badge>{w["catalog.admin.hidden"]}</Badge>}
+        </span>
+        <span className="type-figures flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+          <span className="sm:hidden">{item.price}</span>
+          {item.stock !== null ? <span className={isOut ? "font-semibold text-danger" : ""}>{w["catalog.admin.left"].replace("{count}", String(item.stock))}</span> : null}
+        </span>
+      </span>
+    </>
   );
+  const look = "flex min-w-0 items-center gap-4 py-3 pl-5 sm:pl-6";
+  const icon = (on: boolean) => `grid size-9 cursor-pointer place-items-center justify-self-center rounded-control transition-colors hover:bg-foreground/8 max-sm:hidden ${on ? "" : "text-muted-foreground/55"}`;
   return (
-    <tr className={adminTable.row}>
-      <td className={adminTable.cell}>
-        {canEdit ? (
-          <Link to={item.href} className="font-medium text-foreground hover:text-primary">
-            {item.name}
-          </Link>
-        ) : (
-          <span className="font-medium text-foreground">{item.name}</span>
-        )}
-        <div className="mt-1 flex flex-wrap gap-1">
-          {soldOut ? <Badge tone="danger">{words["catalog.soldOut"]}</Badge> : null}
-          {flag("isVisible", "isVisible") ? null : <Badge>{words["catalog.admin.hidden"]}</Badge>}
-          {flag("isFeatured", "isFeatured") ? <Badge tone="accent">{words["catalog.featured"]}</Badge> : null}
-          {item.stock !== null ? <Badge>{item.stock}</Badge> : null}
-        </div>
-      </td>
-      <td className={`${adminTable.cell} whitespace-nowrap`}>{item.price}</td>
-      <td className={`${adminTable.cell} text-right`}>
-        <div className="flex flex-wrap justify-end gap-2">
-          {item.isArchived ? null : toggle("isSoldOut", !flag("isMarkedSoldOut", "isSoldOut"), flag("isMarkedSoldOut", "isSoldOut") ? words["catalog.admin.markAvailable"] : words["catalog.admin.markSoldOut"])}
-          {canEdit && !item.isArchived ? toggle("isVisible", !flag("isVisible", "isVisible"), flag("isVisible", "isVisible") ? words["catalog.admin.hide"] : words["catalog.admin.show"]) : null}
-          {canEdit && !item.isArchived
-            ? toggle("isFeatured", !flag("isFeatured", "isFeatured"), flag("isFeatured", "isFeatured") ? words["catalog.admin.unfeature"] : words["catalog.admin.feature"])
-            : null}
-        </div>
-      </td>
-    </tr>
+    <li className={`${COLUMNS} border-t border-border pr-5 sm:pr-6 ${canEdit ? "hover:bg-muted/40" : ""}`}>
+      {canEdit ? (
+        <Link to={item.href} className={look}>
+          {body}
+        </Link>
+      ) : (
+        <span className={look}>{body}</span>
+      )}
+      <span className="type-figures text-right text-[0.9375rem] font-semibold max-sm:hidden">{item.price}</span>
+      {item.isArchived ? null : (
+        <>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch-box justify-self-center"
+            aria-label={`${item.name}: ${w["catalog.admin.available"]}`}
+            checked={!isMarked}
+            onChange={(event) => set("isSoldOut", !event.target.checked)}
+          />
+          {canEdit ? (
+            <>
+              <button type="button" aria-pressed={isFeatured} aria-label={`${item.name}: ${w["catalog.featured"]}`} title={w["catalog.featured"]} onClick={() => set("isFeatured", !isFeatured)} className={icon(isFeatured)}>
+                <IconStar className={`size-5 ${isFeatured ? "fill-primary text-ink" : ""}`} />
+              </button>
+              <button type="button" aria-pressed={isVisible} aria-label={`${item.name}: ${w["catalog.admin.onSite"]}`} title={w["catalog.admin.onSite"]} onClick={() => set("isVisible", !isVisible)} className={icon(isVisible)}>
+                {isVisible ? <IconEye className="size-5" /> : <IconEyeOff className="size-5" />}
+              </button>
+            </>
+          ) : null}
+        </>
+      )}
+    </li>
   );
 }
 

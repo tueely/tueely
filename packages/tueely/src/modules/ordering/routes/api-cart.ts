@@ -4,7 +4,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import { addDays, formatDate, localDate } from "../../../core/index.js";
 import { clientIp, getTueely, overLimit } from "../../../server/index.js";
-import { asap, buildSlots, computeTotals, orderingConfig, priceCart, problemText, quoteDelivery, readCartInput, whenText, type Totals } from "../server.js";
+import { aroundText, asap, buildSlots, computeTotals, orderingConfig, priceCart, problemText, quoteDelivery, readCartInput, type Totals } from "../server.js";
 
 /** What the checkout page gets back. */
 export interface CartPricing {
@@ -80,7 +80,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
       totals,
       delivery,
       asap: soon.ok
-        ? { ok: true as const, text: site.t("ordering.checkout.asapAbout", { time: whenText(site, soon.readyAt, now) }) }
+        ? { ok: true as const, text: site.t("ordering.checkout.asapAbout", { time: aroundText(site, soon.readyAt, now) }) }
         : {
             ok: false as const,
             text: problemText(site, soon.problem === "window" && soon.window ? { key: "ordering.problem.window", values: { ...soon.window } } : { key: `ordering.problem.${soon.problem}` }),
