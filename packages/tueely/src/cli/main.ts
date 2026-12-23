@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { resolveSite } from "../core/index.js";
 import { PACKAGE_ROOT } from "../node/package-root.js";
 import { commands, helpText, parseCommand } from "./commands.js";
 import { loadConfig } from "./load-config.js";
+import { sampleSql } from "../samples/index.js";
 import { migrationSources, planMigrations, writeMigrations } from "./migrations.js";
 
 const { version } = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { version: string };
@@ -17,7 +18,7 @@ try {
 }
 
 async function run() {
-  const { command, checkOnly } = parseCommand(process.argv.slice(2));
+  const { command, checkOnly, out, replace } = parseCommand(process.argv.slice(2));
   switch (command) {
     case "help":
     case "--help":
@@ -31,12 +32,47 @@ async function run() {
       return;
     case "migrations":
       return migrations(checkOnly);
+    case "sample":
+      return sample(out, replace);
     default: {
       const known = commands.some((c) => c.name.split(" ")[0] === command);
       console.error(known ? `"tueely ${command}" isn't built yet.` : `Unknown command "${command}".\n\n${helpText(version)}`);
       process.exitCode = 1;
     }
   }
+}
+
+/** Sample content as SQL, printed or written to a file for `wrangler d1 execute --file`. */
+async function sample(out: string | null, replace: boolean) {
+  const clientRoot = process.cwd();
+  const site = resolveSite(await loadConfig(clientRoot));
+  const photos = photosIn(join(clientRoot, "public", "photos"));
+  const sql = sampleSql(site, { photos, ...(replace ? { replace: siteMigrations(clientRoot) } : {}) });
+  if (photos.size === 0) console.error("The sample's photos aren't in public/photos, so it's made without them. Add your own in the admin.");
+  if (!out) {
+    process.stdout.write(sql);
+    return;
+  }
+  const file = resolve(clientRoot, out);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, sql);
+  if (replace) console.log("It empties the whole database first. Only run it on a demo.");
+  console.log(`Sample content written to ${out}. Load it with: wrangler d1 execute DB --local --file ${out}`);
+}
+
+/** The files in public/photos, as the paths a page would use. */
+function photosIn(folder: string): ReadonlySet<string> {
+  return new Set(existsSync(folder) ? readdirSync(folder).map((file) => `/photos/${file}`) : []);
+}
+
+/** The site's own migrations, which say what's in its database: the modules it has now and any it had before. */
+function siteMigrations(clientRoot: string): string[] {
+  const folder = join(clientRoot, "migrations");
+  if (!existsSync(folder)) throw new Error("There's no migrations folder here. Run it inside a client folder, after: tueely migrations");
+  return readdirSync(folder)
+    .filter((file) => file.endsWith(".sql"))
+    .sort()
+    .map((file) => readFileSync(join(folder, file), "utf8"));
 }
 
 async function migrations(checkOnly: boolean) {

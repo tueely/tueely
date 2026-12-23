@@ -21,7 +21,8 @@ const name = args.find((arg) => !arg.startsWith("--"));
 const titleFlag = args.indexOf("--title");
 const title = titleFlag >= 0 ? args[titleFlag + 1] : undefined;
 
-const RESERVED = new Set(["core", "server", "ui", "routes", "vite", "presets", "admin", "testing", "theme.css", "package.json"]);
+// The package's other entry points and folders.
+const RESERVED = new Set(["core", "server", "ui", "site", "routes", "vite", "presets", "features", "samples", "admin", "testing", "theme.css", "fonts.css", "themes", "package.json"]);
 if (!name || !/^[a-z][a-z0-9-]*$/.test(name) || RESERVED.has(name)) {
   console.error('Usage: pnpm new-module <name> [--title "Readable name"]');
   console.error("The name is lowercase letters, digits and hyphens, e.g. gift-cards, and not one of: " + [...RESERVED].join(", "));
@@ -75,7 +76,10 @@ console.log(`Added the "${name}" module:
   "tueely/${name}" in packages/tueely/package.json
 
 First, check it against "Where module lines go" in docs/ARCHITECTURE.md: it owns
-its own tables, some sites would leave it off, its name is generic, and three
-clients have needed it. If not, it belongs in another module or in a client.
+its own tables, some sites would leave it off, its name is generic, and more
+than one kind of business would use it. If not, it belongs in another module or
+in one site.
 
-Next: write it, pnpm check, then pnpm changeset (a "minor": new module).`);
+Next: write it, and add it to the list in packages/tueely/src/features/index.ts
+(a test fails until it's there). Then pnpm check, and pnpm changeset (a "minor":
+new module).`);

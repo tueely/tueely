@@ -141,6 +141,23 @@ test("lets modules use the admin's index and server entries, and keeps the admin
   ]);
 });
 
+test("lets the site's frame use a few modules, and the list of features every module's index", () => {
+  const { problems } = inspect({
+    "modules/ordering/index.ts": "export default {};\n",
+    "modules/ordering/ui.tsx": "export {};\n",
+    "modules/blog/index.ts": "export default {};\n",
+    "modules/blog/server.ts": "export {};\n",
+    "site/index.tsx": ['import "../modules/ordering/ui.js";', 'import "../modules/blog/index.js";'].join("\n"),
+    "features/index.ts": ['import "../modules/ordering/index.js";', 'import "../modules/blog/index.js";', 'import "../modules/blog/server.js";'].join("\n"),
+    "samples/index.ts": 'import "../modules/blog/index.js";\n',
+  });
+  assert.deepEqual(sorted(problems), [
+    "features/index.ts: imports modules/blog/server.ts directly. Import from modules/blog/index.ts instead",
+    "samples/index.ts: imports modules/blog/index.ts, but samples may not depend on modules/blog",
+    "site/index.tsx: imports modules/blog/index.ts, but site may not depend on modules/blog",
+  ]);
+});
+
 test("gives the test helpers their own rules, and keeps them out of the package", () => {
   const { problems } = inspect({
     "core/index.ts": "export {};\n",

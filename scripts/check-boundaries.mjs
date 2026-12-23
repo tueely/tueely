@@ -6,9 +6,11 @@
 // plus server.ts and ui.tsx for a module and server.ts for the admin. A
 // module can use core's public API, never core's internals. A module may
 // import another module only if it lists that module in `requires` or
-// `enhances`. And each folder may only use the outside packages listed for
-// it, so core stays free of React and Node, and the Worker never pulls in
-// Node code.
+// `enhances`. Two folders outside modules/ may use some too: site, whose
+// frame shows what a few modules put there, and features, which lists them
+// all. And each folder may only use the outside packages listed for it, so
+// core stays free of React and Node, and the Worker never pulls in Node
+// code.
 //
 // Tests (*.test.ts) are exempt.
 
@@ -19,6 +21,8 @@ import { fileURLToPath } from "node:url";
 const src = fileURLToPath(new URL("../packages/tueely/src/", import.meta.url));
 
 // area → which other areas it may import, and which outside packages.
+// `modules` names the modules it may import too, or "all" for the index of
+// every one. A module's own list is in its index.ts.
 const RULES = {
   root: { areas: ["core"], packages: [] },
   core: { areas: [], packages: [] },
@@ -27,10 +31,15 @@ const RULES = {
   presets: { areas: ["core"], packages: [] },
   admin: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
   module: { areas: ["core", "server", "ui", "admin"], packages: ["react", "react-router"] },
+  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer.
+  site: { areas: ["core", "server", "ui", "admin"], modules: ["newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
+  features: { areas: ["core"], modules: "all", packages: [] },
+  // Example content for a new site: plain data, turned into SQL.
+  samples: { areas: ["core"], packages: [] },
   node: { areas: [], packages: ["node:"] },
   routes: { areas: ["core", "node"], packages: ["node:"] },
   vite: { areas: ["node"], packages: ["vite", "node:"] },
-  cli: { areas: ["core", "node"], packages: ["node:"] },
+  cli: { areas: ["core", "node", "samples"], packages: ["node:"] },
   // Helpers for the package's own tests. Never built or published.
   testing: { areas: ["core", "server", "node"], packages: ["node:", "react", "react-dom", "react-router"] },
 };
@@ -56,7 +65,7 @@ export function findProblems(srcDir) {
       problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
       continue;
     }
-    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : [];
+    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : (rule.modules ?? []);
 
     for (const specifier of importsOf(readFileSync(file, "utf8"))) {
       if (!specifier.startsWith(".")) {
@@ -69,12 +78,12 @@ export function findProblems(srcDir) {
       if (targetArea === area) continue;
 
       const isModule = targetArea.startsWith("modules/");
-      const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
+      const permitted = isModule ? allowedModules === "all" || allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
       if (!permitted) {
         problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
         continue;
       }
-      const entries = (isModule ? ENTRIES.module : ENTRIES[targetArea]) ?? ["index"];
+      const entries = (isModule ? (allowedModules === "all" ? ["index"] : ENTRIES.module) : ENTRIES[targetArea]) ?? ["index"];
       // Imports name the built file, "./ui.js", so a .tsx entry shows here as .ts too.
       const isEntry = entries.some((name) => target === `${targetArea}/${name}.ts`);
       if (!OPEN_AREAS.has(targetArea) && !isEntry) {
