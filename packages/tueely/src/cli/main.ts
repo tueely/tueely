@@ -3,12 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveSite } from "../core/index.js";
 import { PACKAGE_ROOT } from "../node/package-root.js";
-import { commands, helpText } from "./commands.js";
+import { commands, helpText, parseCommand } from "./commands.js";
 import { loadConfig } from "./load-config.js";
 import { migrationSources, planMigrations, writeMigrations } from "./migrations.js";
 
 const { version } = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8")) as { version: string };
-const [command = "help", ...args] = process.argv.slice(2);
 
 try {
   await run();
@@ -18,6 +17,7 @@ try {
 }
 
 async function run() {
+  const { command, checkOnly } = parseCommand(process.argv.slice(2));
   switch (command) {
     case "help":
     case "--help":
@@ -30,7 +30,7 @@ async function run() {
       console.log(version);
       return;
     case "migrations":
-      return migrations(args.includes("--check"));
+      return migrations(checkOnly);
     default: {
       const known = commands.some((c) => c.name.split(" ")[0] === command);
       console.error(known ? `"tueely ${command}" isn't built yet.` : `Unknown command "${command}".\n\n${helpText(version)}`);
