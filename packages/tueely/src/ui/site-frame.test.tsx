@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 import { resolveSite } from "../core/index.js";
 import { SiteFooter } from "./site-footer.js";
-import { SiteHeader } from "./site-header.js";
+import { SiteHeader, type SiteHeaderProps } from "./site-header.js";
 
 const { site } = resolveSite({ site: { name: "Demo Kitchen", tagline: "Since 1999", logo: "/logo.svg" }, modules: [] });
 const nav = [
@@ -12,22 +12,26 @@ const nav = [
 ];
 
 describe("SiteHeader", () => {
-  const render = (at: string) =>
+  const render = (at: string, props: Partial<SiteHeaderProps> = {}) =>
     renderToStaticMarkup(
       <MemoryRouter initialEntries={[at]}>
-        <SiteHeader site={site} nav={nav}>
+        <SiteHeader site={site} nav={nav} {...props}>
           <span>Open now</span>
         </SiteHeader>
       </MemoryRouter>,
     );
+  /** The bar itself, without the menu phones open. */
+  const bar = (html: string) => html.slice(0, html.indexOf('id="site-menu"'));
 
-  it("links the name, tagline and logo home, and shows the navigation and children", () => {
-    const html = render("/menu");
-    expect(html).toMatch(/<a class="flex items-center gap-3" href="\/"[^>]*><img src="\/logo.svg"/);
-    expect(html).toContain("Demo Kitchen");
-    expect(html).toContain("Since 1999");
-    expect(html).toContain('<nav aria-label="Main">');
+  it("links the logo and name home, and shows the navigation and children", () => {
+    const html = bar(render("/menu"));
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*><img src="\/logo.svg" alt=""[^>]*\/><span[^>]*>Demo Kitchen<\/span><\/a>/);
+    expect(html).toContain('<nav aria-label="Main"');
     expect(html).toContain("<span>Open now</span>");
+  });
+
+  it("names the site in the logo when the logo stands alone", () => {
+    expect(bar(render("/menu", { logoOnly: true }))).toMatch(/<img src="\/logo.svg" alt="Demo Kitchen"/);
   });
 
   it("marks the page you're on, and Home only on the home page", () => {
@@ -35,6 +39,28 @@ describe("SiteHeader", () => {
     expect(onMenu).toMatch(/aria-current="page"[^>]*href="\/menu"/);
     expect(onMenu).not.toMatch(/aria-current="page"[^>]*href="\/"/);
     expect(render("/")).toMatch(/aria-current="page"[^>]*href="\/"/);
+  });
+
+  it("keeps the first links in the bar and the rest under More, with every one in the phone menu", () => {
+    const links = ["One", "Two", "Three", "Four"].map((label) => ({ label, href: `/${label.toLowerCase()}` }));
+    const html = render("/", { nav: links, shown: 2 });
+    const more = bar(html).split("<details")[1] ?? "";
+    expect(more).toContain("Three");
+    expect(more).toContain("Four");
+    expect(more).not.toContain("One");
+    const phone = html.slice(html.indexOf('id="site-menu"'));
+    for (const { label } of links) expect(phone).toContain(label);
+  });
+
+  it("never leaves one link alone under More because of how many there are", () => {
+    const links = ["One", "Two", "Three"].map((label) => ({ label, href: `/${label.toLowerCase()}` }));
+    expect(bar(render("/", { nav: links, shown: 2 }))).not.toContain("<details");
+  });
+
+  it("puts what people come to do at the end of the bar", () => {
+    const html = bar(render("/", { actions: [{ href: "/order", label: "Order online" }, { href: "/book", label: "Book a table" }] }));
+    expect(html).toContain('href="/order"');
+    expect(html).toContain('href="/book"');
   });
 });
 
@@ -47,5 +73,21 @@ describe("SiteFooter", () => {
     );
     expect(html).toContain("<p>12 Example Street</p>");
     expect(html).toMatch(/© \d{4} Demo Kitchen/);
+  });
+
+  it("stays light around a site's own children, and is dark with its own columns", () => {
+    const own = renderToStaticMarkup(
+      <SiteFooter site={site}>
+        <h2 className="text-foreground">Opening hours</h2>
+      </SiteFooter>,
+    );
+    expect(own).toContain("bg-muted");
+    expect(own).not.toContain("on-ink");
+    const full = renderToStaticMarkup(
+      <MemoryRouter>
+        <SiteFooter site={site} nav={[]} />
+      </MemoryRouter>,
+    );
+    expect(full).toContain("on-ink");
   });
 });

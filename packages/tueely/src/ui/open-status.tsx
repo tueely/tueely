@@ -1,4 +1,4 @@
-// "Open now · until 10:00 p.m.": whether the business is open, from getSiteData's hours.status.
+// "Open now, until 10:00 p.m.": whether the business is open, from getSiteData's hours.status.
 import type { HoursStatus } from "../core/index.js";
 
 export interface OpenStatusProps {
@@ -8,18 +8,11 @@ export interface OpenStatusProps {
 
 export function OpenStatus({ status, className }: OpenStatusProps) {
   return (
-    <p className={`flex flex-wrap items-center gap-x-2 text-sm ${className ?? ""}`}>
-      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${status.open ? "bg-primary" : "bg-muted-foreground"}`} />
-      <span className="font-medium text-foreground">{status.label}</span>
-      {status.detail ? (
-        <>
-          <span aria-hidden="true" className="text-muted-foreground">
-            ·
-          </span>
-          <span className="text-muted-foreground">{status.detail}</span>
-        </>
-      ) : null}
-      {status.note ? <span className="text-muted-foreground">({status.note})</span> : null}
+    <p data-open-status="" className={`flex flex-wrap items-baseline gap-x-1.5 text-sm ${className ?? ""}`}>
+      <span aria-hidden="true" className={`mr-0.5 size-2.5 shrink-0 self-center rounded-full ${status.open ? "bg-success ring-3 ring-success/25" : "bg-current opacity-45"}`} />
+      <span className="font-semibold">{status.label}</span>
+      {status.detail ? <span className="opacity-80">{status.detail}</span> : null}
+      {status.note ? <span className="opacity-80">({status.note})</span> : null}
     </p>
   );
 }

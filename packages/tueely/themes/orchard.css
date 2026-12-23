@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/orchard.css
+ * Leaf green on white, with deep green for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #16241b;
+  --color-muted: #eff4ec;
+  --color-muted-foreground: #55655a;
+  --color-primary: #1f7a4d;
+  --color-primary-foreground: #ffffff;
+  --color-link: #1b6b44;
+  --color-accent: #d6ecd9;
+  --color-accent-foreground: #14502f;
+  --color-ink: #14301f;
+  --color-ink-foreground: #effaf0;
+  --color-border: #d8e2d5;
+  --color-chart: #1f7a4d;
+  --color-ring: #1b6b44;
+}

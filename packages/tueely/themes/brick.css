@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/brick.css
+ * Brick red on white, with dark clay for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #2a1512;
+  --color-muted: #f8f0ec;
+  --color-muted-foreground: #6f5a54;
+  --color-primary: #d2401f;
+  --color-primary-foreground: #ffffff;
+  --color-link: #b03316;
+  --color-accent: #fbdcd2;
+  --color-accent-foreground: #7d2410;
+  --color-ink: #3a1a13;
+  --color-ink-foreground: #fff1ec;
+  --color-border: #e9dad3;
+  --color-chart: #d2401f;
+  --color-ring: #b03316;
+}

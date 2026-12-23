@@ -1,5 +1,7 @@
 // Address with a directions link, phone and email, each only if the site has it. From getSiteData's contact.
+import type { ReactNode } from "react";
 import type { ContactView } from "../core/index.js";
+import { IconMail, IconMapPin, IconPhone } from "./icons.js";
 
 export interface ContactDetailsProps {
   readonly contact: ContactView;
@@ -8,42 +10,45 @@ export interface ContactDetailsProps {
 
 export function ContactDetails({ contact, className }: ContactDetailsProps) {
   const { address, phone, email } = contact;
-  const link = "text-primary underline-offset-4 hover:underline";
+  const link = "tap-box font-semibold underline-offset-4 hover:underline";
   return (
-    <address className={`text-sm not-italic ${className ?? ""}`}>
-      <dl className="grid gap-3">
+    <address className={`text-[0.9375rem] not-italic leading-relaxed ${className ?? ""}`}>
+      <dl className="grid gap-5">
         {address ? (
-          <div>
-            <dt className="font-medium text-foreground">{address.label}</dt>
-            <dd className="mt-0.5">
-              <span className="block">{address.text}</span>
-              <a href={address.mapUrl} target="_blank" rel="noopener noreferrer" className={link}>
-                {address.directions}
-              </a>
-            </dd>
-          </div>
+          <Row icon={<IconMapPin />} label={address.label}>
+            <span className="block">{address.text}</span>
+            <a href={address.mapUrl} target="_blank" rel="noopener noreferrer" className={link}>
+              {address.directions}
+            </a>
+          </Row>
         ) : null}
         {phone ? (
-          <div>
-            <dt className="font-medium text-foreground">{phone.label}</dt>
-            <dd className="mt-0.5">
-              <a href={phone.href} className={link}>
-                {phone.text}
-              </a>
-            </dd>
-          </div>
+          <Row icon={<IconPhone />} label={phone.label}>
+            <a href={phone.href} className={link}>
+              {phone.text}
+            </a>
+          </Row>
         ) : null}
         {email ? (
-          <div>
-            <dt className="font-medium text-foreground">{email.label}</dt>
-            <dd className="mt-0.5">
-              <a href={email.href} className={link}>
-                {email.text}
-              </a>
-            </dd>
-          </div>
+          <Row icon={<IconMail />} label={email.label}>
+            <a href={email.href} className={`${link} break-all`}>
+              {email.text}
+            </a>
+          </Row>
         ) : null}
       </dl>
     </address>
+  );
+}
+
+function Row({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3.5">
+      <span className="mt-0.5 opacity-60">{icon}</span>
+      <div className="min-w-0">
+        <dt className="sr-only">{label}</dt>
+        <dd>{children}</dd>
+      </div>
+    </div>
   );
 }
