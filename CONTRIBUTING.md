@@ -29,22 +29,26 @@ The package is in `packages/tueely`. Its `src` folder has one folder per part:
 
 | Folder | What it holds |
 | --- | --- |
-| `core` | The site config, and how modules, presets and words are defined. Everything else builds on it. No React and no Node. |
+| `core` | The site config, and how modules, presets, words, roles and the look are defined. Everything else builds on it. No React and no Node. |
 | `server` | The Worker side: the request handler, the database, settings and staff sign-in. |
-| `ui` | React components that sites use in their own pages. |
-| `admin` | The admin's frame, sign-in and its own pages: team, hours, settings, activity. |
-| `modules` | Features such as the catalog and ordering, each with its pages. |
+| `ui` | The React components every page is made of. Sites use them in their own pages too. |
+| `site` | The default root layout: the header, footer, cart and error pages around every page. |
+| `admin` | The admin's frame, sign-in and its own pages: home, look, business details, features, team, hours, settings, activity. |
+| `modules` | Features such as the catalog, ordering and the blog, each with its pages. |
 | `presets` | Words, paths and defaults for a kind of business. |
+| `features` | The list of every feature, for choosing them by name. |
+| `samples` | The made-up businesses `tueely sample` writes. |
 | `cli`, `routes`, `vite`, `node` | Build-time and command-line code. |
 | `testing` | Helpers for tests: a database with every migration, a request context, a rendered page. Not published. |
 
-Each module's SQL migrations are in `packages/tueely/migrations`. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains how the parts fit together and the rules behind them.
+The design's tokens are in `theme.css`, the ready-made looks in `themes` and the typefaces in `fonts`. Pages are styled only with the tokens, so every site's colours reach every page. Each module's SQL migrations are in `packages/tueely/migrations`. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains how the parts fit together and the rules behind them.
 
 ## Rules a change follows
 
 - **Imports stay within bounds.** Each folder may import only what [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) allows, and other folders only through their entry files: `index.ts`, and for a module also `server.ts` and `ui.ts`, for the admin `server.ts`. `pnpm check` reports an import that breaks this.
 - **Changes to existing behaviour ship switched off.** After upgrading, a site works as it did before until someone turns the change on. See [Changing a module clients already run](docs/ARCHITECTURE.md#changing-a-module-clients-already-run).
 - **Migrations are new files only.** A released migration is never edited, renamed or deleted. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
+- **Words are in the vocabulary.** No page has text written into it: a module lists its words, and presets and sites change them.
 - **New behaviour comes with tests.**
 - **No real business names, customer data or secrets** in code, tests or docs. Use made-up examples such as `example.com` and 555 phone numbers.
 

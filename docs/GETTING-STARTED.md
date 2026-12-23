@@ -2,7 +2,7 @@
 
 This guide takes a new site from an empty folder to live on Cloudflare: the files it needs, its D1 database and tables, the admin's secrets, and the first deploy. Each step is a file to create or a command to run.
 
-A site is a small React Router app that runs as a Cloudflare Worker, with one D1 database for its content. The `tueely` package supplies the Worker, the modules' pages and the admin. The site keeps its own config, colours and a few pages of its own.
+A site is a small React Router app that runs as a Cloudflare Worker, with one D1 database for its content. The `tueely` package supplies the rest: every page, the design, the header and footer, and the admin. The site's own folder says which business it is, which features it has and which colours it wears. There are no pages to write.
 
 ## What you need
 
@@ -13,29 +13,165 @@ A site is a small React Router app that runs as a Cloudflare Worker, with one D1
 
 ```text
 my-site/
+├── tueely.config.ts          the business, and the features its site has
+├── theme.css                 how it looks: a ready-made look, and your changes to it
+├── public/                   the logo, and the picture for link previews
+│
+│   The rest is the same for every site
+├── app/
+│   ├── root.tsx              the frame around every page
+│   ├── routes.ts             every page of the features above
+│   └── entry.server.tsx      sends each page
+├── workers/
+│   └── app.ts                the Worker
+├── migrations/               SQL copied from the package by `tueely migrations`
+├── wrangler.jsonc            the Worker's name, its database and its address
 ├── package.json
 ├── pnpm-workspace.yaml       pnpm settings
 ├── .gitignore
-├── tueely.config.ts          the business, and the modules it runs
-├── wrangler.jsonc            the Worker, its database and its address
 ├── vite.config.ts            the build
 ├── react-router.config.ts
 ├── tsconfig.json             TypeScript, with the two below
 ├── tsconfig.cloudflare.json
-├── tsconfig.node.json
-├── workers/
-│   └── app.ts                the Worker
-├── app/
-│   ├── root.tsx              the header and footer around every page
-│   ├── routes.ts             every address: your own pages and the modules' pages
-│   ├── routes/
-│   │   └── home.tsx          the home page
-│   ├── entry.server.tsx      streams each page
-│   └── app.css               Tailwind, the package's design tokens and your colours
-└── migrations/               SQL copied from the package by `tueely migrations`
+└── tsconfig.node.json
 ```
 
 Make a folder for the site, then create each file below in it.
+
+### The two files you'll change
+
+**`tueely.config.ts`**
+
+```ts
+// What the site is, and which parts of the package it runs.
+import { defineConfig } from "tueely";
+import { blog } from "tueely/blog";
+import { bookings } from "tueely/bookings";
+import { catalog } from "tueely/catalog";
+import { enquiries } from "tueely/enquiries";
+import { events } from "tueely/events";
+import { gallery } from "tueely/gallery";
+import { ordering } from "tueely/ordering";
+import { restaurant } from "tueely/presets";
+import { website } from "tueely/website";
+
+export default defineConfig({
+  site: {
+    name: "Example Café",
+    url: "https://www.example.com",
+    description: "Coffee, lunch and cakes by the park.",
+    // logo: "/logo.svg", // in public/
+    themeColor: "#f4a52a", // the browser's bar on phones, and its tab until there's a logo: the brand colour
+    locale: "en-CA",
+    currency: "CAD",
+    timezone: "America/Toronto",
+    contact: {
+      phone: "+1 416 555 0123",
+      email: "hello@example.com",
+      address: { street: "12 Example Street", city: "Toronto", region: "ON", postalCode: "M5V 2T6", country: "CA" },
+    },
+    // In the timezone above. A day left out is closed.
+    hours: { tue: "08:00-16:00", wed: "08:00-16:00", thu: "08:00-16:00", fri: "08:00-21:00", sat: "09:00-21:00", sun: "09:00-15:00" },
+  },
+
+  // The words and addresses for a kind of business: the catalog is the Menu, at /menu.
+  // retail() makes it Products, at /products. appointments() puts services and booking first.
+  preset: restaurant(),
+
+  // Keep the features this business needs. Each adds its own pages, admin pages and tables.
+  // website() is the home page and any page the owner writes. There are more: docs/FEATURES.md.
+  modules: [catalog(), ordering(), bookings(), events(), blog(), gallery(), enquiries(), website()],
+
+  // The admin at /admin, for the owner and staff: a shared access code, and PINs for a till.
+  admin: { signIn: ["code", "pin"] },
+});
+```
+
+**`theme.css`**
+
+```css
+/* Tailwind, the package's styles, then a look. */
+@import "tailwindcss";
+@import "tueely/theme.css";
+/* Or: harbour, orchard, brick, plum, rose, coal. */
+@import "tueely/themes/marigold.css";
+
+/* Your changes to it. Every name is in docs/WEBSITE.md. */
+@theme {
+  /* --color-primary: #1d3f9a; */
+  /* --color-primary-foreground: #ffffff; */
+}
+```
+
+[The website and its look](WEBSITE.md) covers colours, corners and typefaces. The owner can also pick a look and upload a logo in the admin, without a deploy.
+
+### The files that stay as they are
+
+**`app/root.tsx`**
+
+```tsx
+// The frame around every page: the header, the footer and the cart, from the package.
+import "../theme.css";
+
+export { default, ErrorBoundary, Layout, meta } from "tueely/site";
+export { loader } from "tueely/site/server";
+```
+
+**`app/routes.ts`**
+
+```ts
+// Every page of the features in tueely.config.ts. A page of your own goes before them.
+import type { RouteConfig } from "@react-router/dev/routes";
+import { tueelyRoutes } from "tueely/routes";
+import config from "../tueely.config";
+
+export default tueelyRoutes(config) satisfies RouteConfig;
+```
+
+**`app/entry.server.tsx`**
+
+```tsx
+// Sends each page from the Worker.
+export { default } from "tueely/site/entry-server";
+```
+
+**`workers/app.ts`**
+
+```ts
+// The Worker. It reads tueely.config.ts, connects the D1 database and serves
+// every page, /robots.txt, /sitemap.xml and the redirects.
+import { createTueelyHandler } from "tueely/server";
+import config from "../tueely.config";
+
+export default createTueelyHandler({
+  config,
+  build: () => import("virtual:react-router/server-build"),
+  mode: import.meta.env.MODE,
+}) satisfies ExportedHandler<Env>;
+```
+
+**`wrangler.jsonc`**
+
+```jsonc
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "my-site",
+  "main": "./workers/app.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      // The package looks for the binding "DB".
+      "binding": "DB",
+      "database_name": "my-site",
+      // From `wrangler d1 create` in step 2. Until then, this placeholder works on your computer.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
+```
 
 **`package.json`**
 
@@ -52,7 +188,8 @@ Make a folder for the site, then create each file below in it.
     "typecheck": "pnpm typegen && tsc -b",
     "migrations": "tueely migrations",
     "db:migrate": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:sample": "tueely sample --out .wrangler/sample.sql && wrangler d1 execute DB --local --file .wrangler/sample.sql"
   }
 }
 ```
@@ -78,81 +215,6 @@ build/
 .dev.vars
 worker-configuration.d.ts
 *.tsbuildinfo
-```
-
-Install the package and the tools a site builds with:
-
-```bash
-pnpm add tueely react react-dom react-router@8 isbot
-pnpm add -D @react-router/dev@8 @cloudflare/vite-plugin@1 vite@8 wrangler@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node@24
-```
-
-Keep `@cloudflare/vite-plugin` on version 1: version 2 no longer reads `wrangler.jsonc`.
-
-pnpm holds back versions published very recently, in case they turn out to be malicious. To install a `tueely` release on the day it comes out, add `minimumReleaseAgeExclude: [tueely]` to `pnpm-workspace.yaml`.
-
-**`tueely.config.ts`**
-
-```ts
-// What the site is, and which parts of the package it runs.
-import { defineConfig } from "tueely";
-import { bookings } from "tueely/bookings";
-import { catalog } from "tueely/catalog";
-import { enquiries } from "tueely/enquiries";
-import { gallery } from "tueely/gallery";
-import { ordering } from "tueely/ordering";
-import { restaurant } from "tueely/presets";
-
-export default defineConfig({
-  site: {
-    name: "Example Café",
-    url: "https://www.example.com",
-    description: "Coffee, lunch and cakes by the park.",
-    locale: "en-CA",
-    currency: "CAD",
-    timezone: "America/Toronto",
-    contact: {
-      phone: "+1 416 555 0123",
-      email: "hello@example.com",
-      address: { street: "12 Example Street", city: "Toronto", region: "ON", postalCode: "M5V 2T6", country: "CA" },
-    },
-    // In the timezone above. A day left out is closed.
-    hours: { tue: "08:00-16:00", wed: "08:00-16:00", thu: "08:00-16:00", fri: "08:00-21:00", sat: "09:00-21:00", sun: "09:00-15:00" },
-  },
-
-  // The words and addresses for a kind of business: the catalog is the Menu, at /menu.
-  // retail() makes it Products, at /products.
-  preset: restaurant(),
-
-  // Keep the modules this business needs. Each adds its own pages, admin pages and tables.
-  modules: [catalog(), ordering(), bookings(), enquiries(), gallery()],
-
-  // The admin at /admin, for the owner and staff: a shared access code, and PINs for a till.
-  admin: { signIn: ["code", "pin"] },
-});
-```
-
-**`wrangler.jsonc`**
-
-```jsonc
-{
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "my-site",
-  "main": "./workers/app.ts",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
-  "d1_databases": [
-    {
-      // The package looks for the binding "DB".
-      "binding": "DB",
-      "database_name": "my-site",
-      // From `wrangler d1 create` in step 2. Until then, this placeholder works on your computer.
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ]
-}
 ```
 
 **`vite.config.ts`**
@@ -241,188 +303,16 @@ export default {
 }
 ```
 
-**`workers/app.ts`**
+Then install the package, and the tools a site builds with:
 
-```ts
-// The Worker. The package does the work: it reads tueely.config.ts, connects the
-// D1 database and serves every page, /robots.txt, /sitemap.xml and the redirects.
-import { createTueelyHandler } from "tueely/server";
-import config from "../tueely.config";
-
-export default createTueelyHandler({
-  config,
-  build: () => import("virtual:react-router/server-build"),
-  mode: import.meta.env.MODE,
-}) satisfies ExportedHandler<Env>;
+```bash
+pnpm add tueely react react-dom react-router@8
+pnpm add -D @react-router/dev@8 @cloudflare/vite-plugin@1 vite@8 wrangler@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node@24
 ```
 
-**`app/routes.ts`**
+Keep `@cloudflare/vite-plugin` on version 1: version 2 no longer reads `wrangler.jsonc`.
 
-```ts
-// Every address on the site: your own pages, then the pages of the modules in tueely.config.ts.
-import { index, type RouteConfig } from "@react-router/dev/routes";
-import { tueelyRoutes } from "tueely/routes";
-import config from "../tueely.config";
-
-export default [index("routes/home.tsx"), ...tueelyRoutes(config)] satisfies RouteConfig;
-```
-
-**`app/root.tsx`**
-
-```tsx
-// The frame around every page. The header and footer show what tueely.config.ts
-// says: the name, the links, the opening hours and the contact details.
-import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
-import { getSiteData } from "tueely/server";
-import { Announcement, ContactDetails, HoursTable, JsonLd, OpenStatus, SiteFooter, SiteHeader, useIsStaffPage } from "tueely/ui";
-import type { Route } from "./+types/root";
-import "./app.css";
-
-export async function loader({ context, request }: Route.LoaderArgs) {
-  return getSiteData(context, request);
-}
-
-export function Layout({ children }: { children: React.ReactNode }) {
-  return (
-    <html lang="en">
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <Meta />
-        <Links />
-      </head>
-      <body className="flex min-h-dvh flex-col">
-        {children}
-        <ScrollRestoration />
-        <Scripts />
-      </body>
-    </html>
-  );
-}
-
-export default function App({ loaderData }: Route.ComponentProps) {
-  const { site, nav, hours, contact, structuredData, announcement } = loaderData;
-  // The admin and staff pages draw their own frame.
-  const staffPage = useIsStaffPage();
-  if (staffPage) return <Outlet />;
-
-  return (
-    <>
-      <Announcement text={announcement} />
-      <JsonLd data={structuredData} />
-      <SiteHeader site={site} nav={nav}>
-        {hours ? <OpenStatus status={hours.status} /> : null}
-      </SiteHeader>
-      <div className="flex-1">
-        <Outlet />
-      </div>
-      <SiteFooter site={site}>
-        <div className="grid gap-10 sm:grid-cols-2">
-          {hours ? <HoursTable hours={hours} /> : null}
-          {contact ? <ContactDetails contact={contact} /> : null}
-        </div>
-      </SiteFooter>
-    </>
-  );
-}
-
-export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  const notFound = isRouteErrorResponse(error) && error.status === 404;
-  return (
-    <main className="mx-auto max-w-2xl px-6 py-24">
-      <h1 className="font-display text-4xl font-semibold">{notFound ? "Page not found" : "Something went wrong"}</h1>
-      <a href="/" className="mt-8 inline-block text-primary underline">
-        Go to the home page
-      </a>
-    </main>
-  );
-}
-```
-
-**`app/routes/home.tsx`**
-
-```tsx
-// A page of the site's own. The package never touches it, so it can look like anything.
-import { Link } from "react-router";
-import { getPageMeta, getTueely } from "tueely/server";
-import type { Route } from "./+types/home";
-
-export function loader({ context, request }: Route.LoaderArgs) {
-  const { site } = getTueely(context);
-  return {
-    // The page title, description and link preview. The home page's title is the business name.
-    meta: getPageMeta(context, request),
-    name: site.site.name,
-    catalog: { href: site.href("catalog.index"), label: site.t("catalog.title") },
-  };
-}
-
-export const meta: Route.MetaFunction = ({ loaderData }) => loaderData?.meta ?? [];
-
-export default function Home({ loaderData }: Route.ComponentProps) {
-  const { name, catalog } = loaderData;
-  return (
-    <main className="mx-auto max-w-3xl px-6 py-24">
-      <h1 className="font-display text-5xl font-semibold">{name}</h1>
-      <Link to={catalog.href} className="mt-8 inline-block rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground">
-        {catalog.label}
-      </Link>
-    </main>
-  );
-}
-```
-
-**`app/entry.server.tsx`**
-
-```tsx
-// Streams each page from the Worker. Standard React Router code for Cloudflare.
-import { isbot } from "isbot";
-import { renderToReadableStream } from "react-dom/server";
-import type { EntryContext, RouterContextProvider } from "react-router";
-import { ServerRouter } from "react-router";
-
-export default async function handleRequest(
-  request: Request,
-  responseStatusCode: number,
-  responseHeaders: Headers,
-  routerContext: EntryContext,
-  _loadContext: RouterContextProvider,
-) {
-  let shellRendered = false;
-  const userAgent = request.headers.get("user-agent");
-
-  const body = await renderToReadableStream(<ServerRouter context={routerContext} url={request.url} />, {
-    onError(error: unknown) {
-      responseStatusCode = 500;
-      if (shellRendered) console.error(error);
-    },
-  });
-  shellRendered = true;
-
-  // Search engines get the whole page at once.
-  if ((userAgent && isbot(userAgent)) || routerContext.isSpaMode) {
-    await body.allReady;
-  }
-
-  responseHeaders.set("Content-Type", "text/html");
-  return new Response(body, { headers: responseHeaders, status: responseStatusCode });
-}
-```
-
-**`app/app.css`**
-
-```css
-/* Tailwind, then the package's design tokens, then your own values for them. */
-@import "tailwindcss";
-@import "tueely/theme.css";
-
-@theme {
-  --color-primary: #1d3f9a;
-  --color-primary-foreground: #ffffff;
-}
-```
-
-Every package page is styled with the tokens in [`theme.css`](../packages/tueely/theme.css): colours, fonts and corners. Give any of them a new value in your `@theme` block and every page follows, the package's included. Your own pages use them as Tailwind classes: `bg-primary`, `text-muted-foreground`, `rounded-card`.
+pnpm holds back versions published very recently, in case they turn out to be malicious. To install a `tueely` release on the day it comes out, add `minimumReleaseAgeExclude: [tueely]` to `pnpm-workspace.yaml`.
 
 ## 2. Set up the database
 
@@ -438,7 +328,7 @@ Wrangler prints the new database's id. Put it in `database_id` in `wrangler.json
 Then copy the tables the site needs from the package, and create them in a database on your computer:
 
 ```bash
-pnpm migrations   # copies core's SQL and each enabled module's into migrations/
+pnpm migrations   # copies core's SQL and each feature's into migrations/
 pnpm db:migrate   # applies it to the local database, kept in .wrangler/
 ```
 
@@ -447,41 +337,35 @@ With the config above, `pnpm migrations` copies:
 ```text
   + migrations/0001_core__0001_init.sql
   + migrations/0002_core__0002_staff.sql
-  + migrations/0003_catalog__0001_init.sql
-  + migrations/0004_catalog__0002_tags.sql
-  + migrations/0005_catalog__0003_selling.sql
-  + migrations/0006_ordering__0001_init.sql
-  + migrations/0007_bookings__0001_init.sql
-  + migrations/0008_enquiries__0001_init.sql
-  + migrations/0009_gallery__0001_init.sql
+  + migrations/0003_core__0003_levels.sql
+  + migrations/0004_catalog__0001_init.sql
+  + migrations/0005_catalog__0002_tags.sql
+  + migrations/0006_catalog__0003_selling.sql
+  + migrations/0007_ordering__0001_init.sql
+  + migrations/0008_bookings__0001_init.sql
+  + migrations/0009_bookings__0002_service.sql
+  + migrations/0010_events__0001_init.sql
+  + migrations/0011_blog__0001_init.sql
+  + migrations/0012_gallery__0001_init.sql
+  + migrations/0013_enquiries__0001_init.sql
+  + migrations/0014_website__0001_init.sql
 ```
 
-Commit `migrations/` with the site, and never edit the copied files: an upgrade checks them, and copies nothing if one has changed. SQL of your own goes in the same folder, numbered after the last file, without a double underscore: `0010_move_old_menu.sql`.
+Commit `migrations/` with the site, and never edit the copied files: an upgrade checks them, and copies nothing if one has changed. SQL of your own goes in the same folder, numbered after the last file, without a double underscore: `0015_move_old_menu.sql`.
 
-### What each table holds
+[FEATURES.md](FEATURES.md#each-feature) lists each feature's tables.
 
-| Module | Tables | What they hold |
-| --- | --- | --- |
-| Every site | `core_settings` | The owner's settings, as changed in the admin. A setting that isn't here uses its default. |
-| Every site, used with `admin` | `core_staff`, `core_sessions`, `core_trusted_devices`, `core_rate_events` | The team, who is signed in, devices trusted to sign in with a PIN, and recent wrong codes and PINs |
-| | `core_activity`, `core_media` | The activity log, and photos uploaded in the admin (unless they go to R2, see step 6) |
-| `catalog` | `catalog_categories`, `catalog_items` | What the business sells, in sections: names, prices, photos, tags, sold out |
-| | `catalog_option_groups`, `catalog_options` | Choices on an item, such as a size or extras, and their prices |
-| | `catalog_stock_movements` | With `catalog({ stock: true })`: stock received, sold, damaged and counted |
-| `ordering` | `ordering_orders`, `ordering_order_lines`, `ordering_events` | Orders, what's in them, and each change of status with who made it |
-| | `ordering_payments` | Payments and refunds: by card, in person and at the till |
-| | `ordering_guest_orders` | Which orders were placed from which browser, so customers see theirs without an account |
-| | `ordering_stripe_events` | Stripe's messages already handled, so none counts twice |
-| | `ordering_geocode_cache` | With `ordering({ delivery: true })`: addresses already looked up, kept 60 days |
-| `bookings` | `bookings_requests` | Table or appointment requests, and whether they're confirmed |
-| `enquiries` | `enquiries_messages` | Messages and quote requests from the site's forms |
-| `gallery` | `gallery_photos` | The gallery's photos, captions and order |
+### Something to look at
 
-Money is stored in the smallest unit of the site's currency: `1295` is $12.95.
+A new site is empty: its pages work, and the admin's home page says what to do first. To see it full, load the sample:
 
-### Content
+```bash
+pnpm db:sample
+```
 
-The owner adds the menu, photos and everything else in the admin. To start with sample content instead, or to bring a menu over from an old site, write it as SQL:
+It fills every feature the site has with a made-up restaurant's menu, orders, bookings, posts and the rest, dated around today. It adds rows and never changes one that's there, but it's for your own computer or a demo: someone would have to clear it all out of a real site. To start over, delete `.wrangler/state` and run `pnpm db:migrate`.
+
+For real content, the owner adds it in the admin. To bring a menu over from an old site, write it as SQL:
 
 **`seed.sql`**
 
@@ -494,6 +378,8 @@ VALUES ('flat-white', 'drinks', 'Flat white', 'A double espresso with steamed mi
 ```bash
 pnpm wrangler d1 execute DB --local --file seed.sql   # --remote for the live database
 ```
+
+Money is in the smallest unit of the site's currency: `450` is $4.50.
 
 ## 3. Run it on your computer
 
@@ -588,11 +474,13 @@ pnpm run deploy
 
 | To change | Where |
 | --- | --- |
-| The menu, prices, photos, opening hours for a holiday, the announcement, the team | The admin, at `/admin` |
-| The business's details, modules, words and addresses | `tueely.config.ts` |
-| Colours, fonts and corners on every page | Your `@theme` block in `app/app.css` |
-| Pages of your own | `app/routes/`, listed in `app/routes.ts` |
-| The header and footer | `app/root.tsx` |
+| The menu, prices, photos, posts, events, the home page, opening hours, the announcement, the team | The admin, at `/admin` |
+| The logo, colours and corners | The admin's Look page, or `theme.css` |
+| Which features are on | The admin's Features page, for those the site has. `tueely.config.ts` for others. |
+| Typefaces | `theme.css` ([how](WEBSITE.md#typefaces)) |
+| The business's details to begin with, words and addresses | `tueely.config.ts` |
+| Pages that need code of their own | `app/routes/`, listed in `app/routes.ts` ([example](WEBSITE.md#pages-of-a-sites-own)) |
+| The header or the footer itself | `app/root.tsx` ([example](WEBSITE.md#a-frame-of-a-sites-own)) |
 
 Never edit the package's code for one site: a change every site could use belongs in the package.
 
@@ -600,23 +488,15 @@ Never edit the package's code for one site: a change every site could use belong
 
 | Option | What it does |
 | --- | --- |
-| `site` | The business: `name`, `tagline`, `description`, `url`, `logo`, `image` (the picture in link previews, 1200 × 630), `themeColor` (the browser bar on phones), `locale`, `currency`, `timezone`, `contact`, `hours`, `businessType` (for search engines, such as `"Bakery"`) |
-| `preset` | `restaurant()` or `retail()`, from `tueely/presets`: the words and addresses for a kind of business |
-| `modules` | The modules the site runs, each with its options (below) |
+| `site` | The business: `name`, `tagline`, `description`, `url`, `logo`, `icon` (a square picture for the browser's tab, when the logo is a wide one), `image` (the picture in link previews, 1200 × 630), `themeColor` (the brand colour, for the browser bar on phones and, without a logo, its tab), `locale`, `currency`, `timezone`, `contact`, `links` (Instagram and the like), `hours`, `businessType` (for search engines, such as `"Bakery"`) |
+| `preset` | `restaurant()`, `retail()` or `appointments()`, from `tueely/presets`: the words and addresses for a kind of business |
+| `modules` | The features the site has, each with its options. [FEATURES.md](FEATURES.md) lists them. The menu follows their order. |
 | `admin` | `true` for the admin with the default ways in (Google and the access code), or `{ signIn: ["google", "code", "pin"], codeRole: "manager" }`. Off by default. |
 | `vocabulary` | Any word the package uses: `{ "catalog.title": "Food" }`. The keys are in each module's `vocabulary`. |
-| `paths` | Move a module's page, by route id: `{ "catalog.index": "food" }` |
-| `nav` | The header links: `(links) => [{ href: "/", label: "Home" }, ...links]` |
-| `settings` | Defaults for the owner's settings: `{ "catalog.sectionNav": true }` |
-| `sitemap` | Add your own pages to `/sitemap.xml`: `(paths) => [...paths, "/about"]` |
+| `paths` | Move a page, by route id: `{ "catalog.index": "food" }` |
+| `nav` | The links to begin with, until the owner arranges them: `(links) => [...links, { href: "/press", label: "Press", place: "footer" }]` |
+| `settings` | Defaults for the owner's settings: `{ "catalog.search": true }` |
+| `sitemap` | Add your own pages to `/sitemap.xml`: `(paths) => [...paths, "/press"]` |
 | `redirects` | Send an old site's addresses on, permanently: `{ "/menu.html": "/menu" }` |
 
-| Module | Options |
-| --- | --- |
-| `catalog()` | `stock`: count stock, with a stock page in the admin. `barcodes`: a barcode on each item, for scanning at the till. `pages`: a page for each section and item. |
-| `ordering()` | `delivery`: delivery with a fee by distance, and a page for drivers. `till`: a till for sales over the counter. Needs `catalog`. See [the ordering guide](ORDERING.md). |
-| `bookings()` | None |
-| `enquiries()` | `quotes`: a second form, asking for a quote |
-| `gallery()` | None |
-
-To add a module later, list it in `tueely.config.ts`, run `pnpm migrations` and `pnpm db:migrate`, then `pnpm db:migrate:remote` and deploy.
+To add a feature later, list it in `tueely.config.ts`, run `pnpm migrations` and `pnpm db:migrate`, then `pnpm db:migrate:remote` and deploy.

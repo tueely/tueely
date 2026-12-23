@@ -7,20 +7,23 @@ Two parts:
 | **The package** (this repo, MPL-2.0) | The npm package `tueely` | Changes that help every business |
 | **A site** | One business's folder: a small React Router app that installs `tueely` | Changes that make one business look and read like itself |
 
-A site installs `tueely` like any other dependency. All behaviour lives in the package. The site holds only what's different about that business: config, theme tokens, a few pages of its own, a logo. Its content (menu, prices, hours, orders) lives in its own D1 database. Tueely keeps the sites it runs for its clients in one private repo, one folder each, but a site anywhere works the same way.
+A site installs `tueely` like any other dependency. All behaviour and the whole design live in the package: every page, the frame around them, the admin. The site holds only what's different about that business: its name and features, its colours, a logo, a few lines that import the rest. Its content (menu, prices, hours, posts, orders) lives in its own D1 database. Tueely keeps the sites it runs for its clients in one private repo, one folder each, but a site anywhere works the same way.
 
 ```
                      tueely (npm)                                   a site
  ┌──────────────────────────────────────────────┐   ┌───────────────────────────────────────┐
- │ core      defineConfig, defineModule,        │   │ tueely.config.ts  modules, preset,    │
- │           presets, wording, resolveSite      │◀──│                   wording, paths, nav │
- │ server    createTueelyHandler, getTueely,    │   │ theme/tokens.css  colours, fonts      │
- │           settings, D1, staff sign-in        │   │ app/routes/*.tsx  own pages           │
- │ ui        SiteHeader, Price, …               │   │ app/root.tsx      frame               │
- │ admin     its frame, team, hours, settings   │   │ workers/app.ts    one line: the       │
- │ modules   catalog, ordering, bookings,       │   │                   package's handler   │
- │           enquiries, gallery                 │   │ public/           logo, images        │
- │ presets   restaurant, retail                 │   │ migrations/       generated           │
+ │ core      defineConfig, defineModule,        │   │ tueely.config.ts  name, features,     │
+ │           wording, resolveSite               │◀──│                   preset, wording     │
+ │ server    createTueelyHandler, getTueely,    │   │ theme.css         a look, and its own │
+ │           settings, D1, staff sign-in        │   │                   colours             │
+ │ ui        SiteHeader, Sign, Price, …         │   │ app/root.tsx      import lines: the   │
+ │ site      the frame around every page        │   │                   package's frame     │
+ │ admin     its frame, look, team, settings, … │   │ app/routes.ts     every page of every │
+ │ modules   catalog, ordering, bookings, blog, │   │                   feature that's on   │
+ │           events, website, … (14 in all)     │   │ workers/app.ts    the package's       │
+ │ features  all of them, to choose from        │   │                   handler             │
+ │ presets   restaurant, retail, appointments   │   │ public/           logo, photos        │
+ │ samples   example content                    │   │ migrations/       generated           │
  │ routes, vite, cli   build-time glue          │   │ wrangler.jsonc    Worker, D1, domain  │
  └──────────────────────────────────────────────┘   └───────────────────────────────────────┘
 ```
@@ -37,7 +40,7 @@ npm is where JavaScript packages are published and what a site's build installs 
 
 ## One package, many modules
 
-`tueely` is one package. Its features (the catalog, ordering, bookings and others) are modules inside it. Each module is an entry point (`tueely/catalog`), not a package of its own.
+`tueely` is one package. Its features (the catalog, ordering, bookings, the blog and [others](FEATURES.md)) are modules inside it. Each module is an entry point (`tueely/catalog`), not a package of its own.
 
 | | One package, many modules (Tueely) | Many packages |
 | --- | --- | --- |
@@ -72,9 +75,12 @@ The package is one version, but its folders are layered, and `scripts/check-boun
 | `server` | core, react-router | Runs in the Worker. Never reaches the browser bundle. |
 | `ui` | core, react, react-router | Runs in the browser and the Worker. No database code. |
 | `presets` | core | Only words, paths and defaults. |
-| `admin` | core, server, ui, react, react-router | The admin's frame, sign-in, and the pages every site gets: team, hours, settings, activity. Modules add their pages to it. |
+| `admin` | core, server, ui, react, react-router | The admin's frame, sign-in, and the pages every site gets: home, look, business details, features, team, hours, settings, activity. Modules add their pages to it. |
 | `modules/<name>` | core, server, ui, admin, and the modules it declares in `requires` / `enhances` | One feature end to end: definition, queries, pages, migrations. |
-| `routes`, `vite`, `cli`, `node` | core, node built-ins, vite | Build time and your machine only. |
+| `site` | core, server, ui, admin, and the modules `newsletter`, `ordering` and `website` | The frame around every page: header, footer, cart, look, and what shows when there's nothing at an address. Those three modules put something in it. |
+| `features` | core, and the index of every module | The list someone chooses from, and the modules made from their choice. |
+| `samples` | core | Example content for a new site, as SQL. |
+| `routes`, `vite`, `cli`, `node` | core, node built-ins, vite; `cli` also samples | Build time and your machine only. |
 | `testing` | core, server, node built-ins, react, react-router | Helpers for the package's own tests: a SQLite database with every migration, a request context, a page rendered as the Worker would. Not published. |
 
 Other folders import a folder only through its entry files, which are also the package's entry points: `index.ts` for most folders, a module's `index.ts`, `server.ts` and `ui.ts` (`tueely/catalog`, `tueely/catalog/server`, `tueely/catalog/ui`), and the admin's `index.tsx` and `server.ts`. That way, if a part ever has to become its own package ([when that is](#when-a-part-becomes-its-own-package)), splitting it out is a move, not a rewrite.
@@ -83,13 +89,20 @@ Other folders import a folder only through its entry files, which are also the p
 
 A module is a folder in `src/modules/<name>/` plus `migrations/<name>/`, published as the entry point `tueely/<name>`. Its `defineModule({...})` declares:
 
+- **title**, **about** and **icon**: what the owner sees on the Features page, where they can switch it off
 - **settings** with defaults, stored in `core_settings`. One with a `label` and an `input` (a switch, a number, an amount of money, a percentage, text or a choice) appears on the admin's settings page, and is checked before it's saved.
 - **vocabulary**: every word it shows, under its own keys, which presets and clients can override
 - **permissions**: what it lets staff do, and which roles may by default (`"ordering.refunds": { label, roles: ["manager"] }`). The owner can change that on the team page.
-- **routes**: pages with a stable id (`catalog.index`) and a default path, which presets and clients can move. A route's `area` says who it's for: the public site, the admin (inside its frame), a full-screen staff page such as the till, or an API. Admin, staff and API pages, and site pages marked `private` such as a customer's order, are kept out of caches and search engines.
-- **nav** links for the site, **adminNav** links for the admin (each with the permission it needs, and a count such as new orders), **sitemapPaths** for pages that come from the database, **migrations**, and `requires` / `enhances` on other modules
+- **routes**: pages with a stable id (`catalog.index`) and a default path, which presets and clients can move. A route's `area` says who it's for: the public site, the admin (inside its frame), a full-screen staff page such as the till, or an API. Admin and staff pages, APIs, and site pages marked `private` such as a customer's order, are kept out of caches and search engines. An API that serves something public, such as photos or a feed, says `private: false`.
+- **nav** links for the site, in the menu at the top or only in the footer, and an **action**: what a visitor comes to do with it, such as "Order online". The first actions become the buttons in the header and on the home page. An action with `standIn` is only used when no module has a better one: "See the menu" on a site that takes no orders.
+- **adminNav** links for the admin: each with the permission it needs, the group it sits in, an icon, and a count such as new orders
+- **dashboard**: figures, a chart or a list for the admin's home page, and **setup**: what to do first with this feature, for the checklist there
+- **sitemapPaths** for pages that come from the database, with their titles, and **onVisit**, for a module that counts visits
+- **migrations**, and `requires` / `enhances` on other modules
 
-Names are generic (catalog, not menu). The restaurant preset turns the catalog into "Menu" at `/menu`, and the retail preset into "Products" at `/products`. Most sites today are restaurants, so the restaurant preset is where the polish goes first. The modules underneath stay general.
+Everything a module puts on a shared page (a link, a button, a figure, a part of the home page) is asked for from the modules that are on. So a site with three features and one with fourteen both come out as a finished site, and nothing has to be edited when one is switched off.
+
+Names are generic (catalog, not menu). The restaurant preset turns the catalog into "Menu" at `/menu`, the retail preset into "Products" at `/products`, and the appointments preset into "Shop", behind the services people book. The modules underneath stay general.
 
 ### Where module lines go
 
@@ -102,9 +115,9 @@ Before starting a module, check it against these questions:
 | **Data:** does it own tables no other module writes to? | It's a page or a setting of the module that owns that data. |
 | **Off switch:** would some sites that run the module it builds on leave it off? | It's part of that module. Every site that takes orders needs to see them, so the order board is part of `ordering`. |
 | **Name:** is there a word for it that no single kind of business owns? | It's probably one business's need. A restaurant's "Kitchen" is a shop's "Packing": both are the order board, named by the preset. |
-| **Count:** have at least three clients needed it? | Build it in the client that needs it: its own pages, or a module of its own (`package: "."`). |
+| **Reach:** would most owners expect to find it in a list of features and switch it on, whatever they sell? | Build it in the client that needs it: its own pages, or a module of its own (`package: "."`). |
 
-When a third client needs something, build the module from the real versions: what they share becomes the module, and what differs becomes settings, wording or slots.
+The last question used to be a count: at least three clients had to have needed it. That was right while Tueely built each site by hand. The package is now what a business chooses its features from, so what nearly every small business looks for (a blog, events, reviews, a stamp card) is in it before three clients have asked, as long as it works the same for all of them and can be left off. What one business does its own way still starts in that client. When a third client needs it, build the module from the real versions: what they share becomes the module, and what differs becomes settings, wording or slots.
 
 As modules grow, watch for:
 
@@ -120,7 +133,8 @@ A site runs as one Worker with one D1 database. Every enabled module's pages, lo
 - **Data:** a module's tables start with its name (`ordering_`), and only that module writes to them. Other modules and client pages use its server functions (`tueely/<name>/server`), not its tables.
 - **Code:** a module may import another only if it lists it in `requires` (can't work without it) or `enhances` (adds extras when it's there, checked with `site.has()`). `pnpm check` refuses anything else.
 - **Events (planned):** hooks let a module react to another without that module knowing about it. For example, `ordering` announces that an order was placed, and a receipt printer add-on listens.
-- **Extras:** `catalog` enhances `ordering`, so with ordering on, the catalog's pages get Add buttons and a cart. `ordering` enhances `bookings`, so with both on, the order board lists today's bookings.
+- **Extras:** `catalog` enhances `ordering`, so with ordering on, the catalog's pages get Add buttons and a cart. `ordering` enhances `bookings`, so with both on, the order board lists today's bookings. `website` enhances nearly all of them: its home page has a part for each, shown when the feature is on and has something to show.
+- **Switching one off:** an owner does it on the Features page, without a deploy. The site is then worked out again without that module and anything that requires it (`site.without([...])`): its pages answer "not found", and its links, buttons, settings and permissions are gone. Its tables stay as they are, so switching it back on brings everything back.
 - **Live screens:** the order board checks for new orders every 15 seconds, which is enough for a small business. If that isn't fast enough, a Durable Object can push updates over WebSockets.
 
 ### Changing a module clients already run
@@ -134,6 +148,7 @@ Every module ships in the same version, so a client can't take a new catalog pag
 | New behaviour the owner should control | A setting whose default keeps the old behaviour |
 | New behaviour a developer should control | An option in the config, such as `catalog({ stock: true })`, off by default |
 | A new look for one client | That client's own tokens or pages. No package release. |
+| A better design of the package's own pages | On for everyone, and the first thing the changeset says: two designs of every page can't both be kept up. Token names, component props and exports stay, so a site's own colours and pages keep working. |
 | A bug or security fix | On for everyone. A wrong total isn't a preference. |
 
 - **Turning it on:** set it in the admin, or for one client under `settings` in `tueely.config.ts`.
@@ -146,23 +161,25 @@ In an emergency, a fix can be released for an older version (0.4.1 after 0.5 is 
 
 ### The admin is not a module
 
-The admin is part of the package: sign-in, staff roles and permissions, its frame, and the pages every site gets: the team, opening hours, a settings page built from every module's `settings`, and the activity log. Each module adds its own admin pages and links, and its `permissions` decide who sees them. A separate dashboard module would have to import every other module and change whenever any of them did. [ADMIN.md](ADMIN.md) covers turning it on, the ways to sign in, and the secrets each needs.
+The admin is part of the package: sign-in, staff roles and permissions, its frame, and the pages every site gets: a home page with each feature's figures, the look, the business's details, which features are on, the team, opening hours, a settings page built from every module's `settings`, and the activity log. Each module adds its own admin pages and links, and its `permissions` decide who sees them. A separate dashboard module would have to import every other module and change whenever any of them did. [ADMIN.md](ADMIN.md) covers turning it on, the ways to sign in, and the secrets each needs.
 
 ## A request
 
 1. `workers/app.ts` is `createTueelyHandler({ config, build })`. At startup it resolves the config once: module order, final paths, final wording, setting defaults.
-2. Per request, it first answers what needs no page: a redirect from the config's `redirects`, `/robots.txt`, `/sitemap.xml`, and, with the admin on, `/manifest.webmanifest`.
-3. Otherwise it puts `{ site, db, settings, env, waitUntil, mode }` on React Router's request context and hands over to React Router. Admin, staff, API and private pages come back marked `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`.
-4. Any loader, the package's or the client's own, calls `getTueely(context)` to get the database, settings and wording. Client pages call the same module query functions as package pages (`listFeaturedItems`), so a custom home page doesn't need its own SQL.
-5. Pages render with theme-token classes only (`bg-primary`, `text-muted-foreground`), so the client's `tokens.css` restyles package pages and client pages alike.
+2. Per request, it answers a redirect from the config's `redirects` first. Then it reads which features the owner switched off and the business's details, and works with the site as that leaves it.
+3. It answers what needs no page: `/robots.txt`, `/sitemap.xml`, and, with the admin on, `/manifest.webmanifest`.
+4. Otherwise it puts `{ site, db, settings, env, waitUntil, mode }` on React Router's request context and hands over to React Router. Private pages (admin, staff, most APIs, a customer's order) come back marked `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`.
+5. Any loader, the package's or the client's own, calls `getTueely(context)` to get the database, settings and wording. Client pages call the same module query functions as package pages (`listFeaturedItems`), so a page of a site's own doesn't need its own SQL.
+6. Pages render with theme-token classes only (`bg-primary`, `text-muted-foreground`), so the client's `theme.css`, and the look the owner chose, restyle package pages and client pages alike.
+7. Once a public page has been sent, modules that asked are told about it (`onVisit`). That's how `insights` counts visits without slowing one down.
 
 ## Site details: hours, contact and search engines
 
-A business's details are part of its config, under `site`: `description`, `url`, `image` (the picture in link previews), `contact` (address, phone, email) and `hours`. Everything that shows them reads them from there, so a site writes them once:
+A business's details are part of its config, under `site`: `description`, `url`, `image` (the picture in link previews), `contact` (address, phone, email), `links` (where else it's online) and `hours`. Everything that shows them reads them from there, so a site writes them once. With the admin on, that's where they start: the owner changes the name, tagline, description, contact details and links on the Business details page, and what they save wins. In a loader, `site.site` has them as they are now.
 
 | What a visitor or search engine sees | Drawn by | Data from |
 | --- | --- | --- |
-| "Open now · until 10:00 p.m." | `<OpenStatus>` from `tueely/ui` | `getSiteData(context, request).hours.status` in the root loader |
+| "Open now, until 10:00 p.m." | `<OpenStatus>` from `tueely/ui` | `getSiteData(context, request).hours.status` in the root loader |
 | The week's hours, today in bold | `<HoursTable>` | `getSiteData(...).hours` |
 | Address with a directions link, phone, email | `<ContactDetails>` | `getSiteData(...).contact` |
 | The business in search results | `<JsonLd>` in the root layout | `getSiteData(...).structuredData` |
@@ -170,26 +187,31 @@ A business's details are part of its config, under `site`: `description`, `url`,
 | A notice at the top of every page ("Closed for Christmas Day") | `<Announcement>` | `getSiteData(...).announcement`, set on the admin's settings page |
 | `/robots.txt` and `/sitemap.xml` | `createTueelyHandler` | the config's pages, and pages modules list from the database, such as each product's; the config's `sitemap` function adds a site's own |
 | Old addresses sent on to new ones | `createTueelyHandler` | the config's `redirects` |
-| The app on a home screen, for staff at the till | `createTueelyHandler`, with the admin on | the site's name, `themeColor` and `logo`; shortcuts to the staff's pages |
+| The picture in the browser's tab | the package's root layout | the logo the owner uploaded, else the config's `icon`, else its `logo` |
+| The app on a home screen, for staff at the till | `createTueelyHandler`, with the admin on | the site's name, `themeColor` and `icon` or `logo`; shortcuts to the staff's pages |
+
+The package's own frame (`tueely/site`) draws all of these. A site with its own `app/root.tsx` draws the ones it wants, from the same data.
 
 - **Hours** are text in the site's `timezone`: `"11:30-14:30, 17:00-22:00"`, `"17:00-01:00"` for past midnight, `"closed"`. `resolveSite` checks them, and `tueelyRoutes(config)` calls it during the build, so a typo fails `pnpm build` with a message saying what's wrong instead of showing wrong hours.
 - **Open or closed** is worked out in the loader when the page is served, not in the browser, so the HTML from the Worker and the page after hydration always agree.
 - **Words** such as "Open now" and "Get directions" are `core.*` keys, changed under `vocabulary` like any module's.
 - **The logic is plain functions in core** (`parseOpeningHours`, `openStateAt`, `describeHours`, `describeContact`, `pageMetaTags`, `businessStructuredData`). Components only draw what those return, so a site that wants a different look writes its own component from the same data.
 - **Catalog pages** add their own structured data: a `Menu` for food businesses, an `OfferCatalog` for others, with prices and sold-out items.
-- **The owner's hours:** with the admin on, the owner changes the week's hours and adds special days (a holiday, a short day) on its hours page. The config's hours are where they start. Contact details are still only in the config.
+- **The owner's hours:** with the admin on, the owner changes the week's hours and adds special days (a holiday, a short day) on its hours page. The config's hours are where they start.
 - **Redirects** (`redirects: { "/menu.html": "/menu" }`) send an old site's addresses on with a 301, keeping the query string. `resolveSite` refuses one that would hide one of the site's own pages.
-- **`themeColor`** colours a phone's browser bar, and the app's once it's on a home screen.
+- **`themeColor`** colours a phone's browser bar, and the app's once it's on a home screen. Without a logo, the browser's tab shows the name's first letter on it. A look the owner picks in the admin takes over both.
 
 ## Customising a client: the rungs
 
+Most sites need the first three. [WEBSITE.md](WEBSITE.md) covers them, with every token.
+
 | Rung | Where | Survives package upgrades |
 | --- | --- | --- |
-| 1. Content and settings | Admin (D1) | Always |
-| 2. Config: modules, preset, wording, paths, nav | `tueely.config.ts` | Unless a key is renamed (a breaking change, listed in the changelog) |
-| 3. Design tokens | `theme/tokens.css` | Unless a token is renamed |
+| 1. Content, settings, the look and which features are on | Admin (D1) | Always |
+| 2. Config: features, preset, wording, paths, nav | `tueely.config.ts` | Unless a key is renamed (a breaking change, listed in the changelog) |
+| 3. A ready-made look and the site's own colours, corners and typefaces | `theme.css` | Unless a token is renamed |
 | 4. Own pages | `app/routes/` | Yes, but they use package queries and components, which can change on a minor |
-| 5. Own frame | `app/root.tsx` | Same as 4 |
+| 5. Own frame, around the package's pages | `app/root.tsx`, with the data from `getFrameData` | Same as 4 |
 | 6. A module of its own, for settings and words the owner changes | `package: "."` in `tueely.config.ts` ([example](ADMIN.md#text-on-the-sites-own-pages)) | Yes |
 | 7. Slots, hooks, page overrides | Not built yet | Designed to, once they exist |
 
@@ -214,8 +236,9 @@ A client's database is migrated before its new code is deployed, so every migrat
 
 ## Where it goes next
 
-The admin and staff sign-in, `ordering` (with Stripe, delivery and the till), `bookings`, `enquiries` and `gallery` are in the package ([ORDERING.md](ORDERING.md), [ADMIN.md](ADMIN.md)). Next, roughly in order, each shown on the demo site ([demo.tuee.ly](https://demo.tuee.ly)) first:
+The default site, the admin, and [every feature a business can switch on](FEATURES.md) are in the package. Next, roughly in order, each shown on the demo site ([demo.tuee.ly](https://demo.tuee.ly)) first:
 
 1. **CI on a real site.** CI builds the demo site against every package PR, so a change that breaks sites fails before release.
-2. **Telling people:** an email or a text when an order or booking comes in, and to the customer when it's ready or confirmed.
-3. **Then, as sites need them:** delivery zones drawn on a map, a blog, slots, hooks and page overrides for client-specific pieces, more presets (salon, services).
+2. **Choosing features without a developer.** A page where a business picks its features and gets a site set up with them, from the list the package keeps (`tueely/features`).
+3. **Telling people:** an email or a text when an order or booking comes in, to the customer when it's ready or confirmed, and new posts to the newsletter's subscribers.
+4. **Then, as sites need them:** delivery zones drawn on a map, class passes and gift cards, slots, hooks and page overrides for client-specific pieces, more presets.
