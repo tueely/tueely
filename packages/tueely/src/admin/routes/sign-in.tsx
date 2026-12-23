@@ -1,5 +1,6 @@
 // Staff sign-in: with Google, the shared access code, or a PIN, whichever
-// the site turned on. Shown full screen, outside the site's own frame.
+// the site turned on. Shown full screen, outside the site's own frame, with
+// the business's sign beside it.
 import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import {
@@ -14,7 +15,8 @@ import {
   signInWithPin,
   type SignInProblem,
 } from "../../server/index.js";
-import { Button, buttonClass, Checkbox, Field, Input, Notice, STAFF_PAGE } from "../../ui/index.js";
+import { readLook } from "../../core/index.js";
+import { Button, buttonClass, Checkbox, Field, IconArrowLeft, IconUndo2, Input, Notice, Sign, STAFF_PAGE } from "../../ui/index.js";
 
 export const handle = STAFF_PAGE;
 
@@ -33,6 +35,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     error && PROBLEMS.includes(error) ? site.t(error === "signedOut" ? "core.signIn.signedOut" : `core.signIn.${error}`, { email }) : null;
   return {
     siteName: site.site.name,
+    logo: readLook(await tueely.settings.get("core.look")).logo ?? site.site.logo ?? null,
     next,
     options,
     anyWay: options.google || options.code || options.pin || options.dev,
@@ -50,13 +53,15 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       or: site.t("core.signIn.or"),
       trust: site.t("core.signIn.trust"),
       notSetUp: site.t("core.signIn.notSetUp"),
-      clear: "⌫",
+      about: site.t("core.signIn.about"),
+      clear: site.t("core.signIn.clear"),
+      back: site.t("core.signIn.back"),
     },
   };
 }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => [
-  { title: loaderData ? `${loaderData.words.title} · ${loaderData.siteName}` : "Sign in" },
+  { title: loaderData ? `${loaderData.words.title} | ${loaderData.siteName}` : "Sign in" },
   { name: "robots", content: "noindex, nofollow" },
 ];
 
@@ -78,57 +83,74 @@ export async function action({ context, request }: ActionFunctionArgs) {
 }
 
 export default function SignIn() {
-  const { siteName, next, options, anyWay, googleHref, message, messageTone, words } = useLoaderData<typeof loader>();
+  const { siteName, logo, next, options, anyWay, googleHref, message, messageTone, words } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <div className="flex w-full max-w-sm flex-col gap-6 rounded-card border border-border bg-card p-8 shadow-sm">
-        <header className="text-center">
-          <p className="text-sm text-muted-foreground">{siteName}</p>
-          <h1 className="font-display text-2xl font-semibold text-foreground">{words.title}</h1>
-        </header>
+    <main className="grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-1">
+      <div className="flex flex-col justify-between gap-12 bg-primary px-5 py-5 text-primary-foreground [--color-ring:var(--color-primary-foreground)] sm:px-8 lg:p-12">
+        <a href="/" className="type-label flex w-fit items-center gap-2 text-sm">
+          <IconArrowLeft className="size-4" />
+          {words.back}
+        </a>
+        <div>
+          {logo ? <img src={logo} alt="" className="mb-8 hidden h-20 w-auto max-w-56 object-contain object-left lg:block" /> : null}
+          <Sign text={siteName} lines={{ phone: 1, wide: 1 }} tallest={0.5} raise className="lg:hidden" />
+          <Sign text={siteName} lines={{ phone: 1, wide: 3 }} tallest={1.1} raise className="hidden lg:block" />
+        </div>
+      </div>
 
-        {result?.message ? <Notice tone="danger">{result.message}</Notice> : message ? <Notice tone={messageTone}>{message}</Notice> : null}
-        {anyWay ? null : <Notice>{words.notSetUp}</Notice>}
+      <div className="flex items-start justify-center bg-background px-5 py-10 sm:px-8 lg:items-center">
+        <div className="flex w-full max-w-sm flex-col gap-6">
+          <header>
+            <h1 className="display-md">{words.title}</h1>
+            <p className="mt-2 leading-relaxed text-muted-foreground">{words.about}</p>
+          </header>
 
-        {options.google ? (
-          <a href={googleHref} className={`${buttonClass("secondary", "lg")} w-full`}>
-            {words.google}
-          </a>
-        ) : null}
+          {result?.message ? <Notice tone="danger">{result.message}</Notice> : message ? <Notice tone={messageTone}>{message}</Notice> : null}
+          {anyWay ? null : <Notice>{words.notSetUp}</Notice>}
 
-        {options.code ? (
-          <>
-            {options.google ? <Divider word={words.or} /> : null}
-            <Form method="post" className="flex flex-col gap-3">
-              <input type="hidden" name="intent" value="code" />
+          {options.google ? (
+            <a href={googleHref} className={`${buttonClass("secondary", "lg")} w-full`}>
+              <GoogleMark />
+              {words.google}
+            </a>
+          ) : null}
+
+          {options.code ? (
+            <>
+              {options.google ? <Divider word={words.or} /> : null}
+              <Form method="post" className="flex flex-col gap-4">
+                <input type="hidden" name="intent" value="code" />
+                <input type="hidden" name="next" value={next} />
+                <Field label={words.code} hint={words.codeHint}>
+                  {(ids) => <Input {...ids} name="code" type="password" autoComplete="current-password" required className="h-13!" />}
+                </Field>
+                <Button size="lg" disabled={busy}>
+                  {words.submit}
+                </Button>
+              </Form>
+            </>
+          ) : null}
+
+          {options.pin ? (
+            <>
+              {options.google || options.code ? <Divider word={words.or} /> : null}
+              <PinPad next={next} words={words} busy={busy} />
+            </>
+          ) : null}
+
+          {options.dev ? (
+            <Form method="post" className="border-t border-border pt-4">
+              <input type="hidden" name="intent" value="dev" />
               <input type="hidden" name="next" value={next} />
-              <Field label={words.code} hint={words.codeHint}>
-                {(ids) => <Input {...ids} name="code" type="password" autoComplete="current-password" required />}
-              </Field>
-              <Button disabled={busy}>{words.submit}</Button>
+              <Button tone="ghost" className="w-full" disabled={busy}>
+                {words.dev}
+              </Button>
             </Form>
-          </>
-        ) : null}
-
-        {options.pin ? (
-          <>
-            {options.google || options.code ? <Divider word={words.or} /> : null}
-            <PinPad next={next} words={words} busy={busy} />
-          </>
-        ) : null}
-
-        {options.dev ? (
-          <Form method="post">
-            <input type="hidden" name="intent" value="dev" />
-            <input type="hidden" name="next" value={next} />
-            <Button tone="ghost" className="w-full" disabled={busy}>
-              {words.dev}
-            </Button>
-          </Form>
-        ) : null}
+          ) : null}
+        </div>
       </div>
     </main>
   );
@@ -136,7 +158,7 @@ export default function SignIn() {
 
 function Divider({ word }: { word: string }) {
   return (
-    <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
+    <div className="flex items-center gap-4 text-sm text-muted-foreground">
       <span className="h-px flex-1 bg-border" />
       {word}
       <span className="h-px flex-1 bg-border" />
@@ -144,12 +166,26 @@ function Divider({ word }: { word: string }) {
   );
 }
 
+/** Google's own mark, in its own colours, as its sign-in guidelines ask. */
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" aria-hidden="true" className="size-5 shrink-0">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
 /** Big buttons for a touch screen, and the box still takes typing. */
 function PinPad({ next, words, busy }: { next: string; words: { pin: string; submit: string; trust: string; clear: string }; busy: boolean }) {
   const [pin, setPin] = useState("");
   const press = (digit: string) => setPin((current) => (current.length < 8 ? current + digit : current));
+  const key = "grid h-14 cursor-pointer place-items-center rounded-[min(var(--radius-control),0.875rem)] text-xl font-semibold transition-colors active:translate-y-px";
+  const digitKey = `${key} border border-border bg-card hover:border-muted-foreground/50 hover:bg-muted`;
   return (
-    <Form method="post" className="flex flex-col gap-3" onSubmit={() => setPin("")}>
+    <Form method="post" className="flex flex-col gap-4" onSubmit={() => setPin("")}>
       <input type="hidden" name="intent" value="pin" />
       <input type="hidden" name="next" value={next} />
       <Field label={words.pin}>
@@ -165,23 +201,23 @@ function PinPad({ next, words, busy }: { next: string; words: { pin: string; sub
             required
             value={pin}
             onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
-            className="text-center text-2xl tracking-[0.5em]"
+            className="h-14! text-center text-2xl! tracking-[0.5em]"
           />
         )}
       </Field>
       <div className="grid grid-cols-3 gap-2">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
-          <button key={digit} type="button" onClick={() => press(digit)} className="rounded-lg border border-border bg-background py-3 text-xl font-medium text-foreground hover:border-primary">
+          <button key={digit} type="button" onClick={() => press(digit)} className={digitKey}>
             {digit}
           </button>
         ))}
-        <button type="button" onClick={() => setPin((current) => current.slice(0, -1))} aria-label="Delete" className="rounded-lg py-3 text-xl text-muted-foreground hover:bg-muted">
-          {words.clear}
+        <button type="button" onClick={() => setPin((current) => current.slice(0, -1))} aria-label={words.clear} className={`${key} text-muted-foreground hover:bg-muted`}>
+          <IconUndo2 className="size-6" />
         </button>
-        <button type="button" onClick={() => press("0")} className="rounded-lg border border-border bg-background py-3 text-xl font-medium text-foreground hover:border-primary">
+        <button type="button" onClick={() => press("0")} className={digitKey}>
           0
         </button>
-        <Button disabled={busy || pin.length < 4} className="text-base">
+        <Button disabled={busy || pin.length < 4} className="h-14 text-base">
           {words.submit}
         </Button>
       </div>

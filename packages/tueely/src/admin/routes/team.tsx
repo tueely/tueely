@@ -1,4 +1,5 @@
 // The team page: who can sign in, with what role, and what each role may do.
+import { useState } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import {
   ADJUSTABLE_ROLES,
@@ -25,8 +26,8 @@ import {
   updateTeamMember,
   type TeamResult,
 } from "../../server/index.js";
-import { Button, Checkbox, Field, Input, Select } from "../../ui/index.js";
-import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, adminTable } from "../index.js";
+import { Badge, Button, Field, IconChevronDown, Input } from "../../ui/index.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, SaveBar } from "../parts.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const staff = await requireStaff(context, request, "core.team");
@@ -56,14 +57,22 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       lastSeen: member.lastSeenAt ? formatter.format(new Date(member.lastSeenAt)) : site.t("core.team.never"),
       canManage: member.id !== staff.id && canManageRole(staff.role, member.role),
     })),
-    roles: assignable.map((role) => ({ value: role, label: roleName(role) })),
+    roles: assignable.map((role) => ({ value: role, label: roleName(role), about: site.t(`core.role.about.${role}`) })),
     matrix: {
       roles: ADJUSTABLE_ROLES.map((role) => ({ value: role, label: roleName(role) })),
-      rows: [...site.permissions].map(([key, definition]) => ({
-        key,
-        label: site.t(definition.label),
-        has: Object.fromEntries(ADJUSTABLE_ROLES.map((role) => [role, (chosen[role] ?? defaults[role]).includes(key)])) as Record<AdjustableRole, boolean>,
-      })),
+      // Under each feature's name: a site with everything on has forty of them.
+      groups: [...site.modules.map((mod) => ({ name: mod.name, title: mod.title ? site.t(mod.title) : mod.name })), { name: "core", title: site.t("core.group.manage") }]
+        .map((group) => ({
+          ...group,
+          rows: [...site.permissions]
+            .filter(([key]) => key.startsWith(`${group.name}.`))
+            .map(([key, definition]) => ({
+              key,
+              label: site.t(definition.label),
+              has: Object.fromEntries(ADJUSTABLE_ROLES.map((role) => [role, (chosen[role] ?? defaults[role]).includes(key)])) as Record<AdjustableRole, boolean>,
+            })),
+        }))
+        .filter((group) => group.rows.length > 0),
     },
     words: {
       title: site.t("core.admin.team"),
@@ -79,7 +88,6 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       newPin: site.t("core.team.newPin"),
       resetPin: site.t("core.team.resetPin"),
       add: site.t("core.team.add"),
-      active: site.t("core.team.active"),
       paused: site.t("core.team.paused"),
       pause: site.t("core.team.pause"),
       resume: site.t("core.team.resume"),
@@ -148,194 +156,216 @@ export default function TeamPage() {
     <AdminPage title={words.title} description={words.about}>
       <ActionNotice result={result} saved={words.saved} />
 
-      <AdminSection title={words.members} description={data.owners.length > 0 ? words.ownerHint : undefined}>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+        <AdminSection title={words.members} description={data.owners.length > 0 ? words.ownerHint : undefined} flush>
+          <ul>
+            {data.owners.map((owner) => (
+              <li key={owner.key} className="flex items-center gap-4 border-b border-border px-5 py-4 last:border-0 sm:px-6">
+                <Initial name={owner.label} strong />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">{owner.label}</span>
+                  <span className="block text-sm text-muted-foreground">{owner.detail}</span>
+                </span>
+              </li>
+            ))}
+            {data.members.map((member) => (
+              <li key={member.id} className="border-b border-border last:border-0">
+                <Member member={member} data={data} busy={busy} />
+              </li>
+            ))}
+          </ul>
+        </AdminSection>
+
+        {data.roles.length > 0 ? (
+          <AdminSection title={words.add}>
+            <Form method="post" className="grid gap-5" key={data.members.length}>
+              <input type="hidden" name="intent" value="add" />
+              <Field label={words.name}>{(ids) => <Input {...ids} name="name" required maxLength={80} />}</Field>
+              <RolePicker label={words.role} roles={data.roles} chosen={data.roles.find((role) => role.value === "staff")?.value ?? data.roles[0]?.value ?? ""} />
+              {data.usesEmail ? (
+                <Field label={`${words.email} (${words.optional})`} hint={words.emailHint}>
+                  {(ids) => <Input {...ids} name="email" type="email" />}
+                </Field>
+              ) : null}
+              {data.usesPin ? (
+                <Field label={`${words.pin} (${words.optional})`} hint={words.pinHint}>
+                  {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" className="max-w-40" />}
+                </Field>
+              ) : null}
+              <Button disabled={busy} className="w-fit">
+                {words.add}
+              </Button>
+            </Form>
+          </AdminSection>
+        ) : null}
+      </div>
+
+      <Permissions data={data} busy={busy} />
+    </AdminPage>
+  );
+}
+
+type TeamData = Awaited<ReturnType<typeof loader>>;
+
+function Initial({ name, strong = false }: { readonly name: string; readonly strong?: boolean }) {
+  return (
+    <span aria-hidden="true" className={`type-display grid size-11 shrink-0 place-items-center rounded-[min(var(--radius-control),0.625rem)] pt-[0.1em] text-xl ${strong ? "bg-primary text-primary-foreground" : "bg-primary-soft text-link"}`}>
+      {name[0]}
+    </span>
+  );
+}
+
+/** What each role is for, said where it's chosen. */
+function RolePicker({ label, roles, chosen }: { readonly label: string; readonly roles: TeamData["roles"]; readonly chosen: string }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-semibold">{label}</legend>
+      <div className="overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border">
+        {roles.map((role) => (
+          <label key={role.value} className="flex cursor-pointer items-start gap-3 border-b border-border px-4 py-3 last:border-0 has-[:checked]:bg-primary-soft">
+            <input type="radio" name="role" value={role.value} defaultChecked={role.value === chosen} required className="mt-1 size-4 shrink-0 accent-[var(--color-foreground)]" />
+            <span className="text-sm">
+              <span className="block font-semibold">{role.label}</span>
+              <span className="block leading-snug text-muted-foreground">{role.about}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function Member({ member, data, busy }: { readonly member: TeamData["members"][number]; readonly data: TeamData; readonly busy: boolean }) {
+  const { words } = data;
+  const line = (
+    <>
+      <Initial name={member.name} />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-semibold">{member.name}</span>
+          <Badge>{member.roleName}</Badge>
+          {member.isActive ? null : <Badge tone="danger">{words.paused}</Badge>}
+        </span>
+        <span className="mt-0.5 block text-sm text-muted-foreground">{[member.email, member.hasPin ? words.pin : null, `${words.lastSeen}: ${member.lastSeen}`].filter(Boolean).join(", ")}</span>
+      </span>
+    </>
+  );
+  if (!member.canManage) return <div className="flex items-center gap-4 px-5 py-4 sm:px-6">{line}</div>;
+  return (
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-4 px-5 py-4 hover:bg-muted/50 sm:px-6 [&::-webkit-details-marker]:hidden">
+        {line}
+        <span className="flex items-center gap-1 text-sm font-semibold text-muted-foreground">
+          {words.edit}
+          <IconChevronDown className="size-4 transition-transform group-open:rotate-180" />
+        </span>
+      </summary>
+      <div className="grid gap-6 border-t border-border bg-muted/40 px-5 py-6 sm:px-6">
+        <Form method="post" className="grid gap-5">
+          <input type="hidden" name="intent" value="update" />
+          <input type="hidden" name="id" value={member.id} />
+          <Field label={words.name}>{(ids) => <Input {...ids} name="name" defaultValue={member.name} required maxLength={80} />}</Field>
+          {data.usesEmail ? (
+            <Field label={words.email} hint={words.emailHint}>
+              {(ids) => <Input {...ids} name="email" type="email" defaultValue={member.email ?? ""} />}
+            </Field>
+          ) : null}
+          <RolePicker label={words.role} roles={data.roles} chosen={member.role} />
+          <Button disabled={busy} className="w-fit">
+            {words.save}
+          </Button>
+        </Form>
+        {data.usesPin ? (
+          <Form method="post" className="flex flex-wrap items-start gap-3 border-t border-border pt-6">
+            <input type="hidden" name="intent" value="pin" />
+            <input type="hidden" name="id" value={member.id} />
+            <Field label={words.newPin} hint={words.pinHint} className="min-w-52 flex-1">
+              {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" required />}
+            </Field>
+            <Button tone="secondary" disabled={busy} className="mt-6.5">
+              {words.resetPin}
+            </Button>
+          </Form>
+        ) : null}
+        <div className="flex flex-wrap gap-2 border-t border-border pt-6">
+          <ActionButton fields={{ intent: member.isActive ? "pause" : "resume", id: member.id }}>{member.isActive ? words.pause : words.resume}</ActionButton>
+          <ActionButton tone="danger" fields={{ intent: "remove", id: member.id }} confirm={words.removeConfirm.replace("{name}", member.name)}>
+            {words.remove}
+          </ActionButton>
+        </div>
+      </div>
+    </details>
+  );
+}
+
+/** Who may do what: a column for each role, a row for each thing. */
+function Permissions({ data, busy }: { readonly data: TeamData; readonly busy: boolean }) {
+  const { words, matrix, canEditPermissions } = data;
+  // The save bar appears once there's something to save.
+  const [changed, setChanged] = useState(false);
+  return (
+    <AdminSection title={words.permissions} description={words.permissionsHint} flush>
+      <Form method="post" onChange={() => setChanged(true)} onSubmit={() => setChanged(false)}>
         <div className="overflow-x-auto">
-          <table className={adminTable.table}>
-            <thead className={adminTable.head}>
-              <tr>
-                <th className={adminTable.headCell}>{words.name}</th>
-                <th className={adminTable.headCell}>{words.role}</th>
-                <th className={adminTable.headCell}>{words.lastSeen}</th>
-                <th className={adminTable.headCell} />
+          <table className="w-full border-collapse text-[0.9375rem]">
+            <thead>
+              <tr className="border-b border-border text-[0.8125rem] text-muted-foreground">
+                <td className="min-w-56" />
+                {matrix.roles.map((role) => (
+                  <th key={role.value} scope="col" className="w-24 px-2 py-3 text-center font-semibold last:pr-5 sm:last:pr-6">
+                    {role.label}
+                  </th>
+                ))}
               </tr>
             </thead>
-            <tbody>
-              {data.owners.map((owner) => (
-                <tr key={owner.key} className={adminTable.row}>
-                  <td className={adminTable.cell}>{owner.label}</td>
-                  <td className={adminTable.cell} colSpan={3}>
-                    <span className="text-muted-foreground">{owner.detail}</span>
-                  </td>
-                </tr>
-              ))}
-              {data.members.map((member) => (
-                <tr key={member.id} className={adminTable.row}>
-                  <td className={adminTable.cell}>
-                    <div className="font-medium text-foreground">{member.name}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {[member.email, member.hasPin ? words.pin : null].filter(Boolean).join(" · ")}
-                    </div>
-                  </td>
-                  <td className={adminTable.cell}>
-                    {member.roleName}
-                    {member.isActive ? null : <span className="ml-2 text-xs text-danger">{words.paused}</span>}
-                  </td>
-                  <td className={adminTable.cell}>{member.lastSeen}</td>
-                  <td className={adminTable.cell}>
-                    {member.canManage ? (
-                      <details>
-                        <summary className="cursor-pointer text-sm font-medium text-primary">{words.edit}</summary>
-                        <div className="mt-3 flex min-w-72 flex-col gap-4">
-                          <Form method="post" className="flex flex-col gap-3">
-                            <input type="hidden" name="intent" value="update" />
-                            <input type="hidden" name="id" value={member.id} />
-                            <Field label={words.name}>{(ids) => <Input {...ids} name="name" defaultValue={member.name} required maxLength={80} />}</Field>
-                            {data.usesEmail ? (
-                              <Field label={words.email} hint={words.emailHint}>
-                                {(ids) => <Input {...ids} name="email" type="email" defaultValue={member.email ?? ""} />}
-                              </Field>
-                            ) : null}
-                            <Field label={words.role}>
-                              {(ids) => (
-                                <Select {...ids} name="role" defaultValue={member.role}>
-                                  {data.roles.map((role) => (
-                                    <option key={role.value} value={role.value}>
-                                      {role.label}
-                                    </option>
-                                  ))}
-                                </Select>
-                              )}
-                            </Field>
-                            <Button size="sm" disabled={busy}>
-                              {words.save}
-                            </Button>
-                          </Form>
-                          {data.usesPin ? (
-                            <Form method="post" className="flex items-end gap-2">
-                              <input type="hidden" name="intent" value="pin" />
-                              <input type="hidden" name="id" value={member.id} />
-                              <Field label={words.newPin} hint={words.pinHint} className="flex-1">
-                                {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" required />}
-                              </Field>
-                              <Button size="sm" tone="secondary" disabled={busy}>
-                                {words.resetPin}
-                              </Button>
-                            </Form>
-                          ) : null}
-                          <div className="flex gap-2">
-                            <Form method="post">
-                              <input type="hidden" name="intent" value={member.isActive ? "pause" : "resume"} />
-                              <input type="hidden" name="id" value={member.id} />
-                              <Button size="sm" tone="secondary" disabled={busy}>
-                                {member.isActive ? words.pause : words.resume}
-                              </Button>
-                            </Form>
-                            <Form
-                              method="post"
-                              onSubmit={(event) => {
-                                if (!confirm(words.removeConfirm.replace("{name}", member.name))) event.preventDefault();
-                              }}
-                            >
-                              <input type="hidden" name="intent" value="remove" />
-                              <input type="hidden" name="id" value={member.id} />
-                              <Button size="sm" tone="danger" disabled={busy}>
-                                {words.remove}
-                              </Button>
-                            </Form>
-                          </div>
-                        </div>
-                      </details>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </AdminSection>
-
-      {data.roles.length > 0 ? (
-        <AdminSection title={words.add}>
-          <Form method="post" className="grid gap-4 sm:grid-cols-2">
-            <input type="hidden" name="intent" value="add" />
-            <Field label={words.name}>{(ids) => <Input {...ids} name="name" required maxLength={80} />}</Field>
-            <Field label={words.role}>
-              {(ids) => (
-                <Select {...ids} name="role" defaultValue={data.roles.find((role) => role.value === "staff")?.value ?? data.roles[0]?.value}>
-                  {data.roles.map((role) => (
-                    <option key={role.value} value={role.value}>
-                      {role.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
-            {data.usesEmail ? (
-              <Field label={`${words.email} (${words.optional})`} hint={words.emailHint}>
-                {(ids) => <Input {...ids} name="email" type="email" />}
-              </Field>
-            ) : null}
-            {data.usesPin ? (
-              <Field label={`${words.pin} (${words.optional})`} hint={words.pinHint}>
-                {(ids) => <Input {...ids} name="pin" inputMode="numeric" pattern="[0-9]{4,8}" autoComplete="off" />}
-              </Field>
-            ) : null}
-            <div className="sm:col-span-2">
-              <Button disabled={busy}>{words.add}</Button>
-            </div>
-          </Form>
-        </AdminSection>
-      ) : null}
-
-      <AdminSection title={words.permissions} description={words.permissionsHint}>
-        <Form method="post">
-          <div className="overflow-x-auto">
-            <table className={adminTable.table}>
-              <thead className={adminTable.head}>
+            {matrix.groups.map((group) => (
+              <tbody key={group.name}>
                 <tr>
-                  <th className={adminTable.headCell} />
-                  {data.matrix.roles.map((role) => (
-                    <th key={role.value} className={`${adminTable.headCell} text-center`}>
-                      {role.label}
-                    </th>
-                  ))}
+                  <th scope="rowgroup" colSpan={matrix.roles.length + 1} className="px-5 pb-1.5 pt-5 text-left font-bold sm:px-6">
+                    {group.title}
+                  </th>
                 </tr>
-              </thead>
-              <tbody>
-                {data.matrix.rows.map((row) => (
-                  <tr key={row.key} className={adminTable.row}>
-                    <td className={adminTable.cell}>{row.label}</td>
-                    {data.matrix.roles.map((role) => (
-                      <td key={role.value} className={`${adminTable.cell} text-center`}>
-                        <input
-                          type="checkbox"
-                          name={`perm:${role.value}`}
-                          value={row.key}
-                          defaultChecked={row.has[role.value]}
-                          disabled={!data.canEditPermissions}
-                          aria-label={`${role.label}: ${row.label}`}
-                          className="size-4 accent-[var(--color-primary)]"
-                        />
+                {group.rows.map((row) => (
+                  <tr key={row.key} className="border-b border-border hover:bg-muted/40">
+                    <th scope="row" className="px-5 py-2.5 text-left font-normal sm:px-6">
+                      {row.label}
+                    </th>
+                    {matrix.roles.map((role) => (
+                      <td key={role.value} className="px-2 text-center last:pr-5 sm:last:pr-6">
+                        {/* The whole square can be tapped, not just the tick. */}
+                        <label className="inline-flex size-10 cursor-pointer items-center justify-center align-middle has-[:disabled]:cursor-default">
+                          <input
+                            type="checkbox"
+                            name={`perm:${role.value}`}
+                            value={row.key}
+                            defaultChecked={row.has[role.value]}
+                            disabled={!canEditPermissions}
+                            aria-label={`${role.label}: ${row.label}`}
+                            className="size-4.5 cursor-[inherit] accent-[var(--color-link)]"
+                          />
+                        </label>
                       </td>
                     ))}
                   </tr>
                 ))}
               </tbody>
-            </table>
+            ))}
+          </table>
+        </div>
+        {canEditPermissions ? (
+          <div className="px-5 py-5 sm:px-6">
+            <Button tone="ghost" size="sm" name="intent" value="resetPermissions" disabled={busy}>
+              {words.reset}
+            </Button>
           </div>
-          {data.canEditPermissions ? (
-            <div className="mt-4 flex gap-2">
-              <Button name="intent" value="permissions" disabled={busy}>
-                {words.save}
-              </Button>
-              <Button tone="ghost" name="intent" value="resetPermissions" disabled={busy}>
-                {words.reset}
-              </Button>
-            </div>
-          ) : null}
-        </Form>
-      </AdminSection>
-    </AdminPage>
+        ) : null}
+        {changed ? (
+          <div className="sticky bottom-3 px-3 pb-3 sm:bottom-5">
+            <SaveBar name="intent" value="permissions" label={words.save} />
+          </div>
+        ) : null}
+      </Form>
+    </AdminSection>
   );
 }
 
