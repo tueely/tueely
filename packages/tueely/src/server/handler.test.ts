@@ -1,6 +1,7 @@
 import type { ServerBuild } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { defineConfig, defineModule } from "../core/index.js";
+import { rows, testDatabase } from "../testing/index.js";
 import { createTueelyHandler, type TueelyHandlerOptions } from "./handler.js";
 
 const catalog = defineModule({
@@ -84,6 +85,116 @@ describe("createTueelyHandler: robots.txt and sitemap.xml", () => {
     await expect(
       worker({ seoFiles: false }).fetch(new Request("https://demo.example/robots.txt"), env, ctx),
     ).rejects.toThrow("passed to React Router");
+  });
+});
+
+describe("createTueelyHandler: what the owner switched off", () => {
+  const club = defineModule({
+    name: "club",
+    package: "tueely",
+    routes: [
+      { id: "club.index", path: "club", file: "dist/club.js" },
+      { id: "club.feed", path: "club/feed.xml", file: "dist/feed.js", area: "api" },
+    ],
+    sitemapPaths: async () => ["/club/friday"],
+  });
+  const both = worker({ config: { ...config, modules: [catalog, club] } });
+  const off = (names: unknown) => {
+    const { db, sqlite } = testDatabase();
+    sqlite.prepare("INSERT INTO core_settings (key, value) VALUES ('core.features', ?)").run(JSON.stringify(names));
+    return { DB: db };
+  };
+
+  it("leaves the sitemap, and its endpoints answer nothing", async () => {
+    const xml = await (await both.fetch(new Request("https://demo.example/sitemap.xml"), off(["club"]), ctx)).text();
+    expect(xml).toContain("/menu</loc>");
+    expect(xml).not.toContain("/club");
+    const feed = await both.fetch(new Request("https://demo.example/club/feed.xml"), off(["club"]), ctx);
+    expect(feed.status).toBe(404);
+    expect(feed.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("comes back when it's switched on again", async () => {
+    expect(await (await both.fetch(new Request("https://demo.example/sitemap.xml"), off([]), ctx)).text()).toContain("/club/friday</loc>");
+    await expect(both.fetch(new Request("https://demo.example/club/feed.xml"), off([]), ctx)).rejects.toThrow("passed to React Router");
+  });
+
+  it("isn't put off by a setting that makes no sense", async () => {
+    for (const names of [null, "club", [1, null], ["nothing-like-it"]]) {
+      expect((await both.fetch(new Request("https://demo.example/sitemap.xml"), off(names), ctx)).status).toBe(200);
+    }
+  });
+});
+
+// A site with one page, as React Router's build would have it.
+const page = (status = 200, path = "/menu", headers: Readonly<Record<string, string>> = {}) =>
+  ({
+    entry: { module: { default: async () => new Response("<h1>Menu</h1>", { status, headers: { "Content-Type": "text/html; charset=utf-8", ...headers } }) } },
+    routes: { menu: { id: "menu", path, module: { default: () => null } } },
+    assets: { entry: { module: "", imports: [] }, routes: {}, url: "", version: "1" },
+    assetsBuildDirectory: "",
+    basename: "/",
+    publicPath: "/",
+    future: {},
+    isSpaMode: false,
+    prerender: [],
+    routeDiscovery: { mode: "initial", manifestPath: "" },
+    ssr: true,
+  }) as unknown as ServerBuild;
+
+describe("createTueelyHandler: what stays out of caches", () => {
+  const club = defineModule({
+    name: "club",
+    package: "tueely",
+    routes: [
+      { id: "club.index", path: "club", file: "dist/club.js" },
+      { id: "club.card", path: "club/card/:token", file: "dist/card.js", private: true },
+      { id: "club.join", path: "api/club", file: "dist/join.js", area: "api" },
+      { id: "club.feed", path: "club/feed.xml", file: "dist/feed.js", area: "api", private: false },
+    ],
+  });
+  const headersOf = async (path: string, route = path) => {
+    const site = worker({ config: { ...config, modules: [club] }, build: () => page(200, route, { "Cache-Control": "public, max-age=60" }) });
+    const { headers } = await site.fetch(new Request(`https://demo.example${path}`), { DB: testDatabase().db }, ctx);
+    return [headers.get("Cache-Control"), headers.get("X-Robots-Tag")];
+  };
+
+  it("is someone's own page, and an endpoint, whatever they say themselves", async () => {
+    expect(await headersOf("/club/card/abc", "/club/card/:token")).toEqual(["private, no-store", "noindex, nofollow"]);
+    expect(await headersOf("/api/club")).toEqual(["private, no-store", "noindex, nofollow"]);
+  });
+
+  it("isn't a public page, or an endpoint that says it's public", async () => {
+    expect(await headersOf("/club")).toEqual(["public, max-age=60", null]);
+    expect(await headersOf("/club/feed.xml")).toEqual(["public, max-age=60", null]);
+  });
+});
+
+describe("createTueelyHandler: telling modules about visits", () => {
+  async function visits(request: Request, status = 200) {
+    const seen: string[] = [];
+    const waited: Promise<unknown>[] = [];
+    const listener = defineModule({
+      name: "listener",
+      package: "tueely",
+      routes: [],
+      onVisit: async ({ path }) => {
+        seen.push(path);
+      },
+    });
+    const { db } = testDatabase();
+    await worker({ config: { ...config, modules: [catalog, listener] }, build: () => page(status) }).fetch(request, { DB: db }, { waitUntil: (promise) => waited.push(promise) });
+    await Promise.all(waited);
+    return seen;
+  }
+
+  it("counts a page someone opened, after they have it", async () => {
+    expect(await visits(new Request("https://demo.example/menu?utm_source=flyer"))).toEqual(["/menu"]);
+  });
+
+  it("doesn't count one fetched ahead of a click, or one that isn't there", async () => {
+    expect(await visits(new Request("https://demo.example/menu", { headers: { "Sec-Purpose": "prefetch" } }))).toEqual([]);
+    expect(await visits(new Request("https://demo.example/menu"), 404)).toEqual([]);
   });
 });
 

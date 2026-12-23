@@ -8,15 +8,35 @@
  * request, so a change applies at once.
  */
 
-/** Roles, most trusted first. Presets rename them: a shop's "staff" is a "Cashier". */
-export type StaffRole = "owner" | "manager" | "staff" | "driver";
+/**
+ * Roles, most trusted first. Presets rename them: a shop's "staff" is a "Cashier".
+ *
+ *   owner    everything, always;
+ *   manager  runs the place: the catalog, hours, refunds, reports, the website;
+ *   editor   runs the website: its pages, posts, events and photos, but no orders or money;
+ *   staff    takes and makes orders, answers bookings and messages;
+ *   writer   writes posts, which an editor or a manager publishes;
+ *   driver   sees the deliveries and marks them delivered.
+ */
+export type StaffRole = "owner" | "manager" | "editor" | "staff" | "writer" | "driver";
 
-export const STAFF_ROLES: readonly StaffRole[] = Object.freeze(["owner", "manager", "staff", "driver"]);
+export const STAFF_ROLES: readonly StaffRole[] = Object.freeze(["owner", "manager", "editor", "staff", "writer", "driver"]);
 
 /** Every role but the owner, who always has every permission. */
 export type AdjustableRole = Exclude<StaffRole, "owner">;
 
-export const ADJUSTABLE_ROLES: readonly AdjustableRole[] = Object.freeze(["manager", "staff", "driver"]);
+export const ADJUSTABLE_ROLES: readonly AdjustableRole[] = Object.freeze(["manager", "editor", "staff", "writer", "driver"]);
+
+/**
+ * How a role is kept in core_staff. The table's `role` column was made for
+ * four roles and other tables refer to it, so it can't be rebuilt to take
+ * more. Editors and writers are kept in the `level` column beside it, with
+ * the least trusted role in `role`: a site that goes back to an older
+ * release gives them less access, never more.
+ */
+export function storedRole(role: StaffRole): { readonly role: "owner" | "manager" | "staff" | "driver"; readonly level: "editor" | "writer" | null } {
+  return role === "editor" || role === "writer" ? { role: "driver", level: role } : { role, level: null };
+}
 
 export interface PermissionDefinition {
   /** Wording key for what it lets someone do, shown on the team page: "catalog.permission.edit". */
@@ -34,7 +54,7 @@ export function isStaffRole(value: unknown): value is StaffRole {
 
 /** Each role's permissions before the owner changes anything, from the definitions. */
 export function defaultRolePermissions(all: ReadonlyMap<string, PermissionDefinition>): Record<AdjustableRole, string[]> {
-  const roles: Record<AdjustableRole, string[]> = { manager: [], staff: [], driver: [] };
+  const roles = Object.fromEntries(ADJUSTABLE_ROLES.map((role) => [role, []])) as unknown as Record<AdjustableRole, string[]>;
   for (const [key, definition] of all) {
     for (const role of definition.roles ?? []) roles[role].push(key);
   }

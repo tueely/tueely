@@ -5,9 +5,9 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { createStaticHandler, createStaticRouter, RouterContextProvider, StaticRouterProvider } from "react-router";
-import { resolveSite, type Database, type QueryResult, type RunResult, type SiteConfig, type Statement } from "../core/index.js";
+import { resolveSite, storedRole, type Database, type QueryResult, type RunResult, type SiteConfig, type StaffRole, type Statement } from "../core/index.js";
 import { PACKAGE_ROOT } from "../node/package-root.js";
-import { createSettings, tueelyContext, type TueelyServerContext } from "../server/index.js";
+import { createSettings, signInWithEmail, tueelyContext, type TueelyServerContext } from "../server/index.js";
 
 export interface TestDatabase {
   /** The Database interface, as the package sees D1. */
@@ -118,6 +118,37 @@ export function testContext(
   const context = new RouterContextProvider();
   context.set(tueelyContext, tueely);
   return { context, tueely, waited };
+}
+
+/** Someone on the team, for signedIn. */
+export interface TestPerson {
+  readonly id: string;
+  readonly name: string;
+  readonly role: StaffRole;
+}
+
+/**
+ * The admin as someone on the team uses it: adds them to the team, signs
+ * them in, and gives a way to open a page or send its form as them.
+ */
+export async function signedIn(config: SiteConfig, db: Database, person: TestPerson) {
+  const { context, tueely } = testContext({ admin: true, ...config }, { db, env: { SESSION_SECRET: "only-for-tests-0123456789-abcdefghij" } });
+  const { role, level } = storedRole(person.role);
+  const email = `${person.id}@example.com`;
+  await db.prepare("INSERT INTO core_staff (id, name, email, role, level) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(person.id, person.name, email, role, level).run();
+  const result = await signInWithEmail(tueely, new Request("https://demo.example/admin"), email);
+  if (!result.ok) throw new Error(`Couldn't sign ${person.name} in: ${result.problem}`);
+  const cookie = result.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
+  const headers = { Cookie: cookie, Origin: "https://demo.example" };
+  return {
+    context,
+    tueely,
+    /** For a loader called on its own, such as one that gives a file. */
+    cookie,
+    open: (routes: AgnosticDataRouteObjectish[], path: string) => renderPage(context, routes, `https://demo.example${path}`, { headers }),
+    send: (routes: AgnosticDataRouteObjectish[], path: string, fields: Record<string, string>) =>
+      renderPage(context, routes, `https://demo.example${path}`, { method: "POST", headers, body: new URLSearchParams(fields) }),
+  };
 }
 
 /**

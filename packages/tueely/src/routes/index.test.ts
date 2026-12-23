@@ -22,8 +22,20 @@ const shop = defineModule({
 describe("tueelyRoutes", () => {
   it("lists the site's pages, renamed, and no staff pages without the admin", () => {
     const routes = tueelyRoutes({ site: { name: "T" }, modules: [shop], paths: { "shop.index": "products" } });
-    expect(routes.map((route) => [route.id, route.path])).toEqual([["shop.index", "products"]]);
-    expect(routes[0]?.file).toMatch(/dist\/shop\.js$/);
+    expect(routes.map((route) => route.id)).toEqual(["core.page"]);
+    expect(routes[0]?.path).toBeUndefined();
+    expect(routes[0]?.children?.map((route) => [route.id, route.path])).toEqual([
+      ["shop.index", "products"],
+      ["core.notFound", "*"],
+    ]);
+    expect(routes[0]?.children?.[0]?.file).toMatch(/dist\/shop\.js$/);
+  });
+
+  it("makes a page at the empty path the home page", () => {
+    const pages = defineModule({ name: "pages", package: "tueely", routes: [{ id: "pages.home", path: "", file: "dist/home.js" }] });
+    const routes = tueelyRoutes({ site: { name: "T" }, modules: [pages] });
+    expect(routes[0]?.children?.[0]).toMatchObject({ id: "pages.home", index: true });
+    expect(routes[0]?.children?.[0]).not.toHaveProperty("path");
   });
 
   it("puts every admin page inside the admin's frame, and the rest beside it", () => {
@@ -37,15 +49,12 @@ describe("tueelyRoutes", () => {
       ["core.hours", "hours"],
       ["core.settings", "settings"],
       ["core.activity", "activity"],
+      ["core.look", "look"],
+      ["core.business", "business"],
+      ["core.features", "features"],
       ["shop.admin", "shop"],
     ]);
-    expect(routes.filter((route) => route.id !== "core.adminLayout").map((route) => route.path)).toEqual([
-      "admin/sign-in",
-      "admin/sign-out",
-      "admin/auth/google",
-      "media/*",
-      "shop",
-      "till",
-    ]);
+    expect(routes.filter((route) => !route.children).map((route) => route.path)).toEqual(["admin/sign-in", "admin/sign-out", "admin/auth/google", "admin/upload", "media/*", "till"]);
+    expect(routes.find((route) => route.id === "core.page")?.children?.map((route) => route.path)).toEqual(["shop", "*"]);
   });
 });

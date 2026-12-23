@@ -1,9 +1,10 @@
 // Tueely's Worker handler, for Cloudflare Workers. Use createTueelyHandler() in workers/app.ts.
 import { createRequestHandler, RouterContextProvider, type ServerBuild } from "react-router";
-import { resolveSite, robotsTxt, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig } from "../core/index.js";
+import { readBusiness, resolveSite, robotsTxt, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig } from "../core/index.js";
 import { tueelyContext } from "./context.js";
 import type { Database } from "./database.js";
-import { createSettings } from "./settings.js";
+import { listedPages } from "./pages.js";
+import { createSettings, type Settings } from "./settings.js";
 
 export interface TueelyHandlerOptions {
   /** The client's tueely.config.ts. */
@@ -48,12 +49,12 @@ export interface TueelyWorker {
 export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker {
   // Resolved once per Worker instance, not per request: a config mistake
   // fails the first request loudly instead of half-working.
-  const site = resolveSite(options.config);
+  const whole = resolveSite(options.config);
   const handle = createRequestHandler(options.build, options.mode);
   const binding = options.databaseBinding ?? "DB";
   const extraHeaders = Object.entries(options.headers ?? DEFAULT_HEADERS);
   const seoFiles = options.seoFiles ?? true;
-  const isPrivate = privatePaths(site);
+  const isPrivate = privatePaths(whole);
 
   const withHeaders = (response: Response) => {
     if (extraHeaders.length === 0) return response;
@@ -67,30 +68,75 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
       const bindings = env as Record<string, unknown>;
       const db = bindings[binding] as Database | undefined;
 
-      const moved = redirectFor(request, site);
+      const moved = redirectFor(request, whole);
       if (moved) return withHeaders(moved);
+
+      // Features the owner switched off are left out from here on: no page,
+      // link or sitemap entry of theirs.
+      const settings = db ? createSettings(db, whole) : null;
+      const site = settings ? await activeSite(whole, settings) : whole;
 
       const file = seoFiles ? await seoFile(request, site, db) : null;
       if (file) return withHeaders(file);
 
-      if (!db) {
+      if (!db || !settings) {
         throw new Error(`No D1 database bound as "${binding}". Add it to d1_databases in wrangler.jsonc.`);
       }
+      if (site !== whole && isEndpointOf(whole, site, request)) return withHeaders(new Response("Not found", { status: 404 }));
 
       const context = new RouterContextProvider();
       context.set(tueelyContext, {
         site,
         db,
-        settings: createSettings(db, site),
+        settings,
         env: bindings,
         waitUntil: (promise) => ctx.waitUntil(promise),
         mode: options.mode ?? "production",
       });
 
       const response = withHeaders(await handle(request, context));
-      return isPrivate(new URL(request.url).pathname) ? keepPrivate(response) : response;
+      if (isPrivate(new URL(request.url).pathname)) return keepPrivate(response);
+      const counted = tellVisit(request, response, site, db);
+      if (counted) ctx.waitUntil(counted);
+      return response;
     },
   };
+}
+
+/** The site as the owner has it: without the features switched off on the Features page, and with the business's details as last saved. */
+async function activeSite(site: ResolvedSite, settings: Settings): Promise<ResolvedSite> {
+  try {
+    const [off, business] = await Promise.all([settings.get<unknown>("core.features"), settings.get<unknown>("core.business")]);
+    return site.adjust({ off: Array.isArray(off) ? off.filter((name): name is string => typeof name === "string") : [], business: readBusiness(business) });
+  } catch {
+    // The tables aren't there yet. The page's own query says so better.
+    return site;
+  }
+}
+
+/** Whether a request is for an endpoint, not a page, of a feature that's switched off. Its pages answer for themselves: see site/routes/page.tsx. */
+function isEndpointOf(whole: ResolvedSite, site: ResolvedSite, request: Request): boolean {
+  const { pathname } = new URL(request.url);
+  return whole.routes.some((route) => route.area === "api" && !site.hasRoute(route.id) && routePattern(route.resolvedPath).test(pathname));
+}
+
+/** Tells modules that asked that someone opened a public page. null when it isn't one, or nobody asked. */
+function tellVisit(request: Request, response: Response, site: ResolvedSite, db: Database): Promise<unknown> | null {
+  const listeners = site.modules.filter((mod) => mod.onVisit);
+  if (listeners.length === 0 || request.method !== "GET" || response.status !== 200) return null;
+  // Links are fetched ahead of a click: that isn't a visit.
+  if (/prefetch/i.test(request.headers.get("Sec-Purpose") ?? request.headers.get("Purpose") ?? "")) return null;
+  const type = response.headers.get("Content-Type") ?? "";
+  const { pathname, searchParams } = new URL(request.url);
+  // Moving between pages in the browser asks for the page's data, at the same path with .data on the end.
+  const isData = pathname.endsWith(".data");
+  if (isData ? searchParams.has("_routes") : !type.startsWith("text/html")) return null;
+  const path = isData ? pathname.slice(0, -".data".length).replace(/^\/_root$/, "/") : pathname;
+  return Promise.all(
+    listeners.map((mod) =>
+      mod.onVisit!({ db, site, path, request }).catch((error: unknown) => console.error(`The ${mod.name} module couldn't record a visit`, error)),
+    ),
+  );
 }
 
 /** A permanent redirect for an old address in the config's redirects, keeping the query string. */
@@ -125,8 +171,8 @@ async function seoFile(request: Request, site: ResolvedSite, db: Database | unde
     body = robotsTxt(origin);
     type = "text/plain; charset=utf-8";
   } else if (url.pathname === "/sitemap.xml") {
-    const extra = db ? await Promise.all(site.modules.map((mod) => modulePages(mod, db, site))) : [];
-    body = sitemapXml(origin, [...new Set([...site.sitemapPaths, ...extra.flat()])]);
+    const extra = db ? (await listedPages(site, db)).map((page) => (typeof page === "string" ? page : page.path)) : [];
+    body = sitemapXml(origin, [...new Set([...site.sitemapPaths, ...extra])]);
     type = "application/xml; charset=utf-8";
   } else if (url.pathname === "/manifest.webmanifest" && site.admin) {
     body = JSON.stringify(webManifest(site));
@@ -139,37 +185,29 @@ async function seoFile(request: Request, site: ResolvedSite, db: Database | unde
   });
 }
 
-/** A module's pages from the database, for the sitemap. A module that can't list them leaves them out, rather than the whole sitemap failing. */
-async function modulePages(mod: ResolvedSite["modules"][number], db: Database, site: ResolvedSite): Promise<readonly string[]> {
-  if (!mod.sitemapPaths) return [];
-  try {
-    return await mod.sitemapPaths(db, site.href);
-  } catch (error) {
-    console.error(`The ${mod.name} module couldn't list its pages for the sitemap`, error);
-    return [];
-  }
-}
-
 /**
- * Whether a path is a page with staff or customer details on it: admin,
- * staff and api pages, and site pages marked private. Those responses are
- * kept out of caches and search engines.
+ * Whether a path is a page with staff or customer details on it: admin and
+ * staff pages, api endpoints that don't say otherwise, and site pages marked
+ * private. Those responses are kept out of caches and search engines.
  */
 export function privatePaths(site: ResolvedSite): (pathname: string) => boolean {
   const patterns = site.routes
-    .filter((route) => route.area !== "site" || route.private)
-    .map((route) => {
-      const source = route.resolvedPath
-        .split("/")
-        .map((part) => (part.startsWith(":") ? "[^/]+" : part === "*" ? ".*" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
-        .join("/");
-      return new RegExp(`^/${source}/?$`);
-    });
+    .filter((route) => route.area === "admin" || route.area === "staff" || (route.private ?? route.area === "api"))
+    .map((route) => routePattern(route.resolvedPath));
   return (pathname) => {
     // React Router asks for a page's data at the same path with .data on the end.
     const path = pathname.endsWith(".data") ? pathname.slice(0, -".data".length) : pathname;
     return patterns.some((pattern) => pattern.test(path));
   };
+}
+
+/** A pattern for the paths a route answers: "order/:token" matches "/order/abc". */
+function routePattern(path: string): RegExp {
+  const source = path
+    .split("/")
+    .map((part) => (part.startsWith(":") ? "[^/]+" : part === "*" ? ".*" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .join("/");
+  return new RegExp(`^/${source}/?$`);
 }
 
 function keepPrivate(response: Response): Response {

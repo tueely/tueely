@@ -60,6 +60,26 @@ describe("resolveSite: modules", () => {
   });
 });
 
+describe("resolveSite: what people come to do", () => {
+  const module = (name: string, standIn?: number) =>
+    defineModule({
+      name,
+      package: "tueely",
+      vocabulary: { [`${name}.go`]: `Go to ${name}` },
+      routes: [{ id: `${name}.index`, path: name, file: "dist/page.js" }],
+      action: { route: `${name}.index`, label: `${name}.go`, ...(standIn === undefined ? {} : { standIn }) },
+    });
+  const labels = (...modules: ReturnType<typeof module>[]) => resolveSite({ site: { name: "Test" }, modules }).actions.map((action) => action.label);
+
+  it("leaves stand-ins out when there's something better to do", () => {
+    expect(labels(module("menu", 1), module("orders"), module("contact", 2))).toEqual(["Go to orders"]);
+  });
+
+  it("falls back to stand-ins, lowest number first", () => {
+    expect(labels(module("services", 3), module("contact", 2))).toEqual(["Go to contact", "Go to services"]);
+  });
+});
+
 describe("resolveSite: layers", () => {
   it("layers wording: module, then preset, then site", () => {
     const site = resolveSite({
@@ -228,8 +248,9 @@ describe("resolveSite: admin", () => {
     expect(site.admin).toMatchObject({ path: "admin", signIn: ["google", "code"], codeRole: "manager" });
     expect(site.href("core.admin")).toBe("/admin");
     expect(site.href("ordering.board")).toBe("/admin/orders");
-    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "ordering.board"]);
-    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/hours", "/admin/settings", "/admin/team", "/admin/activity"]);
+    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.features", "ordering.board"]);
+    // Day to day first, then the website, then what's managed now and then.
+    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
   });
 
   it("keeps private, staff and api pages out of the sitemap", () => {

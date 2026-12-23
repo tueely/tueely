@@ -1,5 +1,8 @@
 // Module contract.
+import type { ResolvedSite } from "./config.js";
+import type { DashboardContext, DashboardSource } from "./dashboard.js";
 import type { Database } from "./database.js";
+import type { IconName } from "./icon-names.js";
 import type { PermissionDefinition } from "./permissions.js";
 import type { SettingInput } from "./settings.js";
 import type { Vocabulary } from "./vocabulary.js";
@@ -41,10 +44,17 @@ export interface ModuleRoute {
   readonly area?: RouteArea;
   /**
    * A site page with someone's own details on it, such as an order's status:
-   * kept out of the sitemap, search engines and caches. Admin, staff and api
-   * pages always are.
+   * kept out of the sitemap, search engines and caches. Admin and staff pages
+   * always are. So is an api endpoint, unless it says `false`, as one that
+   * serves photos or a feed does.
    */
   readonly private?: boolean;
+}
+
+/** A page from the database: "/menu/tea", "Tea". */
+export interface ListedPage {
+  readonly path: string;
+  readonly title: string;
 }
 
 /** Link added to site's main navigation. */
@@ -53,7 +63,37 @@ export interface ModuleNavLink {
   readonly route: string;
   /** Wording key for link text. E.g. "catalog.title". */
   readonly label: string;
+  /** Where it goes. "header" (the default) is in the menu at the top and in the footer; "footer" is only in the footer. */
+  readonly place?: NavPlace;
 }
+
+export type NavPlace = "header" | "footer";
+
+/** What a visitor comes to do: order, book a table. The first few enabled modules' become the buttons in the header and on the home page. */
+export interface ModuleAction {
+  /** ID of a route of this module, or of one it requires. */
+  readonly route: string;
+  /** Wording key for the button. E.g. "ordering.action". */
+  readonly label: string;
+  /**
+   * Set on something to do only when there's nothing better, such as "See the
+   * menu" on a site that takes no orders: used when no module has an action
+   * without it, lowest number first.
+   */
+  readonly standIn?: number;
+}
+
+/**
+ * Where a link sits in the admin:
+ *   day      what's happening now: orders, the till, bookings, messages;
+ *   sell     what the business sells: the catalog, stock, services, sales;
+ *   website  what the site shows: pages, posts, events, photos, reviews;
+ *   people   who the customers are: subscribers, reward cards, applicants;
+ *   manage   how it all runs: hours, settings, features, the team.
+ */
+export type AdminGroup = "day" | "sell" | "website" | "people" | "manage";
+
+export const ADMIN_GROUPS: readonly AdminGroup[] = Object.freeze(["day", "sell", "website", "people", "manage"]);
 
 /** Link added to the admin's navigation and home page. */
 export interface AdminNavLink {
@@ -65,14 +105,38 @@ export interface AdminNavLink {
   readonly description?: string;
   /** The permission someone needs to see the link. The page checks it again. */
   readonly permission: string;
+  /** Default "sell". See AdminGroup. */
+  readonly group?: AdminGroup;
+  readonly icon?: IconName;
   /** A number shown with the link, such as new orders. Runs on every admin page, so keep it to one quick query. */
   readonly count?: (db: Database) => Promise<number>;
+  /** Wording key for what the number counts, on the admin's home page: "New orders". Default: the link's text. */
+  readonly countLabel?: string;
+  /** Only people with this permission are shown the number, when not everyone with the link can act on it. */
+  readonly countPermission?: string;
+}
+
+/** Something to do before the site is ready, for the checklist on the admin's home page. */
+export interface SetupStep {
+  /** Wording key for what to do: "Add your first photos". */
+  readonly label: string;
+  /** ID of the admin page where it's done: the module's own, or "core.settings". */
+  readonly route: string;
+  /** Only people with this permission see it. */
+  readonly permission: string;
+  /** Whether it's done. One quick query: it runs each time the admin's home page opens. */
+  readonly done: (context: DashboardContext) => Promise<boolean>;
 }
 
 /** Module exports through a function. E.g. `catalog()`.  */
 export interface ModuleDefinition<Options = unknown> {
   /** Short, lowercase and unique. E.g. "catalog". Also prefix of its tables, settings and permissions. */
   readonly name: string;
+  /** Wording key for what the owner calls it, on the Features page. E.g. "blog.title". Default: its name. */
+  readonly title?: string;
+  /** Wording key for a sentence on what it does, on the Features page. */
+  readonly about?: string;
+  readonly icon?: IconName;
   /** Module files live in "tueely" for built-in, package name for add-on, path for client-only relative to their folder */
   readonly package: string;
   /** Modules that must also be enabled. `core` is always present and never listed. */
@@ -91,15 +155,36 @@ export interface ModuleDefinition<Options = unknown> {
   readonly routes?: readonly ModuleRoute[];
   /** Links the module adds to the main navigation. */
   readonly nav?: readonly ModuleNavLink[];
+  /** The button it adds to the header and the home page. */
+  readonly action?: ModuleAction;
   /** Links the module adds to the admin, when the site has one. */
   readonly adminNav?: readonly AdminNavLink[];
   /** Folder of numbered SQL migrations relative to module's package root. E.g. "migrations/catalog". */
   readonly migrations?: string;
   /**
-   * Pages for /sitemap.xml that come from the database, such as each
-   * product's own page. `href` fills in a route's path: href("catalog.item", { item: "tea" }).
+   * Pages that come from the database, such as each product's own page: for
+   * /sitemap.xml, and with a title, so figures can name them. `href` fills in
+   * a route's path: href("catalog.item", { item: "tea" }).
    */
-  readonly sitemapPaths?: (db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string) => Promise<readonly string[]>;
+  readonly sitemapPaths?: (db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string) => Promise<readonly (string | ListedPage)[]>;
+  /** What it shows on the admin's home page. Load server code with import() inside, so the config stays light. */
+  readonly dashboard?: readonly DashboardSource[];
+  /** What to do first with this module, for the checklist on the admin's home page. */
+  readonly setup?: readonly SetupStep[];
+  /**
+   * Runs after someone opens a public page, once it's been sent. For
+   * counting visits: nothing waits for it, and a failure is only logged.
+   */
+  readonly onVisit?: (visit: PageVisit) => Promise<void>;
+}
+
+/** A public page someone opened. */
+export interface PageVisit {
+  readonly db: Database;
+  readonly site: ResolvedSite;
+  /** "/menu", without the query string. */
+  readonly path: string;
+  readonly request: Request;
 }
 
 const MODULE_NAME = /^[a-z][a-z0-9-]*$/;
@@ -130,6 +215,22 @@ export function defineModule<const Options>(definition: ModuleDefinition<Options
       throw new Error(`Nav link in module "${name}" points to route "${link.route}", which the module doesn't define.`);
     }
   }
+  const ownPrefixes = [name, ...(definition.requires ?? [])];
+  if (definition.action && !ownPrefixes.some((prefix) => definition.action!.route.startsWith(`${prefix}.`))) {
+    throw new Error(`The action of module "${name}" points to route "${definition.action.route}", which belongs to neither it nor a module it requires.`);
+  }
+  for (const source of definition.dashboard ?? []) {
+    if (!definition.permissions?.[source.permission]) {
+      throw new Error(`Module "${name}" shows figures on the admin's home page to people with "${source.permission}", which isn't one of its permissions.`);
+    }
+  }
+  for (const step of definition.setup ?? []) {
+    // Or the settings page, for something the owner decides there.
+    if (step.route === "core.settings" && step.permission === "core.settings") continue;
+    if (routes.get(step.route)?.area !== "admin" || !definition.permissions?.[step.permission]) {
+      throw new Error(`The setup step "${step.label}" in module "${name}" needs one of the module's admin pages and permissions.`);
+    }
+  }
   for (const link of definition.adminNav ?? []) {
     const area = routes.get(link.route)?.area;
     if (area !== "admin" && area !== "staff") {
@@ -138,6 +239,9 @@ export function defineModule<const Options>(definition: ModuleDefinition<Options
     const own = link.permission.startsWith(`${name}.`);
     if (own ? !definition.permissions?.[link.permission] : !link.permission.startsWith("core.")) {
       throw new Error(`Admin link "${link.route}" in module "${name}" needs permission "${link.permission}", which neither the module nor core defines.`);
+    }
+    if (link.countPermission && !definition.permissions?.[link.countPermission]) {
+      throw new Error(`The number on admin link "${link.route}" in module "${name}" needs permission "${link.countPermission}", which the module doesn't define.`);
     }
   }
   return Object.freeze(definition);
