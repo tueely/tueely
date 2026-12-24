@@ -51,7 +51,7 @@ export type {
 export type { IconName } from "./icon-names.js";
 export { contrast, CORNERS, letterIcon, LOOK_NAMES, LOOKS, lookCss, lookVariables, lookPalette, paletteFrom, readLook } from "./look.js";
 export type { Corners, Look, LookName, Palette } from "./look.js";
-export { excerptOf, markdownHtml, markdownText, parseMarkdown, readingMinutes, safeImage, safeLink } from "./markdown.js";
+export { excerptOf, markdownHtml, markdownText, parseMarkdown, readingMinutes, safeImage, safeLink, withoutLinks } from "./markdown.js";
 export type { Block, Inline } from "./markdown.js";
 export { currencyDigits, minorToDecimal } from "./money.js";
 export { ADMIN_GROUPS, defineModule, tablePrefix } from "./module.js";

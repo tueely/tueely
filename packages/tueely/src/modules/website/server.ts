@@ -1,7 +1,7 @@
 // import { listFaqs } from "tueely/website/server"
 // The site's own words, from the database: pages, questions and people.
 import { moveRow, newId, type Database } from "../../server/index.js";
-import { slugify } from "../../core/index.js";
+import { slugify, withoutLinks, type ResolvedSite } from "../../core/index.js";
 
 export { allLinks, menuLinks } from "./links.js";
 export { address, HERO_LAYOUTS, HOME_SECTIONS, readHome } from "./home.js";
@@ -153,6 +153,9 @@ interface FaqRow {
   is_visible: number;
   is_featured: number;
 }
+
+/** The questions as visitors read them: an answer's link to a feature that's switched off is only words. */
+export const shownFaqs = (site: Pick<ResolvedSite, "isOff">, faqs: readonly Faq[]): Faq[] => faqs.map((faq) => ({ ...faq, answer: withoutLinks(faq.answer, site.isOff) }));
 
 const toFaq = (row: FaqRow): Faq => ({ id: row.id, question: row.question, answer: row.answer, topic: row.topic, isVisible: row.is_visible === 1, isFeatured: row.is_featured === 1 });
 

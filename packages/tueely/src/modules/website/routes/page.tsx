@@ -1,6 +1,6 @@
 // A page the owner wrote: about us, privacy, anything. /:page.
 import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { excerptOf } from "../../../core/index.js";
+import { excerptOf, withoutLinks } from "../../../core/index.js";
 import { getPageMeta, getTueely, missingPage } from "../../../server/index.js";
 import { Markdown, PageHeader, Photo } from "../../../ui/index.js";
 import { People } from "../people.js";
@@ -14,7 +14,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const description = page.intro || excerptOf(page.body, 160);
   return {
     meta: getPageMeta(context, request, { title: page.title, ...(description ? { description } : {}), ...(page.imageUrl ? { image: page.imageUrl } : {}) }),
-    page: { title: page.title, intro: page.intro, body: page.body, imageUrl: page.imageUrl, imageAlt: page.imageAlt },
+    page: { title: page.title, intro: page.intro, body: withoutLinks(page.body, site.isOff), imageUrl: page.imageUrl, imageAlt: page.imageAlt },
     people,
     peopleTitle: site.t("website.people.title"),
   };

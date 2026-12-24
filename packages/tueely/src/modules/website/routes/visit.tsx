@@ -4,7 +4,7 @@ import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react
 import { getPageMeta, getSiteData, getTueely } from "../../../server/index.js";
 import { ContactDetails, HoursChanges, HoursTable, Markdown, OpenStatus, PageHeader, Photo, Questions, SectionHeading } from "../../../ui/index.js";
 import { listFeaturedPhotos } from "../../gallery/server.js";
-import { listFaqs } from "../server.js";
+import { listFaqs, shownFaqs } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const { db, site } = getTueely(context);
@@ -16,7 +16,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     hours,
     contact,
     photos: photos.map(({ id, imageUrl, alt }) => ({ id, imageUrl, alt })),
-    faqs: faqs.slice(0, 6),
+    faqs: shownFaqs(site, faqs.slice(0, 6)),
     faqsTitle: site.t("website.home.faq"),
     allFaqs: { href: site.href("website.faq"), label: site.t("website.home.allFaqs") },
   };

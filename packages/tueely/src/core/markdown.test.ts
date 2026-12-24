@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excerptOf, markdownHtml, markdownText, parseInline, parseMarkdown, readingMinutes, safeImage, safeLink } from "./markdown.js";
+import { excerptOf, markdownHtml, markdownText, parseInline, parseMarkdown, readingMinutes, safeImage, safeLink, withoutLinks } from "./markdown.js";
 
 const html = (text: string) => markdownHtml(text, "https://example.com");
 
@@ -86,6 +86,12 @@ describe("safety", () => {
 describe("text", () => {
   it("is the words without the marks", () => {
     expect(markdownText("## Hello\n\nSome **bold** [text](/a).\n\n- one\n- two")).toBe("Hello Some bold text. one two");
+  });
+
+  it("can lose its links to some addresses, and keep their words", () => {
+    const off = (href: string) => href.startsWith("/book");
+    expect(withoutLinks('Come by, or [book **ahead**](/book "Book"), or [call](tel:+14165550100). [Book](/book#today)?', off)).toBe("Come by, or book **ahead**, or [call](tel:+14165550100). Book?");
+    expect(withoutLinks("![A table](/booked.webp) and [the menu](/menu)", off)).toBe("![A table](/booked.webp) and [the menu](/menu)");
   });
 
   it("cuts an excerpt at a word", () => {

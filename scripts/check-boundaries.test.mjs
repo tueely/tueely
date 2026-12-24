@@ -6,17 +6,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { findProblems } from "./check-boundaries.mjs";
 
-function inspect(files) {
-  const src = mkdtempSync(join(tmpdir(), "tueely-boundaries-"));
+function inspect(files, migrations = {}) {
+  const root = mkdtempSync(join(tmpdir(), "tueely-boundaries-"));
   try {
-    for (const [path, source] of Object.entries(files)) {
-      const file = join(src, path);
+    for (const [path, source] of [...Object.entries(files).map(([path, source]) => [`src/${path}`, source]), ...Object.entries(migrations).map(([path, source]) => [`migrations/${path}`, source])]) {
+      const file = join(root, path);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, source);
     }
-    return findProblems(src);
+    return findProblems(join(root, "src"));
   } finally {
-    rmSync(src, { recursive: true });
+    rmSync(root, { recursive: true });
   }
 }
 
@@ -180,4 +180,55 @@ test('does not take wording that ends in "from" for an import', () => {
     "core/index.ts": 'export const words = { pick: "Choose a time from", list: "the times below" };\n',
   });
   assert.deepEqual(problems, []);
+});
+
+const TABLES = {
+  "core/0001_init.sql": "CREATE TABLE IF NOT EXISTS core_settings (key TEXT);",
+  "blog/0001_init.sql": "-- Like catalog_items, but for posts.\nCREATE TABLE blog_posts (id TEXT);",
+  "catalog/0001_init.sql": "CREATE TABLE catalog_items (id TEXT);",
+  "gift-cards/0001_init.sql": "CREATE TABLE gift_cards_cards (id TEXT);",
+};
+const quiet = "export default { requires: [], enhances: [] };\n";
+
+test("keeps a module out of another's tables, in its code and its migrations", () => {
+  const { problems } = inspect(
+    {
+      "modules/blog/index.ts": quiet,
+      "modules/blog/server.ts": [
+        "// Not from catalog_items.",
+        'db.prepare("SELECT id FROM blog_posts");',
+        'db.prepare("SELECT id FROM catalog_items");',
+      ].join("\n"),
+      "modules/catalog/index.ts": quiet,
+      "modules/catalog/admin.ts": 'moveRow(db, "catalog_items", id);\n',
+      "site/frame.ts": 'db.prepare("SELECT count(*) FROM gift_cards_cards");\n',
+    },
+    { ...TABLES, "blog/0002_prices.sql": "ALTER TABLE catalog_items ADD COLUMN post TEXT;" },
+  );
+  assert.deepEqual(sorted(problems), [
+    "migrations/blog/0002_prices.sql: uses the table catalog_items, which belongs to catalog",
+    "modules/blog/server.ts: uses the table catalog_items, which belongs to catalog. Ask modules/catalog/server.ts for it instead",
+    "site/frame.ts: uses the table gift_cards_cards, which belongs to gift-cards. Ask modules/gift-cards/server.ts for it instead",
+  ]);
+});
+
+test("wants a module's tables to start with its name", () => {
+  const { problems } = inspect({ "core/index.ts": "export {};\n" }, { ...TABLES, "gift-cards/0002_uses.sql": "CREATE TABLE IF NOT EXISTS card_uses (id TEXT);" });
+  assert.deepEqual(problems, ["migrations/gift-cards/0002_uses.sql: makes the table card_uses, but the tables of gift-cards start with gift_cards_"]);
+});
+
+test("lets everyone read core's tables, and only core's code change them", () => {
+  const { problems } = inspect(
+    {
+      "server/settings.ts": 'db.prepare("INSERT INTO core_settings (key) VALUES (?)");\n',
+      "modules/blog/index.ts": `${quiet}db.prepare("SELECT 1 FROM core_settings WHERE key = ?");\n`,
+      "modules/blog/server.ts": 'db.prepare("UPDATE core_settings SET key = ?");\n',
+    },
+    TABLES,
+  );
+  assert.deepEqual(problems, ["modules/blog/server.ts: changes core_settings, which only core's own code may do. Use the functions in server/index.ts instead"]);
+});
+
+test("lets example content fill any table", () => {
+  assert.deepEqual(inspect({ "samples/restaurant.ts": 'insert("catalog_items", items);\ninsert("blog_posts", posts);\n' }, TABLES).problems, []);
 });

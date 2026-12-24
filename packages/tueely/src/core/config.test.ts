@@ -60,6 +60,42 @@ describe("resolveSite: modules", () => {
   });
 });
 
+describe("a site with features switched off", () => {
+  const blog = defineModule({
+    name: "blog",
+    package: "tueely",
+    settings: { "blog.showAuthor": { default: true } },
+    vocabulary: { "blog.title": "Blog" },
+    routes: [
+      { id: "blog.index", path: "blog", file: "dist/blog.js" },
+      { id: "blog.topic", path: "blog/topic/:topic", file: "dist/topic.js" },
+    ],
+    nav: [{ route: "blog.index", label: "blog.title" }],
+  });
+  const pages = defineModule({ name: "website", package: "tueely", routes: [{ id: "website.home", path: "", file: "dist/home.js" }, { id: "website.page", path: ":page", file: "dist/page.js" }] });
+  const whole = resolveSite({ site: { name: "Test" }, preset: restaurant, modules: [catalog, ordering, blog, pages], paths: { "blog.topic": "blog/about/:topic" } });
+
+  it("has none of their pages, links and settings, nor what can't work without them", () => {
+    const site = whole.without(["catalog", "teleport"]);
+    expect(site.modules.map((mod) => mod.name)).toEqual(["blog", "website"]);
+    expect(site.hasRoute("ordering.cart")).toBe(false);
+    expect(site.nav.map((link) => link.label)).toEqual(["Blog"]);
+    expect(site.settings.has("catalog.showSoldOut")).toBe(false);
+    expect(site.whole).toBe(whole);
+    expect(site.without([])).toBe(whole);
+  });
+
+  it("knows a link to one of their pages, wherever the site keeps it", () => {
+    const site = whole.without(["blog"]);
+    for (const href of ["/blog", "/blog/", "/blog?page=2", "/blog/about/bread#crust"]) expect(site.isOff(href), href).toBe(true);
+    // Pages that are there, and addresses the site knows nothing of: its own pages, files, other sites.
+    for (const href of ["/", "/menu", "/cart", "/blog/topic/bread", "/our-farm", "/menu.pdf", "https://example.com/blog", "mailto:hello@example.com", "#blog"]) expect(site.isOff(href), href).toBe(false);
+    expect(whole.isOff("/blog")).toBe(false);
+    // Any one word could be a page the owner wrote, so switching those off says nothing about "/menu.pdf".
+    expect(whole.without(["website"]).isOff("/menu.pdf")).toBe(false);
+  });
+});
+
 describe("resolveSite: what people come to do", () => {
   const module = (name: string, standIn?: number) =>
     defineModule({

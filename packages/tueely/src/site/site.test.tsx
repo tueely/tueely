@@ -129,6 +129,16 @@ describe("a site made of the package's root and entry", () => {
   });
 });
 
+describe("the site's own address, when its home page is switched off", () => {
+  it("opens the first page of the menu, so the name in the header leads somewhere", async () => {
+    expect((await open("/")).html).toContain("Welcome");
+    const { response, status } = await open("/", { "core.features": ["front"] });
+    expect(status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/story");
+    expect((await open("/", { "core.features": ["front", "pages"] })).status).toBe(404);
+  });
+});
+
 describe("a site with an error page of its own", () => {
   /** As most are written: React Router's documentation shows the answer's own text this way. */
   function ErrorBoundary() {

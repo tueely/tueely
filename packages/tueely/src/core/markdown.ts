@@ -35,6 +35,9 @@ const FENCE = /^ {0,3}(```+|~~~+)/;
 const QUOTE = /^ {0,3}> ?/;
 const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
 const PHOTO = /^!\[([^\]]*)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:[ \t]+"([^"]*)")?\)$/;
+/** "[words](address)", or a photo's "![words](address)", with a title in quotes at most. */
+const LINK = /(!?)\[((?:[^\][\\]|\\.|\[[^\]]*\])*)\]\(\s*((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\s*\)/;
+const LINK_HERE = new RegExp(`^${LINK.source}`);
 const TABLE_LINE = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
 /** The text as blocks, ready to draw. */
@@ -197,7 +200,7 @@ export function parseInline(text: string, depth = 0): Inline[] {
     }
     if (depth < MAX_DEPTH) {
       if (char === "!" || char === "[") {
-        const link = /^(!?)\[((?:[^\][\\]|\\.|\[[^\]]*\])*)\]\(\s*((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\s*\)/.exec(rest);
+        const link = LINK_HERE.exec(rest);
         if (link) {
           const src = link[1] ? safeImage(link[3]!) : null;
           const href = link[1] ? null : safeLink(link[3]!);
@@ -267,6 +270,11 @@ export function safeLink(url: string): string | null {
 export function safeImage(url: string): string | null {
   if (/^\/(?![/\\])\S*$/.test(url)) return url;
   return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null;
+}
+
+/** The text without its links to some addresses, whose words stay: "book ahead" for "[book ahead](/reservations)". */
+export function withoutLinks(text: string, goes: (href: string) => boolean): string {
+  return text.replace(new RegExp(LINK, "g"), (link, photo: string, words: string, href: string) => (!photo && goes(href) ? words : link));
 }
 
 /** The words only, for descriptions, search and reading time. */

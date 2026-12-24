@@ -174,6 +174,12 @@ export interface ResolvedSite {
   href(routeId: string, params?: Readonly<Record<string, string>>): string;
   /** Whether a route is enabled: its module is, and it's not an admin page on a site without the admin. */
   hasRoute(routeId: string): boolean;
+  /**
+   * Whether a link someone wrote, such as "/reservations" in an answer, goes
+   * to a page of a feature that's switched off. Any other address is taken to
+   * be there: a page of the site's own, a file, another site.
+   */
+  isOff(href: string): boolean;
   /** The default value of a setting, before any change the owner made in the admin. */
   settingDefault<T = unknown>(key: string): T | undefined;
   /** The site with every module in its config on. The same object when none is switched off. */
@@ -348,6 +354,10 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     t,
     href,
     hasRoute: (routeId: string) => routeById.has(routeId),
+    isOff: (href: string) => {
+      const path = href.replace(/[?#].*$/, "");
+      return whole !== null && isAt(path, whole.routes) && !isAt(path, routes);
+    },
     settingDefault: <T>(key: string) => settingDefaults[key] as T | undefined,
     get whole() {
       return whole ?? resolved;
@@ -356,6 +366,16 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     adjust,
   });
   return resolved;
+}
+
+/** Whether a path is one of these pages': "/menu/mains" is "menu/:category"'s. One that starts with a parameter is left out, because any path would be its. */
+function isAt(path: string, routes: readonly ResolvedRoute[]): boolean {
+  const parts = trimSlashes(path).split("/");
+  return routes.some(({ resolvedPath }) => {
+    const own = resolvedPath.split("/");
+    if (!path.startsWith("/") || /^([:*]|$)/.test(resolvedPath)) return false;
+    return own.at(-1) === "*" ? own.slice(0, -1).every((part, index) => part === parts[index]) : own.length === parts.length && own.every((part, index) => part.startsWith(":") || part === parts[index]);
+  });
 }
 
 /** The named modules that are in the config, with every module that requires one of them. */

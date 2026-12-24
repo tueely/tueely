@@ -1,5 +1,6 @@
 // One job: what it is, what it pays, and the form to apply beside it.
 import { useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { withoutLinks } from "../../../core/index.js";
 import { getPageMeta, getStaff, getTueely } from "../../../server/index.js";
 import { BackLink, JsonLd, Markdown, Notice } from "../../../ui/index.js";
 import { ApplyForm } from "../apply-form.js";
@@ -19,7 +20,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     title: job.title,
     team: job.team,
     summary: job.summary,
-    body: job.body,
+    body: withoutLinks(job.body, site.isOff),
     facts: jobFacts(site, job),
     closed: open || preview ? null : t("jobs.closed"),
     back: { href: site.href("jobs.index"), label: t("jobs.back") },

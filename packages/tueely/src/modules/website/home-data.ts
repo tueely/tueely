@@ -3,7 +3,7 @@
  * words, then a part from each feature that's on and has something to show.
  */
 import type { RouterContextProvider } from "react-router";
-import { localDate } from "../../core/index.js";
+import { localDate, withoutLinks } from "../../core/index.js";
 import { getSiteData, getTueely } from "../../server/index.js";
 import { listPosts, postView, type PostView } from "../blog/server.js";
 import { listFeaturedItems, orderingExtras, tagLabel, type CatalogItem } from "../catalog/server.js";
@@ -18,7 +18,7 @@ import type { ServiceView } from "../services/ui.js";
 import type { HeroProps } from "./hero.js";
 import { readHome, type HomeSection, type HomeSettings, type HomeStory } from "./home.js";
 import type { RewardsProps, TodayFact, VisitProps } from "./sections.js";
-import { listFaqs, type Faq } from "./server.js";
+import { listFaqs, shownFaqs, type Faq } from "./server.js";
 
 interface Titled {
   readonly title: string;
@@ -121,8 +121,10 @@ async function buildPart(id: HomeSection, title: string, { context, home, data }
       const services = await listServices(db, { featured: true, limit: 5 });
       return services.length > 0 ? { id, title, services: services.map((service) => serviceView(site, service)), link: link("services.index", "services.seeAll") } : null;
     }
-    case "story":
-      return home.story.title ? { id, story: home.story } : null;
+    case "story": {
+      const { title: heading, text, link: more } = home.story;
+      return heading ? { id, story: { ...home.story, text: withoutLinks(text, site.isOff), link: more && !site.isOff(more.href) ? more : null } } : null;
+    }
     case "events": {
       if (!site.has("events")) return null;
       const events = (await listEvents(db, "upcoming", { limit: 6 })).filter((event) => event.status === "published").slice(0, 3);
@@ -149,11 +151,12 @@ async function buildPart(id: HomeSection, title: string, { context, home, data }
     case "gallery": {
       if (!site.has("gallery")) return null;
       const photos = await listFeaturedPhotos(db, 6);
-      return photos.length >= 3 ? { id, title, photos, link: link("gallery.index", "website.home.allPhotos") } : null;
+      const shown = photos.map((photo) => (photo.linkUrl && site.isOff(photo.linkUrl) ? { ...photo, linkUrl: null } : photo));
+      return photos.length >= 3 ? { id, title, photos: shown, link: link("gallery.index", "website.home.allPhotos") } : null;
     }
     case "faq": {
       const faqs = await listFaqs(db, { featured: true });
-      return faqs.length > 0 ? { id, title, faqs: faqs.slice(0, 6), link: link("website.faq", "website.home.allFaqs") } : null;
+      return faqs.length > 0 ? { id, title, faqs: shownFaqs(site, faqs.slice(0, 6)), link: link("website.faq", "website.home.allFaqs") } : null;
     }
     case "visit":
       return data.hours || data.contact ? { id, visit: { title, hours: data.hours, contact: data.contact, actions: site.actions.slice(1, 2) } } : null;

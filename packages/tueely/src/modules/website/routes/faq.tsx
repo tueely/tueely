@@ -4,11 +4,11 @@ import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from 
 import { markdownText } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
 import { buttonClass, JsonLd, Markdown, PageHeader, Questions } from "../../../ui/index.js";
-import { listFaqs } from "../server.js";
+import { listFaqs, shownFaqs } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const { db, site } = getTueely(context);
-  const faqs = await listFaqs(db);
+  const faqs = shownFaqs(site, await listFaqs(db));
   const topics = [...new Set(faqs.map((faq) => faq.topic))];
   return {
     meta: getPageMeta(context, request, { title: site.t("website.faq.title"), description: site.t("website.faq.intro") }),

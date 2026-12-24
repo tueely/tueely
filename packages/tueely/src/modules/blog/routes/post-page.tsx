@@ -1,6 +1,6 @@
 // One post. Whoever's writing it can see it here before it's published.
 import { data, Link, useLoaderData, type HeadersFunction, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { siteOrigin } from "../../../core/index.js";
+import { siteOrigin, withoutLinks } from "../../../core/index.js";
 import { getPageMeta, getStaff, getTueely } from "../../../server/index.js";
 import { BackLink, IconWrite, JsonLd, Markdown, Photo } from "../../../ui/index.js";
 import { canRead, getPostAt, nextToRead, postExcerpt, postState, postStructuredData, postView } from "../server.js";
@@ -31,7 +31,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     structuredData: isUp ? postStructuredData(site, siteOrigin(site, request.url), post) : null,
     post: postView(site, post, { showAuthor }),
     excerpt: post.excerpt,
-    body: post.body,
+    body: withoutLinks(post.body, site.isOff),
     back: { href: site.href("blog.index"), label: site.t("blog.back") },
     more: site.t("blog.more"),
     next: next.map((entry) => postView(site, entry, { showAuthor })),

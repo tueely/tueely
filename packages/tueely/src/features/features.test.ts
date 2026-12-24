@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defineConfig, resolveSite } from "../core/index.js";
 import { appointments, restaurant, retail } from "../presets/index.js";
 import { privatePaths } from "../server/index.js";
+import { rows, testDatabase } from "../testing/index.js";
 import { createModules, FEATURE_NAMES, listFeatures } from "./index.js";
 
 describe("features", () => {
@@ -54,5 +55,36 @@ describe("features", () => {
     const isPrivate = privatePaths(site);
     const open = site.routes.filter((route) => route.area !== "site" && !isPrivate(`/${route.resolvedPath.replace(/:\w+|\*/g, "x")}`));
     expect(open.map((route) => route.id).sort()).toEqual(["blog.feed", "core.media", "events.calendar"]);
+  });
+});
+
+/**
+ * The questions under "Where module lines go" in docs/ARCHITECTURE.md, as far
+ * as code can answer them. Two are answered elsewhere: that only a module's
+ * own code names its tables, by scripts/check-boundaries.mjs, and that a site
+ * works with any one of them switched off, by samples/pages.test.tsx.
+ */
+describe.each(FEATURE_NAMES)("the %s module", (name) => {
+  const { sqlite } = testDatabase(...FEATURE_NAMES);
+
+  it("keeps data of its own", () => {
+    const tables = rows<{ name: string }>(sqlite, "SELECT name FROM sqlite_master WHERE type = 'table'").map((table) => table.name);
+    expect(tables.filter((table) => table.startsWith(`${name}_`))).not.toEqual([]);
+  });
+
+  it("can be left off, with only what needs it", () => {
+    const site = resolveSite({ site: { name: "Example" }, admin: true, modules: createModules(FEATURE_NAMES) });
+    const left = site.without([name]);
+    expect(left.has(name)).toBe(false);
+    const needs = createModules(FEATURE_NAMES).filter((mod) => mod.requires?.includes(name)).map((mod) => mod.name);
+    expect(FEATURE_NAMES.filter((other) => other !== name && !left.has(other))).toEqual(needs);
+    for (const keys of [left.settings.keys(), left.permissions.keys(), left.routes.map((route) => route.id)]) expect([...keys].filter((key) => key.startsWith(`${name}.`))).toEqual([]);
+  });
+
+  it("has a name and addresses that suit any business, until a preset changes them", () => {
+    const feature = listFeatures().find((entry) => entry.name === name)!;
+    const pages = createModules([name]).find((mod) => mod.name === name)!.routes?.filter((route) => (route.area ?? "site") === "site") ?? [];
+    const words = [name, feature.title, ...pages.map((route) => route.path)].join(" ");
+    expect(words).not.toMatch(/\b(menu|dish|kitchen|restaurant|table|reservation|product|shop|store|salon|treatment|clinic|patient|garage|client)(e?s)?\b/i);
   });
 });

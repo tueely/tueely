@@ -1,6 +1,6 @@
 // The blog as an RSS feed, for readers and for other sites that follow it.
 import type { LoaderFunctionArgs } from "react-router";
-import { absoluteUrl, markdownHtml, siteOrigin } from "../../../core/index.js";
+import { absoluteUrl, markdownHtml, siteOrigin, withoutLinks } from "../../../core/index.js";
 import { getTueely } from "../../../server/index.js";
 import { listPostsInFull, postExcerpt } from "../server.js";
 
@@ -21,7 +21,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       post.author ? `      <dc:creator>${xml(post.author)}</dc:creator>` : "",
       post.topic ? `      <category>${xml(post.topic.name)}</category>` : "",
       `      <description>${xml(postExcerpt(post))}</description>`,
-      `      <content:encoded>${xml(cover + markdownHtml(post.body, origin))}</content:encoded>`,
+      `      <content:encoded>${xml(cover + markdownHtml(withoutLinks(post.body, site.isOff), origin))}</content:encoded>`,
       "    </item>",
     ]
       .filter(Boolean)

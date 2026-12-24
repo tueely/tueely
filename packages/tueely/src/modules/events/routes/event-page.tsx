@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { wordsUnder } from "../../../admin/index.js";
-import { formatAddress, mapSearchUrl, siteOrigin } from "../../../core/index.js";
+import { formatAddress, mapSearchUrl, siteOrigin, withoutLinks } from "../../../core/index.js";
 import { clientIp, formText, getPageMeta, getTueely, isBot, overLimit } from "../../../server/index.js";
 import { BackLink, Badge, BotTrap, Button, buttonClass, Field, IconCalendarDays, IconExternalLink, Input, JsonLd, Markdown, Notice, Photo, Select, TextArea, useAnswer } from "../../../ui/index.js";
 import { EVENTS_VOCABULARY } from "../index.js";
@@ -27,7 +27,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     }),
     structuredData: eventStructuredData(site, siteOrigin(site, request.url), event),
     card,
-    body: event.body,
+    body: withoutLinks(event.body, site.isOff),
     state,
     where: { text: eventPlace(site, event), detail: !event.place && address ? formatAddress(address) : null, href: event.place ? mapSearchUrl(event.place) : (site.site.contact?.mapUrl ?? (address ? mapSearchUrl(address) : null)) },
     calendarHref: site.href("events.calendar", { event: event.slug }),

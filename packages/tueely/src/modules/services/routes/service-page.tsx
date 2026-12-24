@@ -1,6 +1,6 @@
 // One service's own page: what it is, what it costs, and the way to have it.
 import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { siteOrigin } from "../../../core/index.js";
+import { siteOrigin, withoutLinks } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
 import { BackLink, buttonClass, JsonLd, Markdown, Photo } from "../../../ui/index.js";
 import { getServicePage, listServices, serviceAction, serviceDuration, servicePrice, serviceStructuredData } from "../server.js";
@@ -20,7 +20,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
       ...(service.imageUrl ? { image: service.imageUrl } : {}),
     }),
     structuredData: serviceStructuredData(site, siteOrigin(site, request.url), service),
-    service,
+    service: { ...service, body: withoutLinks(service.body, site.isOff) },
     facts: [{ label: site.t("services.costs"), value: servicePrice(site, service) }, ...(duration ? [{ label: site.t("services.takes"), value: duration }] : [])],
     action: serviceAction(site, service),
     back: { href: site.href("services.index"), label: site.t("services.back") },

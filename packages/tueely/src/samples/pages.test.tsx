@@ -1,16 +1,17 @@
 // Every page of the package, opened with the made-up restaurant's content:
-// what a visitor sees, and the admin as its owner.
+// what a visitor sees, and the admin as its owner. First with every feature
+// on, then with each one off in turn.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ADMIN_LAYOUT_ID } from "../admin/index.js";
 import * as layout from "../admin/routes/layout.js";
-import { type ResolvedRoute, type SiteConfig } from "../core/index.js";
+import { type ResolvedRoute, type ResolvedSite, type SiteConfig } from "../core/index.js";
 import { createModules, FEATURE_NAMES } from "../features/index.js";
 import { PACKAGE_ROOT } from "../node/package-root.js";
 import { restaurant } from "../presets/index.js";
-import { listedPages } from "../server/index.js";
+import { createSettings, listedPages, tueelyContext } from "../server/index.js";
 import { renderPage, rows, signedIn, testContext, testDatabase, type AgnosticDataRouteObjectish } from "../testing/index.js";
 import { sampleSql } from "./index.js";
 
@@ -19,6 +20,8 @@ const config: SiteConfig = {
   site: { name: "Example Café", url: "https://demo.example", locale: "en-CA", currency: "CAD", timezone: "America/Toronto" },
   modules: createModules(FEATURE_NAMES, { catalog: { barcodes: true, pages: true }, ordering: { delivery: true, till: true }, enquiries: { quotes: true } }),
   admin: true,
+  // As the demo has it: the menu as a list, with a bar of its sections.
+  settings: { "catalog.layout": "list", "catalog.sectionNav": true },
 };
 const { db, sqlite } = testDatabase(...FEATURE_NAMES);
 const { context, tueely } = testContext(config, { db });
@@ -102,8 +105,32 @@ beforeAll(() => {
 });
 
 const isPage = (route: ResolvedRoute) => route.area !== "api" && !["core.signIn"].includes(route.id);
-const pages = site.routes.filter((route) => isPage(route) && route.area === "site");
-const staffPages = site.routes.filter((route) => isPage(route) && route.area !== "site");
+const pagesOf = (of: ResolvedSite) => of.routes.filter((route) => isPage(route) && route.area === "site");
+const staffPagesOf = (of: ResolvedSite) => of.routes.filter((route) => isPage(route) && route.area !== "site");
+const pages = pagesOf(site);
+const staffPages = staffPagesOf(site);
+
+/** The admin's pages as a site nests them, in its frame, and the till and the driver's page on their own. */
+async function staffRoutes(of: readonly ResolvedRoute[]) {
+  const framed = await routeObjects(of.filter((route) => route.area === "admin"));
+  const alone = await routeObjects(of.filter((route) => route.area === "staff"));
+  const drawn = new Set([...framed, ...alone].map((route) => route.id));
+  return {
+    routes: [{ id: ADMIN_LAYOUT_ID, loader: layout.loader, element: createElement(layout.default), children: framed } as unknown as AgnosticDataRouteObjectish, ...alone],
+    drawn: of.filter((route) => drawn.has(route.id)),
+  };
+}
+
+/** The addresses on a page that nothing on the site answers. */
+function deadLinks(html: string, of: ResolvedSite): string[] {
+  const answers = of.routes.map((route) => new RegExp(`^/${route.resolvedPath.replace(/:\w+/g, "[^/]+").replace("*", ".*")}$`));
+  const slugs = rows<{ slug: string }>(sqlite, "SELECT slug FROM website_pages").map((page) => `/${page.slug}`);
+  // Any one word after the domain can be a page the owner wrote, so for those the page has to be there.
+  const own = of.hasRoute("website.page") ? answers[of.routes.findIndex((route) => route.id === "website.page")] : undefined;
+  const isThere = (path: string) => path === "/" || answers.some((answer) => answer !== own && answer.test(path)) || (own !== undefined && slugs.includes(path));
+  const paths = [...html.matchAll(/<(?:a|form)\s[^>]*?\b(?:href|action)="(\/[^"/][^"]*|\/)"/g)].map((match) => match[1]!.replace(/[?#].*$/, ""));
+  return [...new Set(paths)].filter((path) => !isThere(path));
+}
 
 describe("the made-up restaurant", () => {
   it("has every page a visitor can open", async () => {
@@ -125,13 +152,9 @@ describe("the made-up restaurant", () => {
 
   it("has every page its owner can open", async () => {
     const owner = await signedIn(config, db, { id: "owner", name: "The owner", role: "owner" });
-    // As the site nests them: the admin's pages in its frame, the till and the driver's page on their own.
-    const framed = await routeObjects(staffPages.filter((route) => route.area === "admin"));
-    const alone = await routeObjects(staffPages.filter((route) => route.area === "staff"));
-    const routes = [{ id: ADMIN_LAYOUT_ID, loader: layout.loader, element: createElement(layout.default), children: framed } as unknown as AgnosticDataRouteObjectish, ...alone];
-    const drawn = new Set([...framed, ...alone].map((route) => route.id));
+    const { routes, drawn } = await staffRoutes(staffPages);
     let stretched = 0;
-    for (const route of staffPages.filter((entry) => drawn.has(entry.id))) {
+    for (const route of drawn) {
       const path = addressOf(route);
       expect(path, `${route.id} needs a row in ONE`).not.toBeNull();
       const page = await owner.open(routes, path!);
@@ -141,5 +164,38 @@ describe("the made-up restaurant", () => {
       stretched += stretchedLinks(page.html).length;
     }
     expect(stretched).toBeGreaterThan(20);
+  });
+});
+
+describe.each(["nothing", ...FEATURE_NAMES])("with %s switched off", (name) => {
+  it("opens every page that's left, and none links to one that's gone", async () => {
+    const left = name === "nothing" ? site : site.without([name]);
+    /** As the server does for each request, once it has read what the owner switched off. */
+    const asTheOwnerHasIt = ({ context: request }: Pick<ReturnType<typeof testContext>, "context">) => {
+      request.set(tueelyContext, { ...request.get(tueelyContext), site: left, settings: createSettings(db, left) });
+      return request;
+    };
+    const visitor = asTheOwnerHasIt(testContext(config, { db }));
+    const dead: string[] = [];
+    const routes = await routeObjects(pagesOf(left));
+    for (const path of new Set(pagesOf(left).map(addressOf).filter((path) => path !== null))) {
+      const page = await renderPage(visitor, routes, `https://demo.example${path}`);
+      if (page instanceof Response) throw new Error(`${path} answered ${page.status}`);
+      expect(page.status, path).toBe(200);
+      check(path, page.html);
+      dead.push(...deadLinks(page.html, left).map((link) => `${link} on ${path}`));
+    }
+    const owner = await signedIn(config, db, { id: "owner", name: "The owner", role: "owner" });
+    asTheOwnerHasIt(owner);
+    const staff = await staffRoutes(staffPagesOf(left));
+    for (const route of staff.drawn) {
+      const path = addressOf(route)!;
+      const page = await owner.open(staff.routes, path);
+      if (page instanceof Response) throw new Error(`${path} answered ${page.status} ${page.headers.get("Location") ?? ""}`);
+      expect(page.status, path).toBe(200);
+      check(path, page.html);
+      dead.push(...deadLinks(page.html, left).map((link) => `${link} on ${path}`));
+    }
+    expect(dead).toEqual([]);
   });
 });
