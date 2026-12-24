@@ -4,7 +4,7 @@
 
 A finished website and a new admin, made in the package, so a site is a config, a theme and a few imports. A blog with writers and editors, eight more features, and a page to switch any of them off.
 
-**This release changes how every site looks**, also one that turns nothing on. The package's pages (the menu, items, checkout, bookings, contact, gallery, the admin, the till) are redrawn, in the site's own colours, typefaces and corners. Look at a site before deploying it: see "Upgrading a site" below.
+**This release changes how every site looks**, also one that turns nothing on. The package's pages (the menu, items, checkout, bookings, contact, gallery, the admin, the till) are redrawn, in the site's own colours, typefaces and corners. **How a site works stays as it was** until someone switches something on. Look at a site before deploying it: see "Upgrading a site" below.
 
 - **The default website** (new, `tueely/site`): the frame around every page, with a header that folds on phones, a cart that slides in, a footer with the hours and address, and pages for "not found" and errors. `app/root.tsx` passes it on in two lines, `app/routes.ts` is `export default tueelyRoutes(config)`, and there are no pages to write. See `docs/WEBSITE.md` and the new `docs/GETTING-STARTED.md`.
 - **Ready-made looks:** `@import "tueely/themes/harbour.css"`, or `marigold`, `orchard`, `brick`, `plum`, `rose` or `coal`. They're set in Bayon and Archivo, which come with the package and are served from the site itself.
@@ -23,17 +23,22 @@ A finished website and a new admin, made in the package, so a site is a config, 
 
 **Breaking changes:**
 
-- With the restaurant preset, the menu is a list with a bar of sections, where it was cards. `settings: { "catalog.layout": "cards", "catalog.sectionNav": false }` keeps the cards.
-- The photo fields' wording is `core.photo.*` on every page, instead of `catalog.field.photo*`, `catalog.admin.photo*` and `gallery.admin.photo*`. Keys for buttons and headings the new pages don't have are gone too, such as `catalog.admin.markSoldOut` and `ordering.sales.split`. One a site still sets is ignored.
+- Wording keys for buttons and headings the new pages don't have are gone, such as `catalog.admin.markSoldOut` and `ordering.sales.split`. One a site still sets is ignored. The photo fields' words are `core.photo.*` on every page now, and what a site wrote under the old names (`catalog.field.photo*`, `catalog.admin.photo*` and `gallery.admin.photo*`) still shows.
 
-**What else an existing site will notice:**
+**What stays switched off until a site asks for it:**
 
-- `SiteHeader` shows the name without the tagline, and folds its links into a menu on a phone. `SiteFooter` stays light around a site's own children.
-- A page that isn't there, or that breaks, shows the package's message inside the site's own header and footer.
-- The **Look** page isn't in the admin of a site that draws its own root layout, because nothing there would use it.
+- The menu as a list with a bar of its sections: `settings: { "catalog.layout": "list", "catalog.sectionNav": true }`, or the same two on the admin's Settings page. Without them it's cards, as before.
+- A header that stays at the top while the page scrolls, and one without the tagline: `<SiteHeader sticky tagline={false}>`. The new frame has both.
+- The package's page for a missing address or an error. A site with an `ErrorBoundary` of its own keeps that one, for the package's pages too.
+- Everything new: the features, the Look, Business details and Features pages, and the two roles. Only the owner can open Business details and Features, until they let a role in on the team page. The Look page isn't in the admin of a site that draws its own frame, because nothing there would use it.
+
+**Fixed, on every site:**
+
 - After a form is sent, its answer or the first thing wrong with it comes into view. On a long form, "Saved." was above the screen.
 - Photos uploaded in the admin are kept by the browser and found by image search. They were sent as private, so a visitor downloaded them again on every page.
+- A big photo is made smaller in the browser before it's uploaded. One straight from a phone was often refused for its size.
+- A new item or category goes last in a list that was arranged by hand. It went to the top.
 
-Every other option, setting, permission, address and export of 0.3.0 is as it was, and a site made for it builds without a change to its files.
+Every other option, setting, permission, address, word customers read, component and export of 0.3.0 is as it was, and a site made for it builds without a change to its files. A test in the package now compares each change with the last release, to keep it that way. A site in another language has about forty new words to translate, for what's new on the redrawn pages: `core.nav.*`, `core.notFound.*`, `core.error.*`, and in `ordering.checkout.*`, `ordering.order.*` and `bookings.*`.
 
 **Upgrading a site:** this release adds core migration `0003_levels.sql` and bookings migration `0002_service.sql`, and each new feature brings its own. Run `tueely migrations`, then apply the migrations to its database before deploying, because the team page and the bookings read the new columns. Then look at every page of the site on a phone and a computer. To move a site that draws its own frame onto the new one, follow "Sites from before there was one" in `docs/WEBSITE.md`.

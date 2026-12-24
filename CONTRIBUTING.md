@@ -45,8 +45,8 @@ The design's tokens are in `theme.css`, the ready-made looks in `themes` and the
 
 ## Rules a change follows
 
-- **Imports stay within bounds.** Each folder may import only what [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) allows, and other folders only through their entry files: `index.ts`, and for a module also `server.ts` and `ui.ts`, for the admin `server.ts`. `pnpm check` reports an import that breaks this.
-- **Changes to existing behaviour ship switched off.** After upgrading, a site works as it did before until someone turns the change on. See [Changing a module clients already run](docs/ARCHITECTURE.md#changing-a-module-clients-already-run).
+- **Imports stay within bounds.** Each folder may import only what [`scripts/check-boundaries.mjs`](scripts/check-boundaries.mjs) allows, and other folders only through their entry files: `index.ts`, and for a module also `server.ts` and `ui.ts`, for the admin `server.ts`. `pnpm check` reports an import that breaks this. A module also keeps to its own tables: others ask its server functions.
+- **Changes to existing behaviour ship switched off.** After upgrading, a site works as it did before until someone turns the change on. A test compares each change with the last release. See [Changing a module clients already run](docs/ARCHITECTURE.md#changing-a-module-clients-already-run).
 - **Migrations are new files only.** A released migration is never edited, renamed or deleted. See [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md).
 - **Words are in the vocabulary.** No page has text written into it: a module lists its words, and presets and sites change them.
 - **New behaviour comes with tests.**

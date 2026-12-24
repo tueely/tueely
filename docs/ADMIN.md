@@ -87,7 +87,7 @@ permissions: {
 
 On the team page the owner can change which role may do what. The admin's links and pages follow those choices, and every admin page checks the permission again on the server with `requireStaff(context, request, "bookings.manage")`.
 
-Three permissions belong to the owner alone until they give them to a role: the team, switching features on and off, and seeing what each item costs the business.
+Four permissions belong to the owner alone until they give them to a role: the team, the business's details, switching features on and off, and seeing what each item costs the business.
 
 ## What the owner can change
 

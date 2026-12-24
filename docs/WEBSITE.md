@@ -182,7 +182,7 @@ Add the page to `/sitemap.xml` with the config's `sitemap`, and to the menu with
 
 ## A frame of a site's own
 
-`app/root.tsx` passes on everything from `tueely/site`: the page's `<html>`, the frame, and what shows when something breaks. A site that needs a different header can write only that part and keep the rest:
+`app/root.tsx` passes on everything from `tueely/site`: the page's `<html>`, the frame, and what shows when something is missing or breaks. A site that needs a different header can write only that part and keep the rest:
 
 ```tsx
 // app/root.tsx
@@ -200,7 +200,7 @@ export default function App() {
   if (useIsStaffPage() || !frame) return <Outlet />;
   return (
     <>
-      <SiteHeader site={frame.site} nav={frame.nav} actions={frame.actions} logoOnly />
+      <SiteHeader site={frame.site} nav={frame.nav} actions={frame.actions} logoOnly sticky />
       <Outlet />
       <footer className="site-width py-10 text-sm text-muted-foreground">{frame.site.name}</footer>
     </>
@@ -208,13 +208,25 @@ export default function App() {
 }
 ```
 
+`sticky` keeps the header at the top while the page scrolls. What else stays in view, such as the menu's bar of sections, then goes under it. For a header of your own that stays at the top, set its height for them in `theme.css`:
+
+```css
+html {
+  --header-height: 4rem;
+  scroll-padding-top: 5rem;
+}
+```
+
+`ErrorBoundary` is what shows when a page is missing or breaks. While `app/root.tsx` passes on the package's, that shows inside the frame, with the header and footer around it. Export one of your own instead and it gets every error, on the package's pages too. `tueelyRoutes` reads the file to know which, so restart `pnpm dev` after changing over.
+
 `useFrame()` has the business's details, the links in the owner's order, the buttons, the cart, the opening hours and the look. To add to it, write a `loader` that calls `getFrameData(context, request)` from `tueely/site/server` and returns that with your own data. Keep `look` in what it returns: that's how the admin knows the Look page works on this site, and `Layout` writes it into the page.
 
 ## Sites from before there was one
 
-Up to 0.3.0 a site drew its own header, footer and home page. Those keep working after an upgrade. The package's own pages in them, such as the menu, the checkout and the admin, take the new design in the site's own colours and typefaces. The Look page isn't in their admin, because nothing there would use what it saves. To move one over:
+Up to 0.3.0 a site drew its own header, footer and home page. Those keep working after an upgrade, and so does its own page for errors. The package's own pages in them, such as the menu, the checkout and the admin, take the new design in the site's own colours and typefaces, with the settings they had. The Look page isn't in their admin, because nothing there would use what it saves. To move one over:
 
 1. Replace `app/root.tsx`, `app/routes.ts` and `app/entry.server.tsx` with the lines in [Getting started](GETTING-STARTED.md#1-create-the-files).
 2. Move the colours from `theme/tokens.css` to `theme.css`, after a look.
 3. Add `website()` to the modules, for the home page, and take out the site's own.
 4. Copy and apply the new migrations, then fill in the home page in the admin.
+5. For a restaurant, the menu as a list with a bar of its sections is `settings: { "catalog.layout": "list", "catalog.sectionNav": true }`, or the same two on the admin's Settings page. Until then it's cards.

@@ -61,6 +61,8 @@ There are two ways, for two people:
 
 Either way its tables stay, so nothing is lost and switching it back on brings everything back.
 
+When the owner switches one off, links they wrote to its pages go too: "book a table" in an answer stays as words, and a photo that led there stays as a photo. With `website` off, the site's own address opens the first page of its menu.
+
 ## Each feature
 
 Pages are at the addresses below unless a preset or the config's `paths` moves them. Settings are on the admin's Settings page.

@@ -75,6 +75,7 @@ export default defineConfig({
   preset: restaurant(),
   modules: [catalog(), ordering(), blog(), website()],
   admin: true, // the admin at /admin, for the owner and staff
+  settings: { "catalog.layout": "list" }, // the menu as a list, until the owner chooses otherwise
 });
 ```
 

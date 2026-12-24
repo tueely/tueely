@@ -67,7 +67,7 @@ A feature being big, or having screens for different people, isn't a reason. A s
 
 ## Inside the package
 
-The package is one version, but its folders are layered, and `scripts/check-boundaries.mjs` enforces the layers on every `pnpm check`:
+The package is one version, but its folders are layered, and `scripts/check-boundaries.mjs` enforces the layers on every `pnpm check`, along with [whose tables are whose](#how-modules-work-together):
 
 | Folder | May import | Why |
 | --- | --- | --- |
@@ -117,7 +117,9 @@ Before starting a module, check it against these questions:
 | **Name:** is there a word for it that no single kind of business owns? | It's probably one business's need. A restaurant's "Kitchen" is a shop's "Packing": both are the order board, named by the preset. |
 | **Reach:** would most owners expect to find it in a list of features and switch it on, whatever they sell? | Build it in the client that needs it: its own pages, or a module of its own (`package: "."`). |
 
-The last question used to be a count: at least three clients had to have needed it. That was right while Tueely built each site by hand. The package is now what a business chooses its features from, so what nearly every small business looks for (a blog, events, reviews, a stamp card) is in it before three clients have asked, as long as it works the same for all of them and can be left off. What one business does its own way still starts in that client. When a third client needs it, build the module from the real versions: what they share becomes the module, and what differs becomes settings, wording or slots.
+The first three are held by `pnpm check` for every module in the package. A module has tables of its own that start with its name, and only its own code and migrations name them. With any one module switched off, every other page still opens, and none links to one that's gone. And until a preset renames it, its name and its pages' addresses are plain ones. The last question is for whoever reviews the module.
+
+That one used to be a count: at least three clients had to have needed it. That was right while Tueely built each site by hand. The package is now what a business chooses its features from, so what nearly every small business looks for (a blog, events, reviews, a stamp card) is in it before three clients have asked, as long as it works the same for all of them and can be left off. What one business does its own way still starts in that client. When a third client needs it, build the module from the real versions: what they share becomes the module, and what differs becomes settings, wording or slots.
 
 As modules grow, watch for:
 
@@ -130,11 +132,11 @@ Planned: a report of which sites enable which modules and change which settings.
 
 A site runs as one Worker with one D1 database. Every enabled module's pages, loaders and queries are bundled into that Worker, so modules call each other's functions directly and nothing goes over the network.
 
-- **Data:** a module's tables start with its name (`ordering_`), and only that module writes to them. Other modules and client pages use its server functions (`tueely/<name>/server`), not its tables.
+- **Data:** a module's tables start with its name (`ordering_`), and only that module uses them. Other modules and client pages use its server functions (`tueely/<name>/server`), not its tables. `pnpm check` refuses a query or a migration in the package that names another module's table. Any module may read core's (`core_settings`), and only core's own code writes to them.
 - **Code:** a module may import another only if it lists it in `requires` (can't work without it) or `enhances` (adds extras when it's there, checked with `site.has()`). `pnpm check` refuses anything else.
 - **Events (planned):** hooks let a module react to another without that module knowing about it. For example, `ordering` announces that an order was placed, and a receipt printer add-on listens.
 - **Extras:** `catalog` enhances `ordering`, so with ordering on, the catalog's pages get Add buttons and a cart. `ordering` enhances `bookings`, so with both on, the order board lists today's bookings. `website` enhances nearly all of them: its home page has a part for each, shown when the feature is on and has something to show.
-- **Switching one off:** an owner does it on the Features page, without a deploy. The site is then worked out again without that module and anything that requires it (`site.without([...])`): its pages answer "not found", and its links, buttons, settings and permissions are gone. Its tables stay as they are, so switching it back on brings everything back.
+- **Switching one off:** an owner does it on the Features page, without a deploy. The site is then worked out again without that module and anything that requires it (`site.without([...])`): its pages answer "not found", and its links, buttons, settings and permissions are gone. Where someone wrote a link to one of its pages, in a post, an answer or on a photo, the words or the photo stay and the link goes (`site.isOff(href)`). Its tables stay as they are, so switching it back on brings everything back.
 - **Live screens:** the order board checks for new orders every 15 seconds, which is enough for a small business. If that isn't fast enough, a Durable Object can push updates over WebSockets.
 
 ### Changing a module clients already run
@@ -151,7 +153,9 @@ Every module ships in the same version, so a client can't take a new catalog pag
 | A better design of the package's own pages | On for everyone, and the first thing the changeset says: two designs of every page can't both be kept up. Token names, component props and exports stay, so a site's own colours and pages keep working. |
 | A bug or security fix | On for everyone. A wrong total isn't a preference. |
 
-- **Turning it on:** set it in the admin, or for one client under `settings` in `tueely.config.ts`.
+- **Turning it on:** set it in the admin, or for one client under `settings` in `tueely.config.ts`. What a new site should start with goes in the demo's config, which new clients are copied from, not in a preset or a default.
+- **The last release is the test.** `src/features/upgrade.test.ts` makes the same site with this code and with the last version on npm, and compares them: addresses, links, settings, what each role may do, what customers read, exports, component props and tokens. Anything that differs has to be in the lists at its top, with why it leaves a site as it was.
+- **A word that gets another name** goes in `RENAMED_WORDS` in `core/vocabulary.ts`, so what a site or a preset wrote under the old one still shows.
 - **Changing a default later** changes every site that never set it, so treat it as a breaking change. In the upgrade pull request, clients that want the old behaviour set it in their config.
 - **Switches don't stay forever.** Each one is a second version of the code to test. Once no client uses the old behaviour, remove the switch in a breaking release.
 

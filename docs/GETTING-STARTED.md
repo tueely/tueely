@@ -84,6 +84,10 @@ export default defineConfig({
 
   // The admin at /admin, for the owner and staff: a shared access code, and PINs for a till.
   admin: { signIn: ["code", "pin"] },
+
+  // Settings to begin with, until the owner changes them in the admin. These two make the menu
+  // a list with a bar of its sections. Without them it's cards with big photos.
+  settings: { "catalog.layout": "list", "catalog.sectionNav": true },
 });
 ```
 
@@ -495,7 +499,7 @@ Never edit the package's code for one site: a change every site could use belong
 | `vocabulary` | Any word the package uses: `{ "catalog.title": "Food" }`. The keys are in each module's `vocabulary`. |
 | `paths` | Move a page, by route id: `{ "catalog.index": "food" }` |
 | `nav` | The links to begin with, until the owner arranges them: `(links) => [...links, { href: "/press", label: "Press", place: "footer" }]` |
-| `settings` | Defaults for the owner's settings: `{ "catalog.search": true }` |
+| `settings` | Defaults for the owner's settings: `{ "catalog.layout": "list", "catalog.search": true }` |
 | `sitemap` | Add your own pages to `/sitemap.xml`: `(paths) => [...paths, "/press"]` |
 | `redirects` | Send an old site's addresses on, permanently: `{ "/menu.html": "/menu" }` |
 
