@@ -11,11 +11,6 @@ describe("catalog", () => {
     expect(site.settingDefault("catalog.showSoldOut")).toBe(true);
   });
 
-  it("ships the section bar switched off, so upgrading doesn't change a site's menu", () => {
-    const site = resolveSite({ site: { name: "Test" }, modules: [catalog()] });
-    expect(site.settingDefault("catalog.sectionNav")).toBe(false);
-  });
-
   it("keeps the options the site passed", () => {
     expect(catalog({ stock: true }).options).toEqual({ stock: true });
   });

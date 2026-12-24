@@ -11,7 +11,7 @@ import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, SaveBar, use
 const MOST_LINKS = 8;
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
-  await requireStaff(context, request, "core.settings");
+  await requireStaff(context, request, "core.business");
   const { site } = getTueely(context);
   const { name, tagline, description, contact, links } = site.site;
   return {
@@ -32,7 +32,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 }
 
 export async function action({ context, request }: ActionFunctionArgs) {
-  const staff = await requireStaff(context, request, "core.settings");
+  const staff = await requireStaff(context, request, "core.business");
   const { site, settings, db } = getTueely(context);
   const form = await request.formData();
   const text = (name: string, max = 200) => formText(form, name, max);

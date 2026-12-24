@@ -47,7 +47,7 @@ export default function ServicesPage() {
         {lists.map((list) => (
           <section key={list.id} aria-labelledby={list.name ? `services-${list.id}` : undefined} className={`grid items-start gap-x-16 gap-y-8 ${list.name || list.photo ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]" : ""}`}>
             {list.name || list.photo ? (
-              <div className="grid gap-6 lg:sticky lg:top-28">
+              <div className="grid gap-6 lg:sticky lg:top-clear">
                 {list.name ? (
                   <div>
                     <h2 id={`services-${list.id}`} className="display-lg">

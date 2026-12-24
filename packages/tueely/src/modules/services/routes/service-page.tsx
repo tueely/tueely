@@ -38,7 +38,7 @@ export default function ServicePage() {
       <JsonLd data={structuredData} />
       <BackLink {...back} />
       <article className={`mt-6 grid gap-x-16 gap-y-8 ${service.imageUrl ? "lg:grid-cols-[1.1fr_1fr]" : "max-w-3xl"}`}>
-        {service.imageUrl ? <Photo priority src={service.imageUrl} alt={service.imageAlt} className="aspect-[4/5] rounded-photo max-lg:aspect-[4/3] lg:sticky lg:top-28 lg:self-start" /> : null}
+        {service.imageUrl ? <Photo priority src={service.imageUrl} alt={service.imageAlt} className="aspect-[4/5] rounded-photo max-lg:aspect-[4/3] lg:sticky lg:top-clear lg:self-start" /> : null}
         <div className="flex max-w-xl flex-col gap-7 lg:py-4">
           <h1 className="display-lg">{service.name}</h1>
           {service.summary ? <p className="text-xl leading-relaxed text-muted-foreground">{service.summary}</p> : null}

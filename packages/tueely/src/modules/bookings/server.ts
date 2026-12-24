@@ -348,10 +348,9 @@ export function bookingCount(site: ResolvedSite, count: number): string {
   return count === 1 ? site.t("bookings.admin.countOne") : site.t("bookings.admin.countMany", { count });
 }
 
-/** "Friday, December 25, 7:30 p.m.", in the site's words. Only the day with "date". */
-export function bookingWhen(site: ResolvedSite, booking: Pick<Booking, "date" | "time">, part?: "date"): string {
-  const day = formatDate(booking.date, site.site.locale);
-  return part === "date" ? day : `${day}, ${formatTime(booking.time, site.site.locale)}`;
+/** "Friday, December 25, 7:30 p.m.", in the site's words. */
+export function bookingWhen(site: ResolvedSite, booking: Pick<Booking, "date" | "time">): string {
+  return `${formatDate(booking.date, site.site.locale)}, ${formatTime(booking.time, site.site.locale)}`;
 }
 
 interface BookingRow {

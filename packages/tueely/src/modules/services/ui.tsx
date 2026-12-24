@@ -44,7 +44,7 @@ export function ServiceIndex({ services }: { readonly services: readonly Service
         ))}
       </ul>
       {pictured.length > 0 ? (
-        <div className="sticky top-28 hidden aspect-[4/5] max-h-[calc(100dvh-9rem)] w-full overflow-hidden rounded-photo lg:block">
+        <div className="sticky top-clear hidden aspect-[4/5] max-h-[calc(100dvh-9rem)] w-full overflow-hidden rounded-photo lg:block">
           {pictured.map((service) => (
             <Photo key={service.id} src={service.photo!.src} alt={service.id === at ? service.photo!.alt : ""} className={`absolute! inset-0 h-full transition-opacity duration-300 ${service.id === at ? "" : "opacity-0"}`} />
           ))}

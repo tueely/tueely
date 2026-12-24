@@ -1,6 +1,6 @@
 // import { SiteHeader, SiteFooter, Price } from "tueely/ui"
 // Components styled with the theme tokens from tueely/theme.css.
-export { showAnswer, useAnswer } from "./answer.js";
+export { glide, showAnswer, useAnswer } from "./answer.js";
 export { Choice, ChoiceCard, ChoiceGroup } from "./choices.js";
 export type { ChoiceCardProps, ChoiceGroupProps, ChoiceProps } from "./choices.js";
 export { ContactDetails } from "./contact-details.js";

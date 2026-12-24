@@ -6,7 +6,7 @@ import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs, type Meta
 import { wordsFor } from "../../../admin/index.js";
 import { formatAddress, formatPhone, localeRegion, mapSearchUrl, phoneHref } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { Badge, buttonClass, formatPrice, IconMapPin, IconPhone, IconReceipt, MoreLink } from "../../../ui/index.js";
+import { Badge, buttonClass, formatPrice, IconMapPin, IconReceipt, MoreLink } from "../../../ui/index.js";
 import { useCart } from "../cart.js";
 import { aroundText, getCheckoutSession, getOrderByToken, markPaid, orderingConfig, progressSteps, stripeKeys, whenText, type OrderWithLines } from "../server.js";
 import { TotalsList, type TotalRow } from "../totals-list.js";
@@ -88,7 +88,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     facts: facts.filter((fact) => fact !== null),
     directions: order.fulfillment === "pickup" && isLive && contact?.address ? mapSearchUrl(contact.address) : null,
     cancelReason: order.cancelReason ? site.t("ordering.order.reason", { reason: order.cancelReason }) : null,
-    call: contact?.phone ? { text: site.t("ordering.order.call", { phone: formatPhone(contact.phone, localeRegion(locale)) }), href: phoneHref(contact.phone) } : null,
+    questions: contact?.phone ? { text: site.t("ordering.order.questions", { phone: formatPhone(contact.phone, localeRegion(locale)) }), href: phoneHref(contact.phone) } : null,
     lines: order.lines.map((line) => ({ id: line.id, name: line.name, quantity: line.quantity, options: line.options.map((option) => option.name).join(", "), notes: line.notes, total: money(line.lineTotalMinor) })),
     totals: totalsOf(order, money, site.t, config.taxLabel),
     isTest: order.isTest,
@@ -197,12 +197,6 @@ export default function OrderStatusPage() {
                   {w["ordering.detail.directions"]}
                 </a>
               ) : null}
-              {data.call ? (
-                <a href={data.call.href} className={buttonClass("secondary")}>
-                  <IconPhone className="size-4.5" />
-                  {data.call.text}
-                </a>
-              ) : null}
               {data.receiptHref ? (
                 <Link to={data.receiptHref} className={buttonClass("secondary")}>
                   <IconReceipt className="size-4.5" />
@@ -211,6 +205,11 @@ export default function OrderStatusPage() {
               ) : null}
             </div>
             <div className="grid justify-items-start gap-4 text-[0.9375rem] text-muted-foreground">
+              {data.questions ? (
+                <a href={data.questions.href} className="tap-box font-semibold text-foreground underline underline-offset-4">
+                  {data.questions.text}
+                </a>
+              ) : null}
               {data.live ? <p>{w["ordering.order.keep"]}</p> : null}
               <MoreLink href={data.ordersHref} label={w["ordering.mine.title"]} className="text-foreground" />
             </div>

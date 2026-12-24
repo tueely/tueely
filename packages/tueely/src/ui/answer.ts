@@ -3,6 +3,11 @@
 // above the screen.
 import { useCallback, useEffect, useRef } from "react";
 
+/** How to scroll: smoothly, unless someone asked their device for less movement. */
+export function glide(): ScrollBehavior {
+  return globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)").matches ? "smooth" : "auto";
+}
+
 /**
  * Goes to what someone has to read next in there: the first field marked
  * wrong, or else the notice about it, or else all of it. It gets the focus
@@ -14,7 +19,7 @@ export function showAnswer(box: HTMLElement): void {
   const problem = seen('[aria-invalid="true"]') ?? seen('[role="alert"]');
   const at = problem ?? box;
   at.focus({ preventScroll: true });
-  at.scrollIntoView({ block: problem ? "center" : "nearest" });
+  at.scrollIntoView({ block: problem ? "center" : "nearest", behavior: glide() });
 }
 
 /**

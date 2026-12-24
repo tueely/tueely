@@ -157,7 +157,7 @@ export function ordering(options: OrderingOptions = {}) {
 
   return defineModule({
     name: "ordering",
-    title: "ordering.title",
+    title: "ordering.name",
     about: "ordering.about",
     icon: "orders",
     package: "tueely",
@@ -196,7 +196,8 @@ export function ordering(options: OrderingOptions = {}) {
 }
 
 export const ORDERING_VOCABULARY = {
-  "ordering.title": "Online ordering",
+  "ordering.name": "Online ordering",
+  "ordering.title": "Order",
   "ordering.about": "A cart and checkout for what's in the catalog, for pickup or delivery, paid online or in person.",
   "ordering.option.delivery": "Delivery",
   "ordering.option.deliveryAbout": "Deliver orders yourselves, with a fee by distance and a page for drivers.",
@@ -272,7 +273,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.totals.refunded": "Refunded",
 
   "ordering.cart.title": "Your order",
-  "ordering.cart.empty": "Nothing here yet",
+  "ordering.cart.empty": "Your order is empty.",
   "ordering.cart.emptyHint": "What you add shows up here.",
   "ordering.cart.note": "Any tax, tip and delivery are added at checkout.",
   "ordering.cart.browse": "Choose something",
@@ -288,7 +289,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.checkout.address": "Delivery address",
   "ordering.checkout.addressHint": "Street and number",
   "ordering.checkout.addressDetails": "Flat, buzzer or directions (optional)",
-  "ordering.checkout.checkAddress": "Check",
+  "ordering.checkout.checkAddress": "Check the address",
   "ordering.checkout.needAddress": "Give your address first, to see if we deliver there.",
   "ordering.checkout.when": "When",
   "ordering.checkout.asap": "As soon as possible",
@@ -382,7 +383,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.order.cancelledNote": "This order was cancelled.",
   "ordering.order.reason": "Why: {reason}",
   "ordering.order.items": "What you ordered",
-  "ordering.order.call": "Call {phone}",
+  "ordering.order.questions": "Questions? Call {phone}.",
   "ordering.order.keep": "Keep this page: it follows your order.",
   "ordering.order.receipt": "Receipt",
   "ordering.order.test": "Test order",

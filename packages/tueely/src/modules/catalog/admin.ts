@@ -200,13 +200,18 @@ export interface OptionGroupInput {
   }>;
 }
 
-/** The place after the last item in a category, or after the last category. */
+/**
+ * The place for a new item in a category, or for a new category: after the
+ * last one. In a list nobody has arranged everything is at 0 and goes by
+ * name, and a new one joins it there.
+ */
 export async function nextPosition(db: Database, list: { readonly category: string | null } | "categories"): Promise<number> {
+  const next = "SELECT CASE WHEN MAX(position) > 0 THEN MAX(position) + 1 ELSE 0 END AS next FROM";
   const row =
     list === "categories"
-      ? await db.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM catalog_categories").first<{ next: number }>()
-      : await db.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS next FROM catalog_items WHERE category_id IS ?").bind(list.category).first<{ next: number }>();
-  return row?.next ?? 1;
+      ? await db.prepare(`${next} catalog_categories`).first<{ next: number }>()
+      : await db.prepare(`${next} catalog_items WHERE category_id IS ?`).bind(list.category).first<{ next: number }>();
+  return row?.next ?? 0;
 }
 
 export type SaveProblem = "invalid" | "skuTaken" | "barcodeTaken" | "slugTaken" | "notFound";

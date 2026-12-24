@@ -65,7 +65,7 @@ export default function PostPage() {
         </header>
         {post.cover ? <Photo priority src={post.cover.src} alt={post.cover.alt} className="mt-9 aspect-[4/3] rounded-photo sm:aspect-[2/1] lg:mt-12 lg:aspect-[21/9]" /> : null}
         <div className="mt-10 grid gap-x-20 gap-y-8 lg:mt-14 lg:grid-cols-[13rem_minmax(0,43rem)]">
-          <dl className="flex flex-wrap content-start gap-x-6 gap-y-2 border-t-2 border-foreground pt-5 lg:sticky lg:top-28 lg:flex-col lg:self-start">
+          <dl className="flex flex-wrap content-start gap-x-6 gap-y-2 border-t-2 border-foreground pt-5 lg:sticky lg:top-clear lg:flex-col lg:self-start">
             {post.author ? <dd className="font-bold">{post.author}</dd> : null}
             <dd>
               <time dateTime={post.time}>{post.date}</time>

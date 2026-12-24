@@ -34,6 +34,10 @@ export interface SiteHeaderProps {
   readonly shown?: number;
   /** Leave the name out, for a logo that has it. */
   readonly logoOnly?: boolean;
+  /** The site's tagline under its name, when it has one. Default true. */
+  readonly tagline?: boolean;
+  /** Keep it at the top of the window while the page scrolls. Default false. */
+  readonly sticky?: boolean;
 }
 
 /**
@@ -41,22 +45,31 @@ export interface SiteHeaderProps {
  * of its own under the name, or the name would have no room.
  */
 const STATUS_LINE = {
-  bar: "max-sm:has-[[data-open-status]]:h-auto max-sm:has-[[data-open-status]]:flex-wrap max-sm:has-[[data-open-status]]:gap-y-1 max-sm:has-[[data-open-status]]:py-2.5",
+  bar: "max-sm:has-[[data-open-status]]:flex-wrap max-sm:has-[[data-open-status]]:gap-y-1 max-sm:has-[[data-open-status]]:[&>a]:flex-1",
+  /** A header that stays at the top has a set height, which grows for it. */
+  sticky: "max-sm:has-[[data-open-status]]:h-auto max-sm:has-[[data-open-status]]:min-h-22 max-sm:has-[[data-open-status]]:content-center max-sm:has-[[data-open-status]]:py-2",
   group: "max-sm:has-[[data-open-status]]:contents max-sm:[&_[data-open-status]]:order-last max-sm:[&_[data-open-status]]:basis-full",
 };
 
-export function SiteHeader({ site, nav, actions = [], children, words = WORDS, status, contact, tone = "plain", shown = 5, logoOnly = false }: SiteHeaderProps) {
+export function SiteHeader({ site, nav, actions = [], children, words = WORDS, status, contact, tone = "plain", shown = 5, logoOnly = false, tagline = true, sticky = false }: SiteHeaderProps) {
   const links = nav.filter((link) => link.place !== "footer");
   const [main, second] = actions;
   const brand = tone === "brand";
   return (
-    <header className={`sticky top-0 z-40 ${brand ? "bg-primary text-primary-foreground" : "border-b border-border bg-background/95 text-foreground backdrop-blur-sm"}`}>
-      <div className={`site-width flex h-16 items-center justify-between gap-4 lg:h-20 lg:gap-8 ${STATUS_LINE.bar}`}>
+    <header
+      // Its height at each width is --header-height in theme.css, for what goes under it.
+      {...(sticky ? { "data-sticky-header": "" } : {})}
+      className={`z-40 ${sticky ? "sticky top-0" : "relative"} ${brand ? "bg-primary text-primary-foreground" : "border-b border-border bg-background/95 text-foreground backdrop-blur-sm"}`}
+    >
+      <div className={`site-width flex items-center justify-between gap-4 lg:gap-8 ${sticky ? `h-16 lg:h-20 ${STATUS_LINE.sticky}` : "min-h-16 py-2.5 lg:min-h-20"} ${STATUS_LINE.bar}`}>
         {/* A long name takes a second line before it takes the links' room. */}
         <Link to="/" className="flex min-w-0 items-center gap-3 lg:max-w-1/3 lg:shrink-0">
           {site.logo ? <img src={site.logo} alt={logoOnly ? site.name : ""} className="h-9 w-auto max-w-44 shrink-0 object-contain lg:h-11" /> : null}
           {logoOnly && site.logo ? null : (
-            <span className={`display-xs line-clamp-2 pt-[0.1em] sm:text-[calc(1.625rem*var(--display-scale))] ${site.name.length > 30 ? "max-sm:text-[calc(1.0625rem*var(--display-scale))]" : ""}`}>{site.name}</span>
+            <span className="min-w-0">
+              <span className={`display-xs line-clamp-2 pt-[0.1em] sm:text-[calc(1.625rem*var(--display-scale))] ${site.name.length > 30 ? "max-sm:text-[calc(1.0625rem*var(--display-scale))]" : ""}`}>{site.name}</span>
+              {tagline && site.tagline ? <span className="mt-0.5 line-clamp-2 text-[0.8125rem] font-medium leading-snug opacity-75">{site.tagline}</span> : null}
+            </span>
           )}
         </Link>
 

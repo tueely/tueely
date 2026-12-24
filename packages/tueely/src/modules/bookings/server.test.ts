@@ -135,7 +135,7 @@ describe("the booking page", () => {
     expect(page.html).toMatch(/<input type="radio"[^>]*name="time"[^>]*value="1140"/);
     const sent = await post(fields);
     if (sent instanceof Response) throw new Error("expected a page");
-    expect(sent.actionData).toMatchObject({ ok: true, message: expect.stringContaining("2 people on Wednesday, December 23 at 7:00 p.m.") });
+    expect(sent.actionData).toMatchObject({ ok: true, message: expect.stringContaining("2 people on Wednesday, December 23, 7:00 p.m.") });
     expect(rows(sqlite, "SELECT name, time FROM bookings_requests")).toEqual([{ name: "Priya Shah", time: "19:00" }]);
   });
 

@@ -38,12 +38,13 @@ export const CORE_PERMISSIONS: Readonly<Record<string, PermissionDefinition>> = 
   "core.settings": { label: "core.permission.settings", roles: ["manager"] },
   "core.activity": { label: "core.permission.activity", roles: ["manager"] },
   "core.look": { label: "core.permission.look", roles: ["manager"] },
+  "core.business": { label: "core.permission.business" },
   "core.features": { label: "core.permission.features" },
 };
 
 export const CORE_ADMIN_NAV: readonly AdminNavLink[] = [
   { route: "core.look", label: "core.admin.look", description: "core.admin.lookAbout", permission: "core.look", group: "website", icon: "look" },
-  { route: "core.business", label: "core.admin.business", description: "core.admin.businessAbout", permission: "core.settings", group: "manage", icon: "store" },
+  { route: "core.business", label: "core.admin.business", description: "core.admin.businessAbout", permission: "core.business", group: "manage", icon: "store" },
   { route: "core.hours", label: "core.admin.hours", description: "core.admin.hoursAbout", permission: "core.hours", group: "manage", icon: "clock" },
   { route: "core.settings", label: "core.admin.settings", description: "core.admin.settingsAbout", permission: "core.settings", group: "manage", icon: "settings" },
   { route: "core.features", label: "core.admin.features", description: "core.admin.featuresAbout", permission: "core.features", group: "manage", icon: "switch" },
@@ -51,8 +52,10 @@ export const CORE_ADMIN_NAV: readonly AdminNavLink[] = [
   { route: "core.activity", label: "core.admin.activity", description: "core.admin.activityAbout", permission: "core.activity", group: "manage", icon: "history" },
 ];
 
-/** The site's own frame around the pages modules add, and what it shows when there's nothing at an address. */
+/** What goes around the pages modules add: on a site with an error page of its own, and on one that shows the package's. */
 export const SITE_PAGE_FILE = "dist/site/routes/page.js";
+export const SITE_PAGE_IN_FRAME_FILE = "dist/site/routes/page-in-frame.js";
+/** What answers an address nothing is at, so it gets the site's header and footer too. */
 export const NOT_FOUND_FILE = "dist/site/routes/not-found.js";
 
 export const CORE_SETTINGS: Readonly<Record<string, SettingDefinition>> = {
@@ -265,6 +268,7 @@ export const CORE_VOCABULARY = {
   "core.permission.settings": "Change settings",
   "core.permission.activity": "See the activity log",
   "core.permission.look": "Change the site's colours and logo",
+  "core.permission.business": "Change the business's name and details",
   "core.permission.features": "Switch features on and off",
 
   // Team page

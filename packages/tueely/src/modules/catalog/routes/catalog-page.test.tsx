@@ -71,9 +71,12 @@ describe("catalog page", () => {
     expect(itemNames(html)).toEqual(["Samosa", "Wings", "Butter chicken"]);
   });
 
-  it("shows the section bar for a restaurant, unless the setting is off", async () => {
-    expect((await render("https://demo.example/menu", { "catalog.sectionNav": false })).html).not.toContain('aria-label="Sections"');
-    const { html } = await render("https://demo.example/menu");
+  it("shows cards without a bar of sections, until the site or its owner asks for the list and the bar", async () => {
+    const before = await render("https://demo.example/menu");
+    expect(before.data.layout).toBe("card");
+    expect(before.html).not.toContain('aria-label="Sections"');
+    const { html, data } = await render("https://demo.example/menu", { "catalog.layout": "list", "catalog.sectionNav": true });
+    expect(data.layout).toBe("row");
     expect(html).toContain('<nav aria-label="Sections"');
     expect(html).toContain('href="#section-1"');
     expect(html).toContain('id="section-2"');

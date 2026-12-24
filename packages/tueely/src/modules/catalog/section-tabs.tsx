@@ -1,6 +1,7 @@
 // The categories along the top of the catalog's page. They stay in view
 // while the list scrolls, and mark the one being read.
 import { useEffect, useRef, useState } from "react";
+import { glide } from "../../ui/index.js";
 
 export interface SectionTab {
   /** The section's id on the page. */
@@ -34,11 +35,11 @@ export function SectionTabs({ label, tabs }: { readonly label: string; readonly 
   useEffect(() => {
     const list = row.current;
     const tab = list?.querySelector<HTMLElement>('[aria-current="true"]');
-    if (list && tab) list.scrollTo({ left: tab.offsetLeft - list.clientWidth / 2 + tab.clientWidth / 2, behavior: "smooth" });
+    if (list && tab) list.scrollTo({ left: tab.offsetLeft - list.clientWidth / 2 + tab.clientWidth / 2, behavior: glide() });
   }, [current]);
 
   return (
-    <nav aria-label={label} className="sticky top-16 z-20 border-y border-border bg-background/95 backdrop-blur-sm lg:top-20">
+    <nav aria-label={label} data-section-tabs="" className="sticky top-[var(--header-height,0px)] z-20 border-y border-border bg-background/95 backdrop-blur-sm">
       <ul ref={row} className="site-width relative flex gap-1 overflow-x-auto py-2 [scrollbar-width:none]">
         {tabs.map((tab) => (
           <li key={tab.id} className="shrink-0 first:-ml-3.5">

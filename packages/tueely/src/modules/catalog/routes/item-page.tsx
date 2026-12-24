@@ -57,7 +57,7 @@ export default function ItemPage() {
       <JsonLd data={data.structuredData} />
       <BackLink {...data.back} />
       <article className="mt-6 grid gap-x-14 gap-y-8 lg:grid-cols-[1.15fr_1fr]">
-        <Photo priority src={item.imageUrl} alt={item.name} className="aspect-square rounded-photo lg:sticky lg:top-28 lg:self-start" />
+        <Photo priority src={item.imageUrl} alt={item.name} className="aspect-square rounded-photo lg:sticky lg:top-clear lg:self-start" />
         <div className="flex max-w-xl flex-col gap-6 lg:py-4">
           <div>
             {item.brand ? <p className="mb-2 text-muted-foreground">{item.brand}</p> : null}

@@ -105,8 +105,7 @@ describe("tips and cash", () => {
 
   it("suggests the exact amount and the next round notes", () => {
     expect(cashSuggestions(1730, 2)).toEqual([1730, 1800, 2000, 5000, 10_000]);
-    // Nobody hands over a 200 for something that costs 20.
-    expect(cashSuggestions(2000, 2)).toEqual([2000, 5000, 10_000]);
+    expect(cashSuggestions(2000, 2)).toEqual([2000, 5000, 10_000, 20_000, 50_000]);
     // A currency without cents: 4,350 shillings.
     expect(cashSuggestions(4350, 0)).toEqual([4350, 4360, 4400, 4500, 5000]);
   });

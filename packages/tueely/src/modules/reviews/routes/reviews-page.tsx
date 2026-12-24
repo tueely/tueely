@@ -58,7 +58,7 @@ export default function ReviewsPage() {
           ))}
         </div>
         {open ? (
-          <aside id="write" className="rounded-card bg-muted p-6 sm:p-8 lg:sticky lg:top-28">
+          <aside id="write" className="rounded-card bg-muted p-6 sm:p-8 lg:sticky lg:top-clear">
             <WriteReview words={words} ratings={ratings} />
           </aside>
         ) : null}

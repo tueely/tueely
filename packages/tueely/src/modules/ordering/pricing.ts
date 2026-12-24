@@ -116,8 +116,7 @@ export function cashSuggestions(totalMinor: number, digits: number): number[] {
   const suggestions = new Set<number>([totalMinor]);
   for (const step of steps) {
     const rounded = Math.ceil(totalMinor / step) * step;
-    // Nobody pays for a coffee with a 500.
-    if (rounded > totalMinor && rounded <= totalMinor * 6) suggestions.add(rounded);
+    if (rounded > totalMinor) suggestions.add(rounded);
     if (suggestions.size >= 5) break;
   }
   return [...suggestions].sort((a, b) => a - b);

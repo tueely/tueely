@@ -68,10 +68,5 @@ export function restaurant(): PresetDefinition {
       "blog.topic": "journal/topic/:topic",
       "blog.post": "journal/:post",
     },
-    settings: {
-      // A menu is read down the page, and has a section for everyone.
-      "catalog.layout": "list",
-      "catalog.sectionNav": true,
-    },
   });
 }

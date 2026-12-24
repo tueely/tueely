@@ -175,7 +175,7 @@ export default function CatalogPage() {
             const categoryHref = category.id ? data.categoryHrefs[category.id] : undefined;
             const name = category.name ?? words.other;
             return (
-              <section key={category.id ?? "other"} id={sectionId(index)} className="site-width scroll-mt-32 pt-14 lg:pt-20" aria-labelledby={`${sectionId(index)}-title`}>
+              <section key={category.id ?? "other"} id={sectionId(index)} className="site-width scroll-mt-4 pt-14 lg:pt-20" aria-labelledby={`${sectionId(index)}-title`}>
                 <div className="mb-6 flex flex-wrap items-end justify-between gap-x-10 gap-y-2 lg:mb-8">
                   <h2 id={`${sectionId(index)}-title`} className="display-md">
                     {categoryHref ? (

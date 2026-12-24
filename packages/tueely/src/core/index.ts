@@ -17,7 +17,7 @@ export type {
 } from "./config.js";
 export { describeContact, formatAddress, mapSearchUrl, phoneHref } from "./contact.js";
 export type { Address, ContactInfo, ContactView } from "./contact.js";
-export { ADMIN_PATH, CORE_VOCABULARY, NOT_FOUND_FILE, SITE_PAGE_FILE } from "./core-module.js";
+export { ADMIN_PATH, CORE_VOCABULARY, NOT_FOUND_FILE, SITE_PAGE_FILE, SITE_PAGE_IN_FRAME_FILE } from "./core-module.js";
 export { toCsv } from "./csv.js";
 export { changeSince, percentChange, scaleSteps } from "./dashboard.js";
 export type { DashboardChart, DashboardContext, DashboardFigure, DashboardList, DashboardPart, DashboardSource } from "./dashboard.js";

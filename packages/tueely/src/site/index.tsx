@@ -9,12 +9,12 @@
  * rest as it is.
  */
 import type { ReactNode } from "react";
-import { isRouteErrorResponse, Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation, useRouteError, useRouteLoaderData, type MetaDescriptor } from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation, useRouteLoaderData, type MetaDescriptor } from "react-router";
 import { NewsletterForm } from "../modules/newsletter/ui.js";
 import { CartButton, CartPanel, CartStrip } from "../modules/ordering/ui.js";
-import { Announcement, JsonLd, MessagePage, SiteFooter, SiteHeader, useIsStaffPage, usePageFrame } from "../ui/index.js";
+import { Announcement, JsonLd, SiteFooter, SiteHeader, useIsStaffPage, usePageFrame } from "../ui/index.js";
 import type { FrameData } from "./frame.js";
-import { waysOn } from "./message.js";
+import { PageMessage } from "./message.js";
 
 export type { FrameData } from "./frame.js";
 export { PageMessage } from "./message.js";
@@ -80,6 +80,8 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         status={hours?.status ?? null}
         contact={contact}
         tone={page.header}
+        tagline={false}
+        sticky
         words={{ main: words["core.nav.main"], menu: words["core.nav.menu"], close: words["core.nav.close"], more: words["core.nav.more"] }}
       >
         {cart ? <CartButton cart={cart} /> : null}
@@ -106,31 +108,15 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * When a page of the site's own breaks, or the frame itself does. The
- * package's pages catch their own first: see site/routes/page.tsx.
+ * When something goes wrong: on a page of the site's own, or in the frame
+ * itself. The package's pages show theirs where the page would have been:
+ * see tueelyRoutes. A site that exports an ErrorBoundary of its own instead
+ * gets every error.
  */
 export function ErrorBoundary() {
-  const error = useRouteError();
-  const frame = useFrame();
-  const missing = isRouteErrorResponse(error) && error.status === 404;
-  // Nothing of the site could be read: say so in the plainest way there is.
-  if (!frame) {
-    return (
-      <MessagePage
-        title={missing ? "Nothing here" : "That didn't work"}
-        text={missing ? "The page may have moved, or the address has a typo in it." : "Something went wrong on our side. Try again in a minute."}
-        links={[{ href: "/", label: "Go to the home page" }]}
-      />
-    );
-  }
-  const { words } = frame;
   return (
     <SiteFrame>
-      <MessagePage
-        title={words[missing ? "core.notFound.title" : "core.error.title"]}
-        text={words[missing ? "core.notFound.text" : "core.error.text"]}
-        links={waysOn(words["core.error.home"], frame.nav)}
-      />
+      <PageMessage />
     </SiteFrame>
   );
 }

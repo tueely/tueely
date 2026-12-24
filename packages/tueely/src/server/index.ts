@@ -17,7 +17,6 @@ export type { SiteHours, StoredSpecialDay } from "./hours.js";
 export { deleteUpload, photoProblem, readImageField, saveUpload, serveMedia } from "./media.js";
 export type { MediaBucket, UploadResult } from "./media.js";
 export { missingPage } from "./missing.js";
-export type { MissingPage } from "./missing.js";
 export { listedPages, pageTitles } from "./pages.js";
 export { clientIp, isLimited, overLimit, recentAttempts, recordAttempt } from "./rate-limit.js";
 export type { RateLimit } from "./rate-limit.js";

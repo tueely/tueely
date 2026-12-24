@@ -35,7 +35,7 @@ export default function FaqPage() {
         {groups.length === 0 ? <p className="text-lg text-muted-foreground">{words.empty}</p> : null}
         {groups.map((group) => (
           <section key={group.topic} className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.2fr)]">
-            {group.topic ? <h2 className="display-sm lg:sticky lg:top-28 lg:self-start">{group.topic}</h2> : <span aria-hidden="true" className="hidden lg:block" />}
+            {group.topic ? <h2 className="display-sm lg:sticky lg:top-clear lg:self-start">{group.topic}</h2> : <span aria-hidden="true" className="hidden lg:block" />}
             <Questions items={group.faqs.map((faq) => ({ id: faq.id, question: faq.question, answer: <Markdown text={faq.answer} className="text-base!" /> }))} />
           </section>
         ))}

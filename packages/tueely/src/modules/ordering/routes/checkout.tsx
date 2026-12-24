@@ -367,7 +367,7 @@ export default function CheckoutPage() {
                 <div className="grid gap-5">
                   <Field label={w["ordering.checkout.addressHint"]} error={pricing?.delivery && !pricing.delivery.ok ? pricing.delivery.message : undefined}>
                     {(ids) => (
-                      <div className="flex gap-2">
+                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                         <Input
                           {...ids}
                           autoComplete="street-address"
@@ -381,7 +381,7 @@ export default function CheckoutPage() {
                             }
                           }}
                         />
-                        <Button type="button" tone="secondary" className="shrink-0" onClick={() => setCheckedAddress(address.trim())}>
+                        <Button type="button" tone="secondary" onClick={() => setCheckedAddress(address.trim())}>
                           {w["ordering.checkout.checkAddress"]}
                         </Button>
                       </div>
@@ -498,7 +498,7 @@ export default function CheckoutPage() {
           </Form>
         </div>
 
-        <aside className="grid gap-6 rounded-card bg-muted p-5 sm:p-7 lg:sticky lg:top-28">
+        <aside className="grid gap-6 rounded-card bg-muted p-5 sm:p-7 lg:sticky lg:top-clear">
           <h2 className="display-sm">{w["ordering.cart.title"]}</h2>
           <ul className="border-t border-foreground/15">
             {cart.items.map((item) => (

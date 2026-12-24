@@ -23,11 +23,18 @@ describe("SiteHeader", () => {
   /** The bar itself, without the menu phones open. */
   const bar = (html: string) => html.slice(0, html.indexOf('id="site-menu"'));
 
-  it("links the logo and name home, and shows the navigation and children", () => {
+  it("links the logo and name home, and shows the tagline, navigation and children", () => {
     const html = bar(render("/menu"));
-    expect(html).toMatch(/<a [^>]*href="\/"[^>]*><img src="\/logo.svg" alt=""[^>]*\/><span[^>]*>Demo Kitchen<\/span><\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/"[^>]*><img src="\/logo.svg" alt=""[^>]*\/><span[^>]*><span[^>]*>Demo Kitchen<\/span><span[^>]*>Since 1999<\/span><\/span><\/a>/);
     expect(html).toContain('<nav aria-label="Main"');
     expect(html).toContain("<span>Open now</span>");
+  });
+
+  it("scrolls away with the page, and has its tagline, unless a site says otherwise", () => {
+    expect(render("/")).not.toMatch(/<header[^>]*(sticky|data-sticky-header)/);
+    const html = render("/", { sticky: true, tagline: false });
+    expect(html).toMatch(/<header data-sticky-header="" class="[^"]*sticky top-0/);
+    expect(html).not.toContain("Since 1999");
   });
 
   it("names the site in the logo when the logo stands alone", () => {

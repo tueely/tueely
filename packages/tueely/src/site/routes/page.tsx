@@ -1,6 +1,7 @@
 // Around every page a module adds to the site. It turns away requests for
-// pages of features the owner switched off, and shows a page's errors where
-// the page would be, between the site's own header and footer.
+// pages of features the owner switched off. What goes wrong on a page goes on
+// to the root layout's ErrorBoundary, unless that's the package's: see
+// page-in-frame.tsx.
 import { matchRoutes, Outlet, type LoaderFunctionArgs } from "react-router";
 import { getTueely, missingPage } from "../../server/index.js";
 
@@ -18,5 +19,3 @@ export function loader({ context, request }: LoaderFunctionArgs) {
 export default function Page() {
   return <Outlet />;
 }
-
-export { PageMessage as ErrorBoundary } from "../message.js";

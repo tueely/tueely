@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resolveSite } from "../core/index.js";
+import { RENAMED_WORDS } from "../core/vocabulary.js";
 import { appointments, restaurant, retail } from "../presets/index.js";
 import { createModules, FEATURE_NAMES, listFeatures } from "./index.js";
 
@@ -30,6 +31,12 @@ describe("words", () => {
     const quoted = new RegExp(`["'\`]((?:core|${FEATURE_NAMES.join("|")})(?:\\.[A-Za-z][A-Za-z0-9-]*)+)["'\`]`, "g");
     const missing = files.flatMap((file) => [...readFileSync(join(SOURCE, file), "utf8").matchAll(quoted)].map((match) => match[1]!).filter((key) => !isKnown(key)).map((key) => `${key} in ${file}`));
     expect([...new Set(missing)]).toEqual([]);
+  });
+
+  it("go by their new names here: the old ones are for sites that still have them", () => {
+    const old = new RegExp(`["'\`](${Object.keys(RENAMED_WORDS).join("|").replaceAll(".", "\\.")})["'\`]`, "g");
+    const used = files.filter((file) => file !== join("core", "vocabulary.ts")).flatMap((file) => [...readFileSync(join(SOURCE, file), "utf8").matchAll(old)].map((match) => `${match[1]} in ${file}`));
+    expect(used).toEqual([]);
   });
 
   it("exist in the package for each one a preset changes", () => {

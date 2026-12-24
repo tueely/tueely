@@ -248,7 +248,7 @@ describe("resolveSite: admin", () => {
     expect(site.admin).toMatchObject({ path: "admin", signIn: ["google", "code"], codeRole: "manager" });
     expect(site.href("core.admin")).toBe("/admin");
     expect(site.href("ordering.board")).toBe("/admin/orders");
-    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.features", "ordering.board"]);
+    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.business", "core.features", "ordering.board"]);
     // Day to day first, then the website, then what's managed now and then.
     expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
   });

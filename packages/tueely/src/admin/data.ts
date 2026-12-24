@@ -135,7 +135,7 @@ async function setupSteps(context: Readonly<RouterContextProvider>, staff: Staff
   const { site, db, settings } = tueely;
   const reader = { db, site, now: Date.now() };
   const own = [
-    { label: "core.setup.business", route: "core.business", permission: "core.settings", done: async () => Boolean(site.site.contact?.phone || site.site.contact?.address || site.site.contact?.email) },
+    { label: "core.setup.business", route: "core.business", permission: "core.business", done: async () => Boolean(site.site.contact?.phone || site.site.contact?.address || site.site.contact?.email) },
     { label: "core.setup.hours", route: "core.hours", permission: "core.hours", done: async () => site.openingHours !== null || Boolean(await settings.get("core.hours")) },
     { label: "core.setup.look", route: "core.look", permission: "core.look", done: async () => Boolean(site.site.logo) || Object.keys(readLook(await settings.get("core.look"))).length > 0 },
     { label: "core.setup.team", route: "core.team", permission: "core.team", done: async () => (await listTeam(tueely)).length > 0 },

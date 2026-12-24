@@ -66,7 +66,7 @@ export default function JobPage() {
           <Markdown text={body} />
         </div>
         {closed ? null : (
-          <aside className={`rounded-card p-6 sm:p-8 lg:sticky lg:top-28 ${result?.ok ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+          <aside className={`rounded-card p-6 sm:p-8 lg:sticky lg:top-clear ${result?.ok ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
             <ApplyForm words={apply.words} result={result} title={apply.title} />
           </aside>
         )}

@@ -100,7 +100,7 @@ export default function EventPage() {
             </dl>
             {data.body ? <Markdown text={data.body} className="max-w-2xl" /> : null}
           </div>
-          <aside className="rounded-card bg-primary-soft p-6 sm:p-8 lg:sticky lg:top-28">
+          <aside className="rounded-card bg-primary-soft p-6 sm:p-8 lg:sticky lg:top-clear">
             <SignUp data={data} />
           </aside>
         </div>

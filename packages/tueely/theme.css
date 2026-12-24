@@ -95,8 +95,28 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-size-adjust: 100%;
-    /* What's scrolled to stops clear of the header, and of the window's lower edge. */
-    scroll-padding-block: 6rem 2rem;
+  }
+
+  /*
+   * A header that stays at the top (SiteHeader's `sticky`) covers part of the
+   * page. What else stays at the top goes under it, with
+   * top-[var(--header-height,0px)] or top-clear, and what's scrolled to stops
+   * clear of it. A site with a header of its own sets the same two.
+   */
+  html:has([data-sticky-header]) {
+    --header-height: 4rem;
+    scroll-padding-block: calc(var(--header-height) + 1rem) 2rem;
+
+    @media (width >= 64rem) {
+      --header-height: 5rem;
+    }
+
+    /* On a phone, "Open now" in the header has a line of its own. */
+    @media (width < 40rem) {
+      &:has([data-sticky-header] > :first-child [data-open-status]) {
+        --header-height: 5.5rem;
+      }
+    }
   }
 
   ::selection {
@@ -109,8 +129,9 @@
     outline-offset: 2px;
   }
 
+  /* The bar of sections glides to one. Only while it's being used: a new page has to open at its top, not slide there. */
   @media (prefers-reduced-motion: no-preference) {
-    html {
+    html:has([data-section-tabs]:is(:hover, :focus-within)) {
       scroll-behavior: smooth;
     }
   }
@@ -122,6 +143,11 @@
   max-width: 88rem;
   margin-inline: auto;
   padding-inline: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+/* For something that stays in view beside a long column: clear of a header that stays too. */
+@utility top-clear {
+  top: calc(var(--header-height, 0px) + 2rem);
 }
 
 /* The space above and below a section. */

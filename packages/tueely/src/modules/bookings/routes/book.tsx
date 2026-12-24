@@ -4,9 +4,9 @@
 import { useRef, useState } from "react";
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { fillWords, wordsFor } from "../../../admin/index.js";
-import { formatTime, phoneHref } from "../../../core/index.js";
+import { phoneHref } from "../../../core/index.js";
 import { clientIp, formText, getPageMeta, getSiteData, getSiteHours, getTueely, isBot, overLimit } from "../../../server/index.js";
-import { BotTrap, Button, buttonClass, Choice, ChoiceGroup, Field, HoursTable, IconArrowLeft, IconArrowRight, IconButton, IconPhone, Input, Notice, PageHeader, Select, TextArea, useAnswer } from "../../../ui/index.js";
+import { BotTrap, Button, buttonClass, Choice, ChoiceGroup, Field, glide, HoursTable, IconArrowLeft, IconArrowRight, IconButton, IconPhone, Input, Notice, PageHeader, Select, TextArea, useAnswer } from "../../../ui/index.js";
 import { listServices, serviceFacts } from "../../services/server.js";
 import { bookingCalendar, bookingSettings, bookingWhen, createBooking, partyText, type BookingCalendar } from "../server.js";
 
@@ -105,7 +105,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
     message: site.t("bookings.sent", {
       name: booking.name,
       party: booking.service ?? partyText(site, booking.partySize),
-      when: site.t("bookings.summaryAt", { day: bookingWhen(site, booking, "date"), time: formatTime(booking.time, site.site.locale) }),
+      when: bookingWhen(site, booking),
     }),
   };
 }
@@ -142,7 +142,7 @@ export default function BookingPage() {
         ) : (
           <BookingForm data={data} calendar={calendar} problem={result ?? null} answer={answer} />
         )}
-        <aside className="grid gap-8 lg:sticky lg:top-28">
+        <aside className="grid gap-8 lg:sticky lg:top-clear">
           {data.note ? <p className="whitespace-pre-line rounded-card bg-primary-soft p-6 text-[0.9375rem] leading-relaxed">{data.note}</p> : null}
           {data.hours ? (
             <section aria-label={data.hours.title}>
@@ -300,7 +300,7 @@ function BookingForm({ data, calendar, problem, answer }: BookingFormProps) {
 /** The days with times left, as tiles in a strip that scrolls sideways. */
 function DayStrip({ days, value, onChange, earlier, later }: { days: BookingCalendar["days"]; value: string; onChange: (date: string) => void; earlier: string; later: string }) {
   const strip = useRef<HTMLDivElement>(null);
-  const move = (by: number) => strip.current?.scrollBy({ left: by * strip.current.clientWidth * 0.85, behavior: "smooth" });
+  const move = (by: number) => strip.current?.scrollBy({ left: by * strip.current.clientWidth * 0.85, behavior: glide() });
   return (
     <div>
       <div ref={strip} className="-mx-1 flex snap-x scroll-px-1 gap-2 overflow-x-auto p-1 [scrollbar-width:none]">

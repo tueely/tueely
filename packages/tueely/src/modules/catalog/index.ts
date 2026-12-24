@@ -189,7 +189,7 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.field.tags": "Tags",
       "catalog.field.tagsHint": "Separated by commas: vegetarian, spicy, new",
       "catalog.field.position": "Order",
-      "catalog.field.positionHint": "Lower numbers come first. Empty puts it last. You can also move things in the list.",
+      "catalog.field.positionHint": "Lower numbers come first, and the same number goes by name. You can also move things in the list.",
       "catalog.field.group.site": "On the website",
       "catalog.field.group.stock": "Stock",
       "catalog.field.group.hours": "When it can be ordered",
