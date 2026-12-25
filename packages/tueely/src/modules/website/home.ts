@@ -5,10 +5,13 @@
  *
  * A section shows only when there's something in it, and only while the
  * feature it's from is on. So the same page suits a site with everything
- * and one with nothing but opening hours.
+ * and one with nothing but opening hours. The owner can add their own
+ * between them: see section.ts.
  */
+import { isRecord, readAddress, readText } from "../../core/index.js";
+import { emptySection, HOME_ONLY_SECTIONS, MOST_SECTIONS, readSection, type PageSection } from "./section.js";
 
-/** Every section the home page can have, in the order a new site has them. */
+/** The sections every home page has, in the order a new site has them. */
 export const HOME_SECTIONS = ["today", "featured", "services", "story", "events", "reviews", "gallery", "blog", "loyalty", "faq", "visit"] as const;
 export type HomeSection = (typeof HOME_SECTIONS)[number];
 
@@ -43,8 +46,8 @@ export interface HomeStory {
 export interface HomeSettings {
   readonly hero: HomeHero;
   readonly story: HomeStory;
-  /** Every section, in order. */
-  readonly sections: readonly { readonly id: HomeSection; readonly on: boolean; readonly title: string }[];
+  /** Every section, in order: the ready-made ones, each once, and the owner's own. */
+  readonly sections: readonly PageSection[];
 }
 
 /** Reads the stored home page, filling in what's missing and dropping what makes no sense. */
@@ -54,57 +57,44 @@ export function readHome(value: unknown): HomeSettings {
   const story = isRecord(stored.story) ? stored.story : {};
   const link = isRecord(story.link) ? story.link : {};
 
-  const seen = new Set<HomeSection>();
-  const sections: { id: HomeSection; on: boolean; title: string }[] = [];
+  const seen = new Set<string>();
+  const sections: PageSection[] = [];
   for (const entry of Array.isArray(stored.sections) ? stored.sections : []) {
-    if (!isRecord(entry) || !isSection(entry.id) || seen.has(entry.id)) continue;
-    seen.add(entry.id);
-    sections.push({ id: entry.id, on: entry.on !== false, title: text(entry.title, 80) });
+    // A ready-made one goes by its kind.
+    const section = readSection(isRecord(entry) && isReadyMade(entry.id) ? { ...entry, kind: entry.id } : entry);
+    if (!section || seen.has(section.id) || (HOME_ONLY.has(section.kind) && !isReadyMade(section.id))) continue;
+    seen.add(section.id);
+    sections.push(section);
   }
   // A section this release added goes where a new site has it: after the one before it.
   for (const [index, id] of HOME_SECTIONS.entries()) {
     if (seen.has(id)) continue;
     const before = HOME_SECTIONS.slice(0, index).reverse().find((other) => sections.some((section) => section.id === other));
-    sections.splice(before ? sections.findIndex((section) => section.id === before) + 1 : 0, 0, { id, on: true, title: "" });
+    sections.splice(before ? sections.findIndex((section) => section.id === before) + 1 : 0, 0, emptySection(id, id));
     seen.add(id);
   }
 
   return {
     hero: {
       layout: HERO_LAYOUTS.includes(hero.layout as HeroLayout) ? (hero.layout as HeroLayout) : "photo",
-      sign: text(hero.sign, 60),
-      text: text(hero.text, 300),
-      photo: address(hero.photo),
-      photoAlt: text(hero.photoAlt, 200),
+      sign: readText(hero.sign, 60),
+      text: readText(hero.text, 300),
+      photo: readAddress(hero.photo),
+      photoAlt: readText(hero.photoAlt, 200),
     },
     story: {
-      title: text(story.title, 200),
-      text: text(story.text, 2000),
+      title: readText(story.title, 200),
+      text: readText(story.text, 2000),
       photos: (Array.isArray(story.photos) ? story.photos : [])
         .filter(isRecord)
-        .map((photo) => ({ src: address(photo.src), alt: text(photo.alt, 200) }))
+        .map((photo) => ({ src: readAddress(photo.src), alt: readText(photo.alt, 200) }))
         .filter((photo) => photo.src)
         .slice(0, 2),
-      link: text(link.label, 60) && address(link.href) ? { label: text(link.label, 60), href: address(link.href) } : null,
+      link: readText(link.label, 60) && readAddress(link.href) ? { label: readText(link.label, 60), href: readAddress(link.href) } : null,
     },
-    sections,
+    sections: sections.slice(0, MOST_SECTIONS + HOME_SECTIONS.length),
   };
 }
 
-function isSection(value: unknown): value is HomeSection {
-  return HOME_SECTIONS.includes(value as HomeSection);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown, limit: number): string {
-  return typeof value === "string" ? value.trim().slice(0, limit) : "";
-}
-
-/** A path on the site or a full address, or nothing. */
-export function address(value: unknown): string {
-  const trimmed = text(value, 500);
-  return /^(\/(?!\/)|https:\/\/)[^\s"'<>\\]*$/.test(trimmed) ? trimmed : "";
-}
+const HOME_ONLY: ReadonlySet<string> = new Set(HOME_ONLY_SECTIONS);
+export const isReadyMade = (id: unknown): id is HomeSection => HOME_SECTIONS.includes(id as HomeSection);

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defineModule } from "../core/index.js";
 import { createTueelyHandler } from "../server/index.js";
 import { testDatabase } from "../testing/index.js";
+import { PageHeader, PAGE_TOP } from "../ui/index.js";
 import handleRequest from "./entry-server.js";
 import * as frame from "./index.js";
 import * as notFound from "./routes/not-found.js";
@@ -66,9 +67,10 @@ function siteOf(root: SiteRoute["module"], page: SiteRoute["module"], more: Reco
 /** The package's root layout, passed on. */
 const packageSite = siteOf({ ...frame, loader }, pageInFrame, { "core.notFound": { parentId: "core.page", path: "*", module: notFound } });
 
-async function open(path: string, settings: Record<string, unknown> = {}, headers: HeadersInit = {}, details: { logo?: string; themeColor?: string } = { logo: "/logo.svg" }, build = packageSite) {
+async function open(path: string, settings: Record<string, unknown> = {}, headers: HeadersInit = {}, details: { logo?: string; themeColor?: string; pageTops?: "plain" } = { logo: "/logo.svg" }, build = packageSite) {
   const { db, sqlite } = testDatabase();
   for (const [key, value] of Object.entries(settings)) sqlite.prepare("INSERT INTO core_settings (key, value) VALUES (?, ?)").run(key, JSON.stringify(value));
+  sqlite.exec("INSERT INTO core_short_addresses (name, target, title) VALUES ('winter', '/story?from=poster', 'Our story')");
   const worker = createTueelyHandler({ config: { site: { name: "Demo Kitchen", locale: "en-CA", timezone: "America/Toronto", ...details }, modules: [front, pages], vocabulary: { "core.notFound.title": "Lost?" }, admin: true }, build: () => build });
   const response = await worker.fetch(new Request(`https://demo.example${path}`, { headers }), { DB: db }, { waitUntil: () => {} });
   return { response, status: response.status, type: response.headers.get("Content-Type"), html: await response.text() };
@@ -98,6 +100,32 @@ describe("a site made of the package's root and entry", () => {
     expect(html).toContain('<meta name="theme-color" content="#1f5fd6"/>');
   });
 
+  it("runs the header into a page's painted top, unless the site or the owner has them plain", async () => {
+    const heading = { default: () => <PageHeader title="Our story" />, handle: PAGE_TOP } as unknown as SiteRoute["module"];
+    const build = siteOf({ ...frame, loader }, pageInFrame, { "pages.story": { parentId: "core.page", path: "story", module: heading } });
+    const at = async (path: string, settings = {}, details = {}, from = build) => {
+      const { html } = await open(path, settings, {}, details, from);
+      return { header: /<header[^>]*class="[^"]*bg-primary/.test(html) ? "brand" : "plain", page: /<div class="tone-brand/.test(html) ? "painted" : "plain" };
+    };
+    expect(await at("/story")).toEqual({ header: "brand", page: "painted" });
+    expect(await at("/story", {}, { pageTops: "plain" })).toEqual({ header: "plain", page: "plain" });
+    expect(await at("/story", { "core.look": { tops: "painted" } }, { pageTops: "plain" })).toEqual({ header: "brand", page: "painted" });
+    expect(await at("/story", { "core.look": { tops: "plain" } })).toEqual({ header: "plain", page: "plain" });
+    // A page that doesn't start with one keeps a plain header.
+    expect(await at("/")).toEqual({ header: "plain", page: "plain" });
+    // What shows in place of a page that's gone goes along with the header too.
+    const gone = throws(() => new Response("Gone.", { status: 404 }));
+    const missing = siteOf({ ...frame, loader }, pageInFrame, {
+      "pages.story": { parentId: "core.page", path: "story", module: { ...heading, ...gone } as SiteRoute["module"] },
+      "pages.checkout": { parentId: "core.page", path: "checkout", module: gone },
+      "core.notFound": { parentId: "core.page", path: "*", module: notFound },
+    });
+    expect(await at("/story", {}, {}, missing)).toEqual({ header: "brand", page: "painted" });
+    expect(await at("/nowhere", {}, {}, missing)).toEqual({ header: "brand", page: "painted" });
+    expect(await at("/story", { "core.look": { tops: "plain" } }, {}, missing)).toEqual({ header: "plain", page: "plain" });
+    expect(await at("/checkout", {}, {}, missing)).toEqual({ header: "plain", page: "plain" });
+  });
+
   it("puts the name's first letter in the browser's tab when there's no logo", async () => {
     const icon = async (...args: Parameters<typeof open>) => decodeURIComponent(/<link rel="icon" href="data:image\/svg\+xml,([^"]+)"\/>/.exec((await open(...args)).html)?.[1] ?? "");
     expect(await icon("/story", {}, {}, { themeColor: "#f4a52a" })).toMatch(/fill="#f4a52a"\/><text[^>]+>D<\/text>/);
@@ -118,7 +146,14 @@ describe("a site made of the package's root and entry", () => {
     const gone = await wrong("/gone");
     expect(gone).toMatchObject({ status: 404, title: "Lost?" });
     expect(gone.html).toContain("That dish isn&#x27;t on the menu any more.");
-    expect(await wrong("/broken")).toMatchObject({ status: 500, title: "That didn&#x27;t work" });
+    expect(await wrong("/broken")).toMatchObject({ status: 500, title: "That didn’t work" });
+  });
+
+  it("takes someone who typed a short address to its page", async () => {
+    const { status, response } = await open("/winter");
+    expect(status).toBe(302);
+    expect(response.headers.get("Location")).toBe("/story?from=poster");
+    expect((await open("/winters")).status).toBe(404);
   });
 
   it("answers for a feature that's switched off as for a page that isn't there", async () => {

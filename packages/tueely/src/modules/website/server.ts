@@ -2,10 +2,14 @@
 // The site's own words, from the database: pages, questions and people.
 import { moveRow, newId, type Database } from "../../server/index.js";
 import { slugify, withoutLinks, type ResolvedSite } from "../../core/index.js";
+import { MOST_SECTION_TEXT, parseSections, readSections, type PageSection } from "./section.js";
 
-export { allLinks, menuLinks } from "./links.js";
-export { address, HERO_LAYOUTS, HOME_SECTIONS, readHome } from "./home.js";
+export { allLinks, menuLinks, siteButtons, usualButtons } from "./links.js";
+export { helpFrame } from "./help.js";
+export { HERO_LAYOUTS, HOME_SECTIONS, readHome } from "./home.js";
 export type { HeroLayout, HomeHero, HomeSection, HomeSettings, HomeStory } from "./home.js";
+export { readSections, SECTION_KINDS, SECTION_TONES } from "./section.js";
+export type { PageSection, SectionItem, SectionKind, SectionLink, SectionTone } from "./section.js";
 
 export type PagePlace = "header" | "footer" | "none";
 export const PAGE_PLACES: readonly PagePlace[] = ["header", "footer", "none"];
@@ -21,6 +25,8 @@ export interface WebsitePage {
   readonly imageAlt: string;
   readonly place: PagePlace;
   readonly showsPeople: boolean;
+  /** Under the text. */
+  readonly sections: readonly PageSection[];
   readonly isPublished: boolean;
   readonly updatedAt: string;
 }
@@ -35,6 +41,7 @@ interface PageRow {
   image_alt: string;
   place: PagePlace;
   shows_people: number;
+  sections: string;
   is_published: number;
   updated_at: string;
 }
@@ -50,6 +57,7 @@ function toPage(row: PageRow): WebsitePage {
     imageAlt: row.image_alt,
     place: row.place,
     showsPeople: row.shows_people === 1,
+    sections: readSections(parseSections(row.sections)),
     isPublished: row.is_published === 1,
     updatedAt: row.updated_at,
   };
@@ -91,10 +99,12 @@ export interface PageInput {
   readonly imageAlt: string;
   readonly place: PagePlace;
   readonly showsPeople: boolean;
+  /** Left out: as they are. */
+  readonly sections?: readonly PageSection[];
   readonly isPublished: boolean;
 }
 
-export type PageProblem = "title" | "slug" | "slugTaken" | "notFound";
+export type PageProblem = "title" | "slug" | "slugTaken" | "tooLong" | "notFound";
 export type PageResult = { readonly ok: true; readonly id: string } | { readonly ok: false; readonly problem: PageProblem };
 
 /** Saves a page, or adds one when `id` is null. `reserved` are the addresses the site's own pages have. */
@@ -104,18 +114,20 @@ export async function savePage(db: Database, id: string | null, input: PageInput
   const slug = slugify(input.slug || title);
   if (!slug) return { ok: false, problem: "slug" };
   if (reserved.has(slug)) return { ok: false, problem: "slugTaken" };
+  const sections = input.sections ? JSON.stringify(input.sections) : null;
+  if (sections && sections.length > MOST_SECTION_TEXT) return { ok: false, problem: "tooLong" };
   const taken = await db
     .prepare("SELECT id FROM website_pages WHERE slug = ? AND id != ?")
     .bind(slug, id ?? "")
     .first<{ id: string }>();
   if (taken) return { ok: false, problem: "slugTaken" };
-  const values = [slug, title, input.intro, input.body, input.imageUrl, input.imageAlt, input.place, input.showsPeople ? 1 : 0, input.isPublished ? 1 : 0, new Date().toISOString()];
+  const values = [slug, title, input.intro, input.body, input.imageUrl, input.imageAlt, input.place, input.showsPeople ? 1 : 0, input.isPublished ? 1 : 0, new Date().toISOString(), sections];
   if (id === null) {
     const fresh = newId();
     await db
       .prepare(
-        "INSERT INTO website_pages (slug, title, intro, body, image_url, image_alt, place, shows_people, is_published, updated_at, id, position) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM website_pages))",
+        "INSERT INTO website_pages (slug, title, intro, body, image_url, image_alt, place, shows_people, is_published, updated_at, sections, id, position) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '[]'), ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM website_pages))",
       )
       .bind(...values, fresh)
       .run();
@@ -123,7 +135,7 @@ export async function savePage(db: Database, id: string | null, input: PageInput
   }
   const saved = await db
     .prepare(
-      "UPDATE website_pages SET slug = ?, title = ?, intro = ?, body = ?, image_url = ?, image_alt = ?, place = ?, shows_people = ?, is_published = ?, updated_at = ? WHERE id = ? RETURNING id",
+      "UPDATE website_pages SET slug = ?, title = ?, intro = ?, body = ?, image_url = ?, image_alt = ?, place = ?, shows_people = ?, is_published = ?, updated_at = ?, sections = COALESCE(?, sections) WHERE id = ? RETURNING id",
     )
     .bind(...values, id)
     .first<{ id: string }>();
@@ -185,6 +197,8 @@ export interface Person {
   readonly id: string;
   readonly name: string;
   readonly role: string;
+  /** "Teachers". People in the same one are shown together. Empty for none. */
+  readonly team: string;
   readonly bio: string;
   readonly imageUrl: string | null;
   readonly isVisible: boolean;
@@ -194,12 +208,13 @@ interface PersonRow {
   id: string;
   name: string;
   role: string;
+  team: string;
   bio: string;
   image_url: string | null;
   is_visible: number;
 }
 
-const toPerson = (row: PersonRow): Person => ({ id: row.id, name: row.name, role: row.role, bio: row.bio, imageUrl: row.image_url, isVisible: row.is_visible === 1 });
+const toPerson = (row: PersonRow): Person => ({ id: row.id, name: row.name, role: row.role, team: row.team, bio: row.bio, imageUrl: row.image_url, isVisible: row.is_visible === 1 });
 
 export async function listPeople(db: Database, { includeHidden = false }: { includeHidden?: boolean } = {}): Promise<Person[]> {
   const { results } = await db.prepare(`SELECT * FROM website_people ${includeHidden ? "" : "WHERE is_visible = 1"} ORDER BY position, name`).all<PersonRow>();
@@ -207,13 +222,13 @@ export async function listPeople(db: Database, { includeHidden = false }: { incl
 }
 
 export async function savePerson(db: Database, id: string | null, input: Omit<Person, "id">): Promise<boolean> {
-  const values = [input.name.trim(), input.role.trim(), input.bio.trim(), input.imageUrl, input.isVisible ? 1 : 0];
+  const values = [input.name.trim(), input.role.trim(), input.team.trim(), input.bio.trim(), input.imageUrl, input.isVisible ? 1 : 0];
   if (!values[0]) return false;
   const row = await (id === null
     ? db
-        .prepare("INSERT INTO website_people (name, role, bio, image_url, is_visible, id, position) VALUES (?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM website_people)) RETURNING id")
+        .prepare("INSERT INTO website_people (name, role, team, bio, image_url, is_visible, id, position) VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM website_people)) RETURNING id")
         .bind(...values, newId())
-    : db.prepare("UPDATE website_people SET name = ?, role = ?, bio = ?, image_url = ?, is_visible = ? WHERE id = ? RETURNING id").bind(...values, id)
+    : db.prepare("UPDATE website_people SET name = ?, role = ?, team = ?, bio = ?, image_url = ?, is_visible = ? WHERE id = ? RETURNING id").bind(...values, id)
   ).first<{ id: string }>();
   return row !== null;
 }

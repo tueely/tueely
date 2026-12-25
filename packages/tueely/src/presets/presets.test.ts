@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { resolveSite } from "../core/index.js";
+import { createModules, FEATURE_NAMES } from "../features/index.js";
 import { bookings } from "../modules/bookings/index.js";
 import { catalog } from "../modules/catalog/index.js";
 import { enquiries } from "../modules/enquiries/index.js";
-import { restaurant, retail } from "./index.js";
+import { services } from "../modules/services/index.js";
+import { appointments, restaurant, retail, school } from "./index.js";
 
 describe("presets", () => {
   it("give the same module a restaurant's or a shop's words and paths", () => {
@@ -27,8 +29,43 @@ describe("presets", () => {
     expect(shop.settingDefault("catalog.search")).toBe(false);
   });
 
+  it("move all of a module's pages when they move its first one", () => {
+    for (const preset of [appointments(), restaurant(), retail(), school()]) {
+      const { routes } = resolveSite({ site: { name: "Place" }, preset, modules: createModules([...FEATURE_NAMES]) });
+      const moved = routes.filter((route) => route.id.endsWith(".index") && route.path !== route.resolvedPath);
+      const forgotten = moved.flatMap((index) => routes.filter((route) => route.path.startsWith(`${index.path}/`) && route.resolvedPath === route.path));
+      expect(forgotten.map((route) => `${preset.name}: ${route.id}`)).toEqual([]);
+    }
+  });
+
   it("tell search engines what kind of business it is", () => {
     expect(resolveSite({ site: { name: "Café" }, preset: restaurant(), modules: [] }).businessType).toBe("Restaurant");
     expect(resolveSite({ site: { name: "Shop" }, preset: retail(), modules: [] }).businessType).toBe("Store");
+    expect(resolveSite({ site: { name: "Study hall" }, preset: school(), modules: [] }).businessType).toBe("EducationalOrganization");
+  });
+
+  it("give a module the icon that suits the trade, wherever it shows", () => {
+    const icons = (preset?: ReturnType<typeof school>) => {
+      const site = resolveSite({ site: { name: "Place" }, ...(preset ? { preset } : {}), modules: [catalog({ stock: true }), services()], admin: true });
+      return [...site.modules.map((mod) => mod.icon), ...site.adminNav.filter((link) => link.module !== "core").map((link) => link.icon)];
+    };
+    expect(icons()).toEqual(["catalog", "service", "catalog", "stock", "service"]);
+    expect(icons(restaurant())).toEqual(["menu", "service", "menu", "stock", "service"]);
+    expect(icons(school())).toEqual(["catalog", "class", "catalog", "stock", "class"]);
+  });
+
+  it("put a school's programs first, as cards, with a visit to book and a small shop", () => {
+    const place = resolveSite({ site: { name: "Study hall" }, preset: school(), modules: [services(), bookings(), catalog()] });
+    expect(place.nav).toEqual([
+      { href: "/programs", label: "Programs" },
+      { href: "/book", label: "Book a visit" },
+      { href: "/shop", label: "Shop" },
+    ]);
+    expect(place.settingDefault("services.layout")).toBe("cards");
+    // The shop is the same for everyone who has one on the side.
+    const salon = resolveSite({ site: { name: "Salon" }, preset: appointments(), modules: [catalog()] });
+    expect(salon.t("catalog.admin.addItem")).toBe(place.t("catalog.admin.addItem"));
+    expect(place.preset).toBe("school");
+    expect(resolveSite({ site: { name: "Plain" }, modules: [] }).preset).toBeNull();
   });
 });
