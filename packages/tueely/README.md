@@ -1,31 +1,53 @@
 # tueely &mdash; Tueely's SMB & Restaurant NPM Package
 
-Tueely's open-source npm package for restaurants and other small businesses (SMBs): the website, menu or catalogue, online ordering, delivery, bookings, a till and an admin, on Cloudflare Workers, React Router and D1.
+Tueely's open-source npm package for restaurants and other small businesses (SMBs): a finished website, with its menu or catalogue, online ordering, delivery, bookings, events, a blog, a till and an admin, on Cloudflare Workers, React Router and D1. See it at [demo.tuee.ly](https://demo.tuee.ly).
 
 ```bash
 pnpm add tueely
 ```
 
-New site? [Getting started](https://github.com/tueely/tueely/blob/main/docs/GETTING-STARTED.md) has every file it needs, and the steps to a live site: its D1 database and tables, the admin's secrets, and deploying.
+New site? [Getting started](https://github.com/tueely/tueely/blob/main/docs/GETTING-STARTED.md) has every file it needs, and the steps to a live site: its D1 database and tables, the admin's secrets, and deploying. There are no pages to write: a site is its config, its colours, its logo and photos, and a few files that only import.
+
+## Features
+
+Each is a module: `modules: [catalog(), ordering({ till: true }), blog(), website()]`. The owner can switch any of them off and on again in the admin. [Every feature, with its options](https://github.com/tueely/tueely/blob/main/docs/FEATURES.md).
+
+| Import | What it gives a business |
+| --- | --- |
+| `tueely/website` | The home page, a page for visiting, questions and answers, and any page the owner writes |
+| `tueely/catalog` | What it sells: photos, prices, sales, choices, sold out, stock, barcodes, search |
+| `tueely/ordering` | A cart, checkout with Stripe or paying in person, the order board, history and sales; `ordering({ delivery, till })` |
+| `tueely/bookings` | Tables or appointments, with times from the opening hours, and a diary to confirm them |
+| `tueely/services` | What it does, with prices and how long each takes |
+| `tueely/events` | What's on, with sign-up until it's full |
+| `tueely/blog` | Posts from several writers, with review, scheduling and older versions |
+| `tueely/gallery` | Photos the owner uploads |
+| `tueely/reviews` | What customers say, read before it goes up |
+| `tueely/enquiries` | A contact form and, with `enquiries({ quotes: true })`, one to ask for a price, with an inbox |
+| `tueely/loyalty` | A stamp card on a customer's phone |
+| `tueely/jobs` | Open jobs, and applications |
+| `tueely/newsletter` | A list of people who want news |
+| `tueely/insights` | How many people visit and what they look at, without cookies |
+
+Every one has a `/server` entry with its queries (`tueely/blog/server`), for a page of a site's own, and those with something to draw have a `/ui` entry (`tueely/blog/ui`).
+
+## The rest
 
 | Import | What it is |
 | --- | --- |
 | `tueely` | `defineConfig`, `defineModule`, `definePreset`, `resolveSite`, and plain functions for opening hours, contact details, prices and search engines |
-| `tueely/server` | `createTueelyHandler` (also serves `/robots.txt`, `/sitemap.xml` and redirects), `getTueely`, `getSiteData`, `getPageMeta`, staff sign-in |
-| `tueely/ui` | `SiteHeader`, `SiteFooter`, `Price`, `OpenStatus`, `HoursTable`, `ContactDetails`, `Announcement`, `JsonLd`, form fields |
-| `tueely/admin`, `tueely/admin/server` | The admin's page frame and sections, for admin pages of a site's own |
-| `tueely/routes` | `tueelyRoutes(config)` for `app/routes.ts` |
+| `tueely/site`, `tueely/site/server`, `tueely/site/entry-server` | The default root layout, its loader, and the server entry: `app/root.tsx` and `app/entry.server.tsx` pass them on |
+| `tueely/routes` | `tueelyRoutes(config)`: the whole of `app/routes.ts` |
+| `tueely/server` | `createTueelyHandler` (also serves `/robots.txt`, `/sitemap.xml` and redirects), `getTueely`, `getPageMeta`, staff sign-in |
+| `tueely/presets` | `restaurant()`, `retail()`, `appointments()`: words, addresses and defaults for a kind of business |
+| `tueely/features` | `listFeatures()`, `createModules()`: for anything that offers a choice of features |
+| `tueely/ui` | The components the package's pages are made of |
+| `tueely/admin`, `tueely/admin/server` | The admin's page frame, panels and charts, for admin pages of a site's own |
 | `tueely/vite` | `tueely()` Vite plugin |
-| `tueely/catalog` | The catalog module: items, categories, prices and sales, choices such as a size, sold-out, stock, barcodes, search, a page per item |
-| `tueely/catalog/server`, `tueely/catalog/ui` | `listCatalog`, `listFeaturedItems`, `searchCatalog`, `filterCatalog`, `catalogTags`, `tagLabel`, `catalogStructuredData`; `ItemCard` |
-| `tueely/ordering` | Online ordering: cart, checkout with Stripe or pay in person, the order board, history and sales; `ordering({ delivery, till })` |
-| `tueely/ordering/server`, `tueely/ordering/ui` | Orders, payments and sales figures; `AddToCart`, `CartBar` |
-| `tueely/bookings`, `tueely/bookings/server` | Table or appointment requests, and an inbox to confirm them |
-| `tueely/enquiries`, `tueely/enquiries/server` | A contact form and, with `enquiries({ quotes: true })`, a quote form, with an inbox |
-| `tueely/gallery`, `tueely/gallery/server`, `tueely/gallery/ui` | Photos the owner uploads: a gallery page, `PhotoGrid` and `Showcase` |
-| `tueely/presets` | `restaurant()`, `retail()` presets |
-| `tueely/theme.css` | Design tokens |
-| `npx tueely migrations` | Copy module migrations into a site |
+| `tueely/theme.css`, `tueely/themes/*.css` | The design tokens, and ready-made looks: `marigold`, `harbour`, `orchard`, `brick`, `plum`, `rose`, `coal` |
+| `npx tueely migrations`, `npx tueely sample` | Copy module migrations into a site; write a made-up business to fill a new one with |
+
+## A site's details
 
 A site's details go in its config, and the header, footer, pages and search engines all read them from there:
 
@@ -34,6 +56,7 @@ site: {
   name: "Example Café",
   url: "https://example.com",
   description: "Coffee and pastries by the park.",
+  logo: "/logo.svg", // beside the name at the top; also `icon` for the browser tab
   image: "/og.jpg", // the picture in link previews, 1200 × 630
   themeColor: "#1d3f9a", // the browser bar on phones
   contact: {
@@ -47,10 +70,10 @@ admin: true, // the admin at /admin, for the owner and staff
 redirects: { "/menu.html": "/menu" }, // an old site's addresses, sent on for good
 ```
 
-With the admin on, the owner changes opening hours, holidays, settings and the team there, and each module adds its own pages: the catalog, orders, bookings, messages, photos. How staff sign in, and the secrets each way needs, is in [the admin guide](https://github.com/tueely/tueely/blob/main/docs/ADMIN.md). Taking orders, Stripe and the till are in [the ordering guide](https://github.com/tueely/tueely/blob/main/docs/ORDERING.md).
+With the admin on, the owner changes the name, contact details and hours there, along with the look, holidays, settings, the features that are on and the team, and each module adds its own pages. The guides: [the website and its look](https://github.com/tueely/tueely/blob/main/docs/WEBSITE.md), [the blog](https://github.com/tueely/tueely/blob/main/docs/BLOG.md), [the admin and sign-in](https://github.com/tueely/tueely/blob/main/docs/ADMIN.md), [ordering, Stripe and the till](https://github.com/tueely/tueely/blob/main/docs/ORDERING.md).
 
 Needs React 19.2.7+, React Router 8.5+ and Vite 8. Runs on Cloudflare Workers with D1.
 
 Pre-release: anything may change in any 0.x minor version. Source, docs and issues: https://github.com/tueely/tueely
 
-Licence: [MPL-2.0](./LICENSE).
+Licence: [MPL-2.0](./LICENSE). The typefaces and icons have their own, in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).

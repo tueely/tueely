@@ -36,6 +36,9 @@ async function render(url: string, settings: Record<string, unknown> = {}, modul
   return { html: result.html, data: result.data.menu as Awaited<ReturnType<typeof loader>> };
 }
 
+/** The names of the items on the page, in order. */
+const itemNames = (html: string) => [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/gs)].map((match) => match[1]!.replace(/<[^>]+>/g, "").trim());
+
 describe("catalog page", () => {
   it("shows every section and item, with prices, tags and sold-out items", async () => {
     const { html } = await render("https://demo.example/menu");
@@ -58,21 +61,22 @@ describe("catalog page", () => {
 
   it("shows only the items with the chosen tag", async () => {
     const { html } = await render("https://demo.example/menu?tag=spicy");
-    expect(html).toContain("Wings");
-    expect(html).not.toContain("Samosa</h3>");
-    expect(html).not.toContain("Butter chicken</h3>");
+    expect(itemNames(html)).toEqual(["Wings"]);
     expect(html).toMatch(/<a aria-current="page"[^>]*href="\/menu\?tag=spicy"/);
   });
 
   it("shows everything for a tag no item has", async () => {
     const { html, data } = await render("https://demo.example/menu?tag=nothing");
     expect(data.tag).toBeNull();
-    expect(html).toContain("Samosa</h3>");
+    expect(itemNames(html)).toEqual(["Samosa", "Wings", "Butter chicken"]);
   });
 
-  it("leaves out the section bar unless the setting is on", async () => {
-    expect((await render("https://demo.example/menu")).html).not.toContain('aria-label="Sections"');
-    const { html } = await render("https://demo.example/menu", { "catalog.sectionNav": true });
+  it("shows cards without a bar of sections, until the site or its owner asks for the list and the bar", async () => {
+    const before = await render("https://demo.example/menu");
+    expect(before.data.layout).toBe("card");
+    expect(before.html).not.toContain('aria-label="Sections"');
+    const { html, data } = await render("https://demo.example/menu", { "catalog.layout": "list", "catalog.sectionNav": true });
+    expect(data.layout).toBe("row");
     expect(html).toContain('<nav aria-label="Sections"');
     expect(html).toContain('href="#section-1"');
     expect(html).toContain('id="section-2"');

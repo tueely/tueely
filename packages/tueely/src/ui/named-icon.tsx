@@ -1,0 +1,76 @@
+// The icons modules name in their definitions, for the admin's links and the
+// list of features. Kept apart from icons.tsx, because naming one here puts
+// it in every page that draws a named icon.
+import type { IconName } from "../core/index.js";
+import {
+  IconBriefcase,
+  IconCalendarDays,
+  IconChart,
+  IconClipboardList,
+  IconClock,
+  IconFileText,
+  IconGift,
+  IconGlobe,
+  IconHelp,
+  IconHistory,
+  IconHome,
+  IconImage,
+  IconMessageSquare,
+  IconBoxes,
+  IconPackage,
+  IconPalette,
+  IconPerson,
+  IconReceipt,
+  IconScissors,
+  IconSend,
+  IconSettings,
+  IconStar,
+  IconStore,
+  IconSwitch,
+  IconTag,
+  IconTicket,
+  IconTruck,
+  IconUsers,
+  IconUtensils,
+  IconWrite,
+  type IconComponent,
+  type IconProps,
+} from "./icons.js";
+
+const NAMED: Readonly<Record<IconName, IconComponent>> = {
+  home: IconHome,
+  orders: IconClipboardList,
+  till: IconReceipt,
+  delivery: IconTruck,
+  chart: IconChart,
+  catalog: IconPackage,
+  menu: IconUtensils,
+  stock: IconBoxes,
+  calendar: IconCalendarDays,
+  ticket: IconTicket,
+  message: IconMessageSquare,
+  photo: IconImage,
+  write: IconWrite,
+  page: IconFileText,
+  star: IconStar,
+  send: IconSend,
+  briefcase: IconBriefcase,
+  gift: IconGift,
+  service: IconScissors,
+  person: IconPerson,
+  people: IconUsers,
+  clock: IconClock,
+  look: IconPalette,
+  switch: IconSwitch,
+  settings: IconSettings,
+  history: IconHistory,
+  question: IconHelp,
+  globe: IconGlobe,
+  tag: IconTag,
+  store: IconStore,
+};
+
+export function NamedIcon({ name, ...props }: IconProps & { readonly name: IconName }) {
+  const Icon = NAMED[name];
+  return <Icon {...props} />;
+}

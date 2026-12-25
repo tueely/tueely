@@ -5,7 +5,7 @@ import { searchForWorkspaceRoot, type Plugin } from "vite";
 import { PACKAGE_ROOT } from "../node/package-root.js";
 
 const SHARED = ["react", "react-dom", "react-router"];
-const ROUTE_FILES = `${PACKAGE_ROOT}dist${sep}modules${sep}`;
+const PACKAGE_FILES = `${PACKAGE_ROOT}dist${sep}`;
 
 /**
  * Makes the package's pages and components build as part of the client site:
@@ -46,7 +46,7 @@ export function tueely(): Plugin[] {
       enforce: "pre",
       async resolveId(source, importer, options) {
         const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-        if (!resolved || resolved.external || !resolved.id.startsWith(ROUTE_FILES)) return resolved;
+        if (!resolved || resolved.external || !resolved.id.startsWith(PACKAGE_FILES)) return resolved;
         if (!/[/\\]routes[/\\]/.test(resolved.id) || !resolved.id.includes("v=")) return resolved;
         const [file, query = ""] = resolved.id.split("?");
         const rest = query

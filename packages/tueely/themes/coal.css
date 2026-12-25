@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/coal.css
+ * Black and white, with yellow for the sign and buttons.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #161616;
+  --color-muted: #f3f3f2;
+  --color-muted-foreground: #5e5e5c;
+  --color-primary: #ffd400;
+  --color-primary-foreground: #161616;
+  --color-link: #161616;
+  --color-accent: #e6e6e3;
+  --color-accent-foreground: #161616;
+  --color-ink: #161616;
+  --color-ink-foreground: #ffffff;
+  --color-border: #dededb;
+  --color-chart: #b08400;
+  --color-ring: #161616;
+}

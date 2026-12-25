@@ -6,19 +6,30 @@
 // plus server.ts and ui.tsx for a module and server.ts for the admin. A
 // module can use core's public API, never core's internals. A module may
 // import another module only if it lists that module in `requires` or
-// `enhances`. And each folder may only use the outside packages listed for
-// it, so core stays free of React and Node, and the Worker never pulls in
-// Node code.
+// `enhances`. Two folders outside modules/ may use some too: site, whose
+// frame shows what a few modules put there, and features, which lists them
+// all. And each folder may only use the outside packages listed for it, so
+// core stays free of React and Node, and the Worker never pulls in Node
+// code.
+//
+// A module keeps its data to itself too. Its migrations make tables that
+// start with its name, and only its own code and migrations name them. Others
+// ask for the data through its server entry. Everyone may read core's tables,
+// and only core's own code changes them.
 //
 // Tests (*.test.ts) are exempt.
 
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const src = fileURLToPath(new URL("../packages/tueely/src/", import.meta.url));
 
 // area → which other areas it may import, and which outside packages.
+// `modules` names the modules it may import too, or "all" for the index of
+// every one. A module's own list is in its index.ts. `tables` is whose tables
+// it may name besides core's: a module its own, "all" for what fills a database
+// with examples.
 const RULES = {
   root: { areas: ["core"], packages: [] },
   core: { areas: [], packages: [] },
@@ -27,13 +38,21 @@ const RULES = {
   presets: { areas: ["core"], packages: [] },
   admin: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
   module: { areas: ["core", "server", "ui", "admin"], packages: ["react", "react-router"] },
+  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer.
+  site: { areas: ["core", "server", "ui", "admin"], modules: ["newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
+  features: { areas: ["core"], modules: "all", packages: [] },
+  // Example content for a new site: plain data, turned into SQL.
+  samples: { areas: ["core"], packages: [], tables: "all" },
   node: { areas: [], packages: ["node:"] },
   routes: { areas: ["core", "node"], packages: ["node:"] },
   vite: { areas: ["node"], packages: ["vite", "node:"] },
-  cli: { areas: ["core", "node"], packages: ["node:"] },
+  cli: { areas: ["core", "node", "samples"], packages: ["node:"] },
   // Helpers for the package's own tests. Never built or published.
-  testing: { areas: ["core", "server", "node"], packages: ["node:", "react", "react-dom", "react-router"] },
+  testing: { areas: ["core", "server", "node"], packages: ["node:", "react", "react-dom", "react-router"], tables: "all" },
 };
+
+// Where core's tables are changed: its settings, the team, sessions, photos.
+const CORE_CODE = new Set(["core", "server", "admin"]);
 
 // Areas whose files anyone allowed may import directly (internal helpers).
 const OPEN_AREAS = new Set(["node"]);
@@ -43,10 +62,10 @@ const OPEN_AREAS = new Set(["node"]);
 // and sites, as tueely/<module>/server and tueely/<module>/ui.
 const ENTRIES = { module: ["index", "server", "ui"], admin: ["index", "server"] };
 
-export function findProblems(srcDir) {
+export function findProblems(srcDir, migrationsDir = join(srcDir, "../migrations")) {
   const sourceRoot = resolve(srcDir);
   const files = walk(sourceRoot).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file));
-  const problems = [];
+  const { owners, problems } = readMigrations(migrationsDir);
 
   for (const file of files) {
     const from = relative(sourceRoot, file);
@@ -56,9 +75,20 @@ export function findProblems(srcDir) {
       problems.push(`${from}: folder "${area}" has no rule in scripts/check-boundaries.mjs`);
       continue;
     }
-    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : [];
+    const allowedModules = area.startsWith("modules/") ? declaredModules(sourceRoot, area) : (rule.modules ?? []);
+    const code = withoutComments(readFileSync(file, "utf8"));
 
-    for (const specifier of importsOf(readFileSync(file, "utf8"))) {
+    const own = area.startsWith("modules/") ? area.slice("modules/".length) : null;
+    for (const [table, owner] of rule.tables === "all" ? [] : tablesIn(code, owners)) {
+      if (owner === "core") {
+        const changes = new RegExp(`\\b(?:INTO|UPDATE|DELETE FROM)\\s+${table}\\b`).test(code);
+        if (changes && !CORE_CODE.has(area)) problems.push(`${from}: changes ${table}, which only core's own code may do. Use the functions in server/index.ts instead`);
+      } else if (owner !== own) {
+        problems.push(`${from}: uses the table ${table}, which belongs to ${owner}. Ask modules/${owner}/server.ts for it instead`);
+      }
+    }
+
+    for (const specifier of importsOf(code)) {
       if (!specifier.startsWith(".")) {
         const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
         if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
@@ -69,12 +99,12 @@ export function findProblems(srcDir) {
       if (targetArea === area) continue;
 
       const isModule = targetArea.startsWith("modules/");
-      const permitted = isModule ? allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
+      const permitted = isModule ? allowedModules === "all" || allowedModules.includes(targetArea.slice("modules/".length)) : rule.areas.includes(targetArea);
       if (!permitted) {
         problems.push(`${from}: imports ${target}, but ${area} may not depend on ${targetArea}`);
         continue;
       }
-      const entries = (isModule ? ENTRIES.module : ENTRIES[targetArea]) ?? ["index"];
+      const entries = (isModule ? (allowedModules === "all" ? ["index"] : ENTRIES.module) : ENTRIES[targetArea]) ?? ["index"];
       // Imports name the built file, "./ui.js", so a .tsx entry shows here as .ts too.
       const isEntry = entries.some((name) => target === `${targetArea}/${name}.ts`);
       if (!OPEN_AREAS.has(targetArea) && !isEntry) {
@@ -95,6 +125,37 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.a
   console.log(`Boundaries OK (${files.length} files).`);
 }
 
+/** Whose each table is, from the migrations, and the ones that aren't where they should be. */
+function readMigrations(dir) {
+  const files = existsSync(dir) ? walk(resolve(dir)).filter((file) => file.endsWith(".sql")) : [];
+  const migrations = files.sort().map((file) => ({
+    path: relative(resolve(dir), file),
+    module: relative(resolve(dir), file).split("/")[0],
+    sql: readFileSync(file, "utf8").replace(/--.*$/gm, ""),
+  }));
+  const owners = new Map();
+  const problems = [];
+  for (const { path, module, sql } of migrations) {
+    const prefix = `${module.replaceAll("-", "_")}_`;
+    for (const [, table] of sql.matchAll(/\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["`[]?(\w+)/gi)) {
+      owners.set(table, module);
+      if (!table.startsWith(prefix)) problems.push(`migrations/${path}: makes the table ${table}, but the tables of ${module} start with ${prefix}`);
+    }
+  }
+  for (const { path, module, sql } of migrations) {
+    for (const [table, owner] of tablesIn(sql, owners)) {
+      if (owner !== module) problems.push(`migrations/${path}: uses the table ${table}, which belongs to ${owner}`);
+    }
+  }
+  return { owners, problems };
+}
+
+/** The tables a piece of code or SQL names, each with whose it is. */
+function tablesIn(text, owners) {
+  const words = new Set(text.match(/\b[a-z]\w*_\w+\b/gi));
+  return [...owners].filter(([table]) => words.has(table));
+}
+
 function areaOf(path) {
   const parts = path.split("/");
   if (parts.length === 1) return "root";
@@ -110,9 +171,12 @@ function declaredModules(sourceRoot, area) {
   });
 }
 
-function importsOf(source) {
-  // Drop comments first: they're full of example imports.
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+/** Comments are full of example imports. */
+function withoutComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+function importsOf(code) {
   const found = new Set();
   // A specifier has no spaces or commas, so wording that ends in "from" isn't taken for one.
   for (const pattern of [/\bfrom\s*["']([^"'\s,]+)["']/g, /\bimport\s*["']([^"'\s,]+)["']/g, /\bimport\(\s*["']([^"'\s,]+)["']\s*\)/g]) {

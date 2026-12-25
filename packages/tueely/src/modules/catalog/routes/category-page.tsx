@@ -1,6 +1,7 @@
 // One category's own page, for shops with many products: /catalog/:category.
-import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
+import { PageHeader } from "../../../ui/index.js";
 import { AddToCart, CartBar } from "../../ordering/ui.js";
 import { ItemCard } from "../item-card.js";
 import { orderingExtras } from "../ordering-extras.js";
@@ -43,16 +44,10 @@ export default function CategoryPage() {
   const { category, ordering, currency, locale } = data;
   const tagWords = new Map(data.tagWords);
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12">
-      <Link to={data.back.href} className="text-sm text-muted-foreground hover:text-primary">
-        ← {data.back.label}
-      </Link>
-      <header className="mt-3 max-w-2xl">
-        <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{category.name}</h1>
-        {category.description ? <p className="mt-3 text-lg text-muted-foreground">{category.description}</p> : null}
-      </header>
-      {category.items.length === 0 ? <p className="mt-10 text-muted-foreground">{data.words.empty}</p> : null}
-      <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <main className="pb-[clamp(4rem,8vw,8rem)]">
+      <PageHeader title={category.name} intro={category.description} back={data.back} />
+      {category.items.length === 0 ? <p className="site-width text-lg text-muted-foreground">{data.words.empty}</p> : null}
+      <ul className="site-width grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-8">
         {category.items.map((item) => (
           <ItemCard
             key={item.id}
@@ -71,6 +66,7 @@ export default function CategoryPage() {
                   currency={currency}
                   locale={locale}
                   paused={ordering.paused}
+                  look="plus"
                 />
               ) : null
             }

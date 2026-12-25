@@ -7,10 +7,15 @@ export interface PriceProps {
   readonly className?: string;
 }
 
-export function formatPrice(minor: number, currency: string, locale: string): string {
-  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(minor / 10 ** digits);
+/**
+ * "$18.50". With `round`, whole amounts lose their zeros: "$65", for prices
+ * in a sentence. With `whole`, none have cents: "$1,172", for comparing
+ * totals at a glance.
+ */
+export function formatPrice(minor: number, currency: string, locale: string, { round = false, whole = false }: { readonly round?: boolean; readonly whole?: boolean } = {}): string {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency, ...(round ? { trailingZeroDisplay: "stripIfInteger" } : {}) });
+  const amount = minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
+  return whole ? new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount) : format.format(amount);
 }
 
 export function Price({ minor, currency, locale, className }: PriceProps) {

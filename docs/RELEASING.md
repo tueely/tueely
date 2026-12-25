@@ -9,6 +9,8 @@ How a change gets from a pull request into the `tueely` package on npm, and what
 3. When a maintainer merges **Release**, CI **stages** the new version on npm. A staged version exists on npm but nobody can install it.
 4. A maintainer approves it with npm two-factor authentication, and the version goes public.
 
+Once it's public, raise `tueely-released` in `packages/tueely/package.json` to it and empty the lists at the top of `src/features/upgrade.test.ts`. That's the version the next changes are compared with, so an upgrade doesn't surprise a site. Leaving it a while does no harm: it then holds the code to the older release.
+
 Nothing reaches npm without a person approving it with 2FA. A leaked CI token or a compromised dependency can stage a version, but can't make it installable. Every version carries npm provenance, so anyone can check it was built by this repository's CI (`npm audit signatures`).
 
 ---
@@ -117,5 +119,6 @@ A new separate package (`@tueely/<name>`) is only worth it for code that runs so
 | `.github/workflows/release.yml` | Release PR, staged releases, and snapshot staging. The only workflow npm trusts. |
 | `scripts/approve-staged.mjs` | Lists and approves staged versions with 2FA (maintainers) |
 | `scripts/new-module/` | Create a new module inside the package from the files in its `template/` folder |
-| `scripts/check-boundaries.mjs` | Which folders may import which, so the one package stays layered |
+| `scripts/check-boundaries.mjs` | Which folders may import which, and whose tables are whose, so the one package stays layered |
+| `packages/tueely/src/features/upgrade.test.ts` | What a site from the last release may see change: nothing, unless it's listed there with why |
 | `packages/tueely/package.json` | `exports` decides what can be imported; `files` decides what's in the tarball |

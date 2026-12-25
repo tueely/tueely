@@ -2,9 +2,9 @@
 // the totals, and how it was paid, with any change.
 import { useEffect } from "react";
 import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { formatAddress } from "../../../core/index.js";
+import { formatAddress, formatPhone, localeRegion } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { buttonClass, formatPrice, STAFF_PAGE } from "../../../ui/index.js";
+import { buttonClass, formatPrice, IconReceipt, STAFF_PAGE } from "../../../ui/index.js";
 import { getOrderByToken, listPayments, orderingConfig, receiptLabel } from "../server.js";
 
 // Printed on its own, without the site's header and footer.
@@ -20,6 +20,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const money = (minor: number) => formatPrice(minor, currency, locale);
   const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const method = (name: string) => (name === "mobile" ? config.mobileMoneyName : site.t(`ordering.method.${name}`));
+  const paidWith = (kind: string, how: string) => (kind === "refund" ? site.t("ordering.receipt.refunded", { method: how }) : how);
   const totals: Array<{ label: string; value: string; strong?: boolean }> = [{ label: site.t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
   if (order.discountMinor > 0) totals.push({ label: `${site.t("ordering.totals.discount")}${order.discountReason ? ` (${order.discountReason})` : ""}`, value: `−${money(order.discountMinor)}` });
   if (order.deliveryMinor > 0) totals.push({ label: site.t("ordering.totals.delivery"), value: money(order.deliveryMinor) });
@@ -31,7 +32,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     meta: getPageMeta(context, request, { title: site.t("ordering.receipt.title") }),
     business: site.site.name,
     address: site.site.contact?.address ? formatAddress(site.site.contact.address) : null,
-    phone: site.site.contact?.phone ?? null,
+    phone: site.site.contact?.phone ? formatPhone(site.site.contact.phone, localeRegion(locale)) : null,
     header: config.receiptHeader,
     footer: config.receiptFooter || site.t("ordering.receipt.thanks"),
     number: order.receiptNo !== null ? site.t("ordering.receipt.number", { number: receiptLabel(order.receiptNo) }) : site.t("ordering.receipt.order", { code: order.code }),
@@ -45,12 +46,12 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
       quantity: line.quantity,
       unit: money(line.unitPriceMinor),
       total: money(line.lineTotalMinor),
-      refunded: line.refundedQuantity,
+      refunded: line.refundedQuantity > 0 ? site.t("ordering.detail.refundedCount", { count: line.refundedQuantity }) : null,
     })),
     totals,
     payments: payments.map((payment) => ({
       id: payment.id,
-      label: `${payment.kind === "refund" ? `${site.t("ordering.status.refund")}, ` : ""}${method(payment.method)}${payment.reference ? ` ${payment.reference}` : ""}`,
+      label: paidWith(payment.kind, `${method(payment.method)}${payment.reference ? ` ${payment.reference}` : ""}`),
       amount: payment.kind === "refund" ? `−${money(payment.amountMinor)}` : money(payment.amountMinor),
       tendered: payment.tenderedMinor !== null && (payment.changeMinor ?? 0) > 0 ? money(payment.tenderedMinor) : null,
       change: (payment.changeMinor ?? 0) > 0 ? money(payment.changeMinor ?? 0) : null,
@@ -67,75 +68,75 @@ export default function ReceiptPage() {
   useEffect(() => {
     if (data.autoPrint) window.print();
   }, [data.autoPrint]);
+  const rule = <div aria-hidden="true" className="my-4 border-t-2 border-dashed border-foreground/30 print:my-3 print:border-t print:border-black" />;
   return (
-    <main className="mx-auto max-w-sm px-4 py-8 font-mono text-sm text-foreground print:max-w-none print:p-0">
-      <header className="text-center">
-        <p className="text-base font-bold">{data.business}</p>
-        {data.address ? <p>{data.address}</p> : null}
-        {data.phone ? <p>{data.phone}</p> : null}
-        {data.header ? <p className="mt-1 whitespace-pre-line">{data.header}</p> : null}
-      </header>
-      <div className="my-3 border-t border-dashed border-foreground/40" />
-      <p>{data.number}</p>
-      <p>{data.when}</p>
-      {data.servedBy ? <p>{data.servedBy}</p> : null}
-      {data.customer ? <p>{data.customer}</p> : null}
-      <div className="my-3 border-t border-dashed border-foreground/40" />
-      <ul className="flex flex-col gap-1">
-        {data.lines.map((line) => (
-          <li key={line.id}>
-            <div className="flex justify-between gap-2">
-              <span>{line.name}</span>
-              <span>{line.total}</span>
+    <main className="min-h-dvh bg-muted px-4 py-10 print:min-h-0 print:bg-white print:p-0">
+      <article className="receipt-edge type-figures mx-auto max-w-sm bg-card px-7 pb-12 pt-9 text-[0.9375rem] leading-snug text-foreground print:max-w-none print:p-0 print:text-black print:[mask:none]">
+        <header className="grid justify-items-center gap-0.5 text-center">
+          <h1 className="display-md mb-2">{data.business}</h1>
+          {data.address ? <p>{data.address}</p> : null}
+          {data.phone ? <p>{data.phone}</p> : null}
+          {data.header ? <p className="mt-1.5 whitespace-pre-line">{data.header}</p> : null}
+        </header>
+        {rule}
+        <div className="flex flex-wrap justify-between gap-x-4">
+          <p className="font-bold">{data.number}</p>
+          <p>{data.when}</p>
+        </div>
+        {data.servedBy ? <p>{data.servedBy}</p> : null}
+        {data.customer ? <p>{data.customer}</p> : null}
+        {rule}
+        <ul className="grid gap-2.5">
+          {data.lines.map((line) => (
+            <li key={line.id}>
+              <div className="flex justify-between gap-4 font-semibold">
+                <span>{line.name}</span>
+                <span>{line.total}</span>
+              </div>
+              <p className="text-sm opacity-75">
+                {line.quantity} × {line.unit}
+              </p>
+              {line.detail ? <p className="text-sm opacity-75">{line.detail}</p> : null}
+              {line.refunded ? <p className="text-sm font-semibold">{line.refunded}</p> : null}
+            </li>
+          ))}
+        </ul>
+        {rule}
+        <dl className="grid gap-1">
+          {data.totals.map((row) => (
+            <div key={row.label} className={`flex items-baseline justify-between gap-4 ${row.strong ? "mt-1.5 text-xl font-bold" : ""}`}>
+              <dt>{row.label}</dt>
+              <dd>{row.value}</dd>
             </div>
-            <div className="text-xs opacity-70">
-              {line.quantity} × {line.unit}
-              {line.detail ? ` · ${line.detail}` : ""}
-              {line.refunded > 0 ? ` · −${line.refunded}` : ""}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <div className="my-3 border-t border-dashed border-foreground/40" />
-      <dl className="flex flex-col gap-0.5">
-        {data.totals.map((row) => (
-          <div key={row.label} className={`flex justify-between ${row.strong ? "text-base font-bold" : ""}`}>
-            <dt>{row.label}</dt>
-            <dd>{row.value}</dd>
-          </div>
-        ))}
-      </dl>
-      {data.payments.length > 0 ? (
-        <>
-          <div className="my-3 border-t border-dashed border-foreground/40" />
-          <ul className="flex flex-col gap-0.5">
-            {data.payments.map((payment) => (
-              <li key={payment.id}>
-                <div className="flex justify-between gap-2">
-                  <span>{payment.label}</span>
-                  <span>{payment.amount}</span>
-                </div>
-                {payment.tendered ? (
-                  <div className="flex justify-between text-xs">
-                    <span>{data.words.tendered}</span>
-                    <span>{payment.tendered}</span>
-                  </div>
-                ) : null}
-                {payment.change ? (
-                  <div className="flex justify-between text-xs">
-                    <span>{data.words.change}</span>
-                    <span>{payment.change}</span>
-                  </div>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
-      <div className="my-3 border-t border-dashed border-foreground/40" />
-      <p className="whitespace-pre-line text-center">{data.footer}</p>
-      <div className="mt-6 text-center print:hidden">
-        <button type="button" className={buttonClass("secondary", "md")} onClick={() => window.print()}>
+          ))}
+        </dl>
+        {data.payments.length > 0 ? (
+          <>
+            {rule}
+            <dl className="grid gap-1">
+              {data.payments.flatMap((payment) =>
+                [
+                  { label: payment.label, value: payment.amount },
+                  { label: data.words.tendered, value: payment.tendered },
+                  { label: data.words.change, value: payment.change },
+                ].map((row, index) =>
+                  row.value ? (
+                    <div key={`${payment.id}-${index}`} className={`flex justify-between gap-4 ${index > 0 ? "text-sm opacity-75" : ""}`}>
+                      <dt>{row.label}</dt>
+                      <dd>{row.value}</dd>
+                    </div>
+                  ) : null,
+                ),
+              )}
+            </dl>
+          </>
+        ) : null}
+        {rule}
+        <p className="whitespace-pre-line text-center font-semibold">{data.footer}</p>
+      </article>
+      <div className="mt-8 text-center print:hidden">
+        <button type="button" className={buttonClass("primary", "lg")} onClick={() => window.print()}>
+          <IconReceipt className="size-5" />
           {data.words.print}
         </button>
       </div>

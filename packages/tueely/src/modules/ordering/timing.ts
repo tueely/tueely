@@ -56,13 +56,19 @@ export type AsapCheck =
   | { readonly ok: true; readonly readyAt: number }
   | { readonly ok: false; readonly problem: "closed" | "lastOrders" | "window"; readonly window?: OrderWindow };
 
+/**
+ * The openings from yesterday to `days` days on, and the day after that:
+ * one that goes on past midnight, into the hours of the next day, doesn't
+ * end there. Without it a place that's always open would stop taking
+ * orders for the last minutes of every day.
+ */
 function spans(schedule: Schedule, now: number, days: number): Array<{ start: number; end: number }> {
   const from = localDate(now, schedule.timeZone);
   if (!schedule.week) {
-    // Always open: one span from yesterday's start to the end of the last day.
-    return [{ start: zonedTime(addDays(from, -1), 0, schedule.timeZone), end: zonedTime(addDays(from, days), 0, schedule.timeZone) }];
+    // Always open: one span, from yesterday's start.
+    return [{ start: zonedTime(addDays(from, -1), 0, schedule.timeZone), end: zonedTime(addDays(from, days + 1), 0, schedule.timeZone) }];
   }
-  return openingSpans(schedule.week, schedule.timeZone, { from, days, special: schedule.special });
+  return openingSpans(schedule.week, schedule.timeZone, { from, days: days + 1, special: schedule.special });
 }
 
 /** Whether an order can be placed for as soon as possible now, and when it would be ready. */

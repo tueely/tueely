@@ -10,6 +10,7 @@ import {
   deleteTestOrders,
   expireOrder,
   getOrder,
+  listOrders,
   markPaid,
   orderingConfig,
   placeOrder,
@@ -208,6 +209,24 @@ describe("changing orders", () => {
     expect(await getOrder(db, id)).toMatchObject({ refundedMinor: 350, lines: [{ refundedQuantity: 1 }] });
     expect(stockOf("naan")).toBe(2);
     expect(await recordRefund(db, { ...refund, amountMinor: 400, lines: [] }, 350)).toEqual({ ok: false, problem: { key: "ordering.problem.refundAmount", values: { amount: 350 } } });
+  });
+});
+
+describe("finding an order", () => {
+  it("goes by code, name, email or the end of the phone number", async () => {
+    // An address can be longer than D1 looks for with LIKE.
+    const email = "priya.shah.of.the.long.address@a-department.example.edu";
+    const priya = await place({ email });
+    await place({ name: "Sam O'Neil", phone: "416-555-0177" });
+    if (!priya.ok) throw new Error("not placed");
+    const found = async (search: string) => (await listOrders(db, { search })).map((each) => each.customerName);
+    expect(await found(priya.order.code.toLowerCase())).toEqual(["Priya Shah"]);
+    expect(await found("SHAH")).toEqual(["Priya Shah"]);
+    expect(await found(email)).toEqual(["Priya Shah"]);
+    expect(await found("555 0177")).toEqual(["Sam O'Neil"]);
+    expect(await found("o’neil")).toEqual(["Sam O'Neil"]);
+    expect(await found("100%")).toEqual([]);
+    expect(await found("")).toHaveLength(2);
   });
 });
 

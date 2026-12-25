@@ -28,6 +28,12 @@ export interface PageMetaInput {
   readonly path: string;
   /** Default: the site's image. */
   readonly image?: string;
+  /** "article" for something written, such as a post. Default "website". */
+  readonly type?: "website" | "article";
+  /** When a post went up, as an ISO time. */
+  readonly publishedAt?: string;
+  /** The page's RSS feed, "/blog/feed.xml", for readers that follow it. */
+  readonly feed?: string;
 }
 
 /**
@@ -61,7 +67,9 @@ export function pageMetaTags(site: ResolvedSite, origin: string, page: PageMetaI
     { title },
     description ? { name: "description", content: description } : undefined,
     isAbsolute(url) ? { tagName: "link", rel: "canonical", href: url } : undefined,
-    { property: "og:type", content: "website" },
+    { property: "og:type", content: page.type ?? "website" },
+    page.publishedAt ? { property: "article:published_time", content: page.publishedAt } : undefined,
+    page.feed ? { tagName: "link", rel: "alternate", type: "application/rss+xml", title, href: absoluteUrl(origin, page.feed) } : undefined,
     { property: "og:site_name", content: name },
     { property: "og:title", content: page.title ?? name },
     description ? { property: "og:description", content: description } : undefined,
@@ -81,7 +89,8 @@ export function pageMetaTags(site: ResolvedSite, origin: string, page: PageMetaI
  * board and the admin. The Worker serves it on sites with the admin on.
  */
 export function webManifest(site: ResolvedSite): Record<string, unknown> {
-  const { name, description, logo, themeColor } = site.site;
+  const { name, description, themeColor } = site.site;
+  const icon = site.site.icon ?? site.site.logo;
   // The staff's full-screen pages, such as the till, then the admin.
   const areas = new Map(site.routes.map((route) => [route.id, route.area]));
   const shortcuts = [
@@ -97,7 +106,7 @@ export function webManifest(site: ResolvedSite): Record<string, unknown> {
     scope: "/",
     display: "standalone",
     ...(themeColor ? { theme_color: themeColor, background_color: "#ffffff" } : {}),
-    ...(logo ? { icons: [logo.toLowerCase().endsWith(".svg") ? { src: logo, sizes: "any", type: "image/svg+xml" } : { src: logo }] } : {}),
+    ...(icon ? { icons: [icon.toLowerCase().endsWith(".svg") ? { src: icon, sizes: "any", type: "image/svg+xml" } : { src: icon }] } : {}),
     ...(shortcuts.length > 0 ? { shortcuts } : {}),
   };
 }

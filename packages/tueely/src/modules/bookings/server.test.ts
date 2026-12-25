@@ -131,7 +131,8 @@ describe("the booking page", () => {
   it("offers the days and times, and takes a request", async () => {
     const page = await renderPage(context, routes, "https://demo.example/book");
     if (page instanceof Response) throw new Error("expected a page");
-    expect(page.html).toContain(">Tomorrow</option>");
+    expect(page.html).toMatch(/<input type="radio"[^>]*name="date"[^>]*value="2026-12-23"/);
+    expect(page.html).toMatch(/<input type="radio"[^>]*name="time"[^>]*value="1140"/);
     const sent = await post(fields);
     if (sent instanceof Response) throw new Error("expected a page");
     expect(sent.actionData).toMatchObject({ ok: true, message: expect.stringContaining("2 people on Wednesday, December 23, 7:00 p.m.") });

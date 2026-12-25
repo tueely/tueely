@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canManageRole, checkRolePermissions, defaultRolePermissions, permissionsFor, type PermissionDefinition } from "./permissions.js";
+import { canManageRole, checkRolePermissions, defaultRolePermissions, permissionsFor, storedRole, type PermissionDefinition } from "./permissions.js";
 
 const all = new Map<string, PermissionDefinition>([
   ["ordering.board", { label: "x", roles: ["manager", "staff"] }],
@@ -19,7 +19,22 @@ describe("permissions", () => {
       manager: ["ordering.board", "ordering.refunds"],
       staff: ["ordering.board"],
       driver: ["ordering.deliver"],
+      editor: [],
+      writer: [],
     });
+  });
+
+  it("keeps the newer roles beside the least trusted old one, so an older release gives less access", () => {
+    expect(storedRole("editor")).toEqual({ role: "driver", level: "editor" });
+    expect(storedRole("writer")).toEqual({ role: "driver", level: "writer" });
+    expect(storedRole("manager")).toEqual({ role: "manager", level: null });
+  });
+
+  it("lets people manage only roles below their own", () => {
+    expect(canManageRole("manager", "editor")).toBe(true);
+    expect(canManageRole("editor", "writer")).toBe(true);
+    expect(canManageRole("writer", "editor")).toBe(false);
+    expect(canManageRole("editor", "editor")).toBe(false);
   });
 
   it("uses what the owner chose for a role, and only that", () => {

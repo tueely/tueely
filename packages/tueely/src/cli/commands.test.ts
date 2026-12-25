@@ -3,8 +3,15 @@ import { helpText, parseCommand } from "./commands.js";
 
 describe("parseCommand", () => {
   it("only checks migrations when requested", () => {
-    expect(parseCommand(["migrations"])).toEqual({ command: "migrations", checkOnly: false });
-    expect(parseCommand(["migrations", "--check"])).toEqual({ command: "migrations", checkOnly: true });
+    expect(parseCommand(["migrations"])).toMatchObject({ command: "migrations", checkOnly: false });
+    expect(parseCommand(["migrations", "--check"])).toMatchObject({ command: "migrations", checkOnly: true });
+  });
+
+  it("empties a database only when asked to", () => {
+    expect(parseCommand(["sample"])).toMatchObject({ command: "sample", out: null, replace: false });
+    expect(parseCommand(["sample", "--out", "seed/sample.sql", "--replace"])).toMatchObject({ out: "seed/sample.sql", replace: true });
+    expect(() => parseCommand(["sample", "--repalce"])).toThrow(/--repalce.*sample/);
+    expect(() => parseCommand(["migrations", "--replace"])).toThrow(/--replace/);
   });
 
   it("rejects a typo instead of silently switching to copy mode", () => {
@@ -17,13 +24,13 @@ describe("parseCommand", () => {
   });
 
   it("leaves unknown commands for the caller to report", () => {
-    expect(parseCommand(["migration", "--check"])).toEqual({ command: "migration", checkOnly: false });
-    expect(parseCommand(["--check", "migrations"])).toEqual({ command: "--check", checkOnly: false });
+    expect(parseCommand(["migration", "--check"])).toMatchObject({ command: "migration", checkOnly: false });
+    expect(parseCommand(["--check", "migrations"])).toMatchObject({ command: "--check", checkOnly: false });
   });
 
   it("leaves unbuilt commands for the caller to report", () => {
-    expect(parseCommand(["new", "acme"])).toEqual({ command: "new", checkOnly: false });
-    expect(parseCommand(["doctor", "--fix"])).toEqual({ command: "doctor", checkOnly: false });
+    expect(parseCommand(["new", "acme"])).toMatchObject({ command: "new", checkOnly: false });
+    expect(parseCommand(["doctor", "--fix"])).toMatchObject({ command: "doctor", checkOnly: false });
   });
 });
 

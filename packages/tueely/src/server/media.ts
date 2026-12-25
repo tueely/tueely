@@ -102,6 +102,11 @@ export async function readImageField(
   return { ok: false, problem: "url" };
 }
 
+/** What was wrong with a photo, in the site's words. */
+export function photoProblem(tueely: Pick<TueelyServerContext, "site">, problem: "type" | "size" | "url"): string {
+  return tueely.site.t(`core.photo.${problem === "url" ? "address" : problem}`);
+}
+
 function mediaBucket(tueely: TueelyServerContext): MediaBucket | null {
   const bucket = tueely.env.MEDIA as MediaBucket | undefined;
   return bucket && typeof bucket.put === "function" ? bucket : null;

@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/harbour.css
+ * Clear blue on white, with navy for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #101d2e;
+  --color-muted: #eef3f7;
+  --color-muted-foreground: #526173;
+  --color-primary: #1f5fd6;
+  --color-primary-foreground: #ffffff;
+  --color-link: #1b54bf;
+  --color-accent: #d3e3fb;
+  --color-accent-foreground: #123a80;
+  --color-ink: #0f2138;
+  --color-ink-foreground: #eef5ff;
+  --color-border: #d7e0e8;
+  --color-chart: #1f5fd6;
+  --color-ring: #1b54bf;
+}

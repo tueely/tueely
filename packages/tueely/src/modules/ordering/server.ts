@@ -69,7 +69,7 @@ export { releaseCheckout, settleStalePayments, settleStalePaymentsLater, UNPAID_
 export type { UnpaidCheckout } from "./payments.js";
 export { createCheckoutSession, expireCheckoutSession, getCheckoutSession, refundPayment, StripeError, stripeForm, stripeKeys, verifyStripeSignature } from "./stripe.js";
 export type { CheckoutSession, StripeKeys, StripeLine } from "./stripe.js";
-export { directionsUrl, paymentText, problemText, whenText } from "./text.js";
+export { aroundText, directionsUrl, dueText, paymentText, problemText, whenText } from "./text.js";
 export { checkPayments, collectOrder, discountAmount, listCollectable, recordSale, refundInPerson, TILL_METHODS } from "./till.js";
 export type { SaleInput, SaleResult, TillLineInput, TillMethod, TillPaymentInput, TillRefundInput } from "./till.js";
 export { asap, buildSlots, isValidScheduledTime, leadMinutes, withinWindows } from "./timing.js";

@@ -1,6 +1,6 @@
 # The admin and staff sign-in
 
-The admin is where a business's own people change their site and run their day: the catalog and stock, orders, bookings, messages, photos, opening hours, settings and the team. It's part of the package, not a module ([why](ARCHITECTURE.md#the-admin-is-not-a-module)). Every module adds its own pages and links to it.
+The admin is where a business's own people change their site and run their day: the catalog and stock, orders, bookings, messages, pages and posts, photos, opening hours, how the site looks, which features are on, and the team. It's part of the package, not a module ([why](ARCHITECTURE.md#the-admin-is-not-a-module)). Every module adds its own pages and links to it.
 
 It's off until a site turns it on. Without it, a site has no admin or staff pages at all, and nothing to sign in to.
 
@@ -16,34 +16,22 @@ export default defineConfig({
 
 With it on, the site gains `/admin` and its pages, the sign-in page at `/admin/sign-in`, uploaded photos at `/media/…`, and the full-screen staff pages modules add, such as the till at `/till` and the driver's page at `/driver`. Every admin and staff page is kept out of caches and search engines.
 
-Admin and staff pages draw their own frame, so the site's root layout leaves out its header and footer on them. The same layout can show the owner's announcement:
-
-```tsx
-// app/root.tsx
-import { Outlet } from "react-router";
-import { getSiteData } from "tueely/server";
-import { Announcement, SiteFooter, SiteHeader, useIsStaffPage } from "tueely/ui";
-import type { Route } from "./+types/root";
-
-export async function loader({ context, request }: Route.LoaderArgs) {
-  return getSiteData(context, request);
-}
-
-export default function App({ loaderData }: Route.ComponentProps) {
-  const { site, nav, announcement } = loaderData;
-  const staffPage = useIsStaffPage();
-  return (
-    <>
-      {staffPage ? null : <Announcement text={announcement} />}
-      {staffPage ? null : <SiteHeader site={site} nav={nav} />}
-      <Outlet />
-      {staffPage ? null : <SiteFooter site={site} />}
-    </>
-  );
-}
-```
-
 Then `tueely migrations` copies the admin's tables (`core_staff`, `core_sessions` and others) into the site with the modules' own, ready to apply.
+
+Admin and staff pages draw their own frame, in the site's colours. The root layout from `tueely/site` leaves the site's header and footer out on them. A site with [a root of its own](WEBSITE.md#a-frame-of-a-sites-own) does the same by asking `useIsStaffPage()`.
+
+## Finding the way around
+
+The sidebar groups the pages by what they're for: day to day, selling, the website, customers, and managing the place. Each person sees only what their role may open, and only for features that are on. `Ctrl K` (`⌘K` on a Mac) opens a search over all of it. On a phone the sidebar is a menu, and tables turn into lists.
+
+![The admin's home page: eight things that need an answer, the day's figures, a chart of two weeks' sales and the best sellers](images/admin.webp)
+
+The home page answers "what needs me now?". From the top, it shows:
+
+- **What's left to set up:** an address, opening hours, a logo, something to sell. It goes once everything's done.
+- **What needs an answer:** new orders, deliveries to make, booking requests, messages, posts waiting to be published, new reviews and job applications, each with its count.
+- **Figures:** sales today and this week against the week before, visits, who's booked today, a chart of two weeks' sales. Each module adds its own, for the people allowed to see them.
+- **What's next:** the coming bookings and events, and what sells best.
 
 ## Ways to sign in
 
@@ -81,9 +69,13 @@ Sessions are a random token in a cookie (`__Host-tueely_session` over https). Th
 | Role | Is |
 | --- | --- |
 | Owner | Everyone in `ADMIN_EMAILS`, and the `OWNER_PIN`. Can do everything, always. |
-| Manager | Runs the place: the catalog, hours, settings, refunds, reports. |
+| Manager | Runs the place: what's sold, hours, settings, refunds, reports and the website. |
+| Editor | Runs the website: pages, posts, events, reviews and photos. Sees no orders and no money. |
 | Staff | Takes and makes orders, answers bookings and messages. |
+| Writer | Writes posts, which an editor or a manager publishes. Sees nothing else. |
 | Driver | Sees the deliveries and marks them delivered. |
+
+People can give a role to those below their own, never to themselves or above. How posts pass from a writer to the site is in [Writing posts](BLOG.md#who-can-do-what).
 
 Each module lists what it lets people do, and the roles that can do it by default:
 
@@ -95,34 +87,43 @@ permissions: {
 
 On the team page the owner can change which role may do what. The admin's links and pages follow those choices, and every admin page checks the permission again on the server with `requireStaff(context, request, "bookings.manage")`.
 
+Four permissions belong to the owner alone until they give them to a role: the team, the business's details, switching features on and off, and seeing what each item costs the business.
+
 ## What the owner can change
 
 | Page | What |
 | --- | --- |
+| Look | One of the ready-made looks or a brand colour, the corners, and the logo, with a preview. [More](WEBSITE.md#what-the-owner-can-change) |
+| Business details | The name, what it says under it, phone, email, address, and links such as Instagram. The header, footer, contact page and search engines all follow. |
 | Hours | The week's opening hours, and special days: a holiday closed, Christmas Eve until 3 p.m. The config's hours are the starting point. |
+| Features | Switch parts of the site on and off. Their pages and links go at once and nothing is deleted. [More](FEATURES.md#switching-a-feature-off) |
 | Settings | Every module's settings with a label: tax, delivery fees, how far ahead people can book, the announcement at the top of the site. Each is checked before it's saved. |
 | Team | Who can sign in, their role, PINs, and what each role may do |
-| Activity | Who changed what, and when: prices, refunds, discounts, pauses |
-| Each module's pages | The catalog, stock, orders, bookings, messages, photos |
+| Activity | Who changed what, and when: prices, refunds, discounts, posts, pages, pauses |
+| Each module's pages | The catalog, stock, orders, bookings, messages, the home page and other pages, posts, events, photos and [the rest](FEATURES.md) |
+
+The config stays the starting point for all of it: what the owner saves is kept in the database and wins, and most pages have a way back to what the site was built with.
 
 ### Text on the site's own pages
 
-A site's own pages, such as its home page, can let the owner change their words too. Give the site a small module of its own (`package: "."`, so its files are found in the site's folder) with a setting for each piece of text:
+The home page and any page the owner adds are edited in the admin, under Pages. A page a developer wrote can let the owner change its words too. Give the site a small module of its own (`package: "."`, so its files are found in the site's folder) with a setting for each piece of text:
 
 ```ts
-// modules/home.ts in the site
-export const home = defineModule({
-  name: "home",
+// modules/press.ts in the site
+import { defineModule } from "tueely";
+
+export const press = defineModule({
+  name: "press",
   package: ".",
   settings: {
-    "home.headline": { default: "Fresh every day", label: "home.setting.headline", input: { kind: "text", maxLength: 90 } },
+    "press.headline": { default: "Photos and facts for articles", label: "press.setting.headline", input: { kind: "text", maxLength: 90 } },
   },
-  vocabulary: { "home.title": "Home page", "home.setting.headline": "Headline" },
+  vocabulary: { "press.title": "Press page", "press.setting.headline": "Headline" },
 });
 ```
 
-The setting appears on the admin's settings page under "Home page". The home page's loader reads it with `getTueely(context).settings.get("home.headline")`.
+Add `press` to the config's `modules`. The setting appears on the admin's settings page under "Press page", and the page's loader reads it with `getTueely(context).settings.get("press.headline")`.
 
 ## Photos
 
-Photos uploaded in the admin (catalog items, the gallery) are kept in an R2 bucket bound as `MEDIA`, up to 8 MB each. Without one, they're kept in the D1 database, up to 1.5 MB each, which suits a small catalog. Only JPEG, PNG, WebP and AVIF are accepted, checked by their contents rather than their names.
+Photos uploaded in the admin (catalog items, posts, pages, events, the gallery, the logo) are kept in an R2 bucket bound as `MEDIA`, up to 8 MB each. Without one, they're kept in the D1 database, up to 1.5 MB each, which suits a small site. The browser makes a large photo smaller before it's sent, so one straight from a phone fits either way. Only JPEG, PNG, WebP and AVIF are accepted, checked by their contents rather than their names.

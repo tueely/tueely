@@ -1,7 +1,7 @@
 // The team page's changes: adding people, their roles and PINs, and what
 // each role may do. Every change is checked against who is making it and
 // written to the activity log.
-import { canManageRole, checkRolePermissions, isStaffRole, type RolePermissions, type StaffRole } from "../core/index.js";
+import { canManageRole, checkRolePermissions, isStaffRole, permissionsFor, storedRole, type AdjustableRole, type RolePermissions, type StaffRole } from "../core/index.js";
 import { activityStatement } from "./activity.js";
 import type { TueelyServerContext } from "./context.js";
 import { newId } from "./crypto.js";
@@ -25,8 +25,8 @@ export type TeamResult = { readonly ok: true } | { readonly ok: false; readonly 
 export async function listTeam(tueely: TueelyServerContext): Promise<TeamMember[]> {
   const { results } = await tueely.db
     .prepare(
-      "SELECT id, name, email, role, pin_hash IS NOT NULL AS has_pin, is_active, last_seen_at FROM core_staff " +
-        "ORDER BY is_active DESC, CASE role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'staff' THEN 2 ELSE 3 END, name",
+      "SELECT id, name, email, COALESCE(level, role) AS role, pin_hash IS NOT NULL AS has_pin, is_active, last_seen_at FROM core_staff " +
+        "ORDER BY is_active DESC, CASE COALESCE(level, role) WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'editor' THEN 2 WHEN 'staff' THEN 3 WHEN 'writer' THEN 4 ELSE 5 END, name",
     )
     .all<{ id: string; name: string; email: string | null; role: StaffRole; has_pin: number; is_active: number; last_seen_at: string | null }>();
   return results.map((row) => ({
@@ -59,10 +59,11 @@ export async function addTeamMember(tueely: TueelyServerContext, actor: StaffMem
 
   const id = newId();
   const { db, site } = tueely;
+  const stored = storedRole(input.role);
   await db.batch([
     db
-      .prepare("INSERT INTO core_staff (id, name, email, role, pin_hash) VALUES (?, ?, ?, ?, ?)")
-      .bind(id, name, email?.value ?? null, input.role, pin?.value ?? null),
+      .prepare("INSERT INTO core_staff (id, name, email, role, level, pin_hash) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(id, name, email?.value ?? null, stored.role, stored.level, pin?.value ?? null),
     activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.added", { name, role: site.t(`core.role.${input.role}`) }) }),
   ]);
   return { ok: true, id };
@@ -87,10 +88,11 @@ export async function updateTeamMember(
   const { db, site } = tueely;
   const newEmail = email?.value ?? null;
   const signOut = changes.role !== member.row.role || newEmail !== member.row.email;
+  const stored = storedRole(changes.role);
   await db.batch([
     db
-      .prepare("UPDATE core_staff SET name = ?, email = ?, role = ?, updated_at = ? WHERE id = ?")
-      .bind(name, newEmail, changes.role, new Date().toISOString(), id),
+      .prepare("UPDATE core_staff SET name = ?, email = ?, role = ?, level = ?, updated_at = ? WHERE id = ?")
+      .bind(name, newEmail, stored.role, stored.level, new Date().toISOString(), id),
     ...(signOut ? [endSessionsOf(tueely, id)] : []),
     activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.changed", { name, role: site.t(`core.role.${changes.role}`) }) }),
   ]);
@@ -141,10 +143,23 @@ export async function removeTeamMember(tueely: TueelyServerContext, actor: Staff
 /**
  * Saves what each role may do, or goes back to the defaults (null). Only
  * permissions that exist are kept. Applies on everyone's next request.
+ *
+ * The team page doesn't show permissions of features that are switched off,
+ * so those stay as they were, ready for when the feature comes back.
  */
 export async function saveRolePermissions(tueely: TueelyServerContext, actor: StaffMember, chosen: RolePermissions | null): Promise<void> {
-  const value = chosen ? checkRolePermissions(chosen, tueely.site.permissions) : {};
-  await tueely.settings.set("core.permissions", value);
+  const { site, settings } = tueely;
+  const value: Partial<Record<AdjustableRole, readonly string[]>> = chosen ? { ...checkRolePermissions(chosen, site.permissions) } : {};
+  const all = site.whole.permissions;
+  const hidden = [...all.keys()].filter((key) => !site.permissions.has(key));
+  if (hidden.length > 0) {
+    const before = checkRolePermissions(await settings.get("core.permissions"), all);
+    for (const role of Object.keys(value) as AdjustableRole[]) {
+      const had = permissionsFor(role, all, before);
+      value[role] = [...(value[role] ?? []), ...hidden.filter((key) => had.has(key))];
+    }
+  }
+  await settings.set("core.permissions", value);
   await activityStatement(tueely.db, { actor: actor.name, module: "core", summary: tueely.site.t("core.activity.permissions") }).run();
 }
 

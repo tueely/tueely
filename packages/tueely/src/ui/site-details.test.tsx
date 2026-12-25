@@ -19,13 +19,14 @@ describe("OpenStatus", () => {
     const html = renderToStaticMarkup(<OpenStatus status={hours.status} />);
     expect(html).toContain(">Open now</span>");
     expect(html).toContain(">until 2:30 p.m.</span>");
-    expect(html).toContain("bg-primary");
+    // The dot is green only while it's open, and says nothing to a screen reader.
+    expect(html).toMatch(/<span aria-hidden="true" class="[^"]*bg-success/);
   });
 
-  it("leaves out the detail when there is none", () => {
+  it("says closed without a green dot, and leaves out the detail when there is none", () => {
     const html = renderToStaticMarkup(<OpenStatus status={{ open: false, label: "Closed now", detail: null }} />);
-    expect(html).toContain("bg-muted-foreground");
-    expect(html).not.toContain("·");
+    expect(html.replace(/<[^>]+>/g, "")).toBe("Closed now");
+    expect(html).not.toContain("bg-success");
   });
 });
 
@@ -34,7 +35,8 @@ describe("HoursTable", () => {
     const html = renderToStaticMarkup(<HoursTable hours={hours} />);
     expect(html).toContain('<caption class="sr-only">Opening hours</caption>');
     expect(html.match(/<tr/g)).toHaveLength(7);
-    expect(html).toContain('<tr aria-current="date"><th scope="row" class="py-1 pr-6 text-left align-top font-semibold text-foreground">Tuesday</th>');
+    expect(html.match(/aria-current/g)).toHaveLength(1);
+    expect(html).toMatch(/<tr aria-current="date"[^>]*><th scope="row"[^>]*>Tuesday<\/th>/);
     expect(html).toContain('<span class="block">Closed</span>');
     expect(html).toContain('<span class="block">11:30 a.m. – 2:30 p.m.</span><span class="block">5:00 p.m. – 10:00 p.m.</span>');
   });

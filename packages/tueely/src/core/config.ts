@@ -1,4 +1,5 @@
 // Client's tueely.config.ts export. resolveSite(config) turns it into a ResolvedSite.
+import { withBusiness, type BusinessDetails, type SocialLink } from "./business.js";
 import type { ContactInfo } from "./contact.js";
 import {
   ADMIN_LAYOUT_FILE,
@@ -10,7 +11,7 @@ import {
   CORE_VOCABULARY,
 } from "./core-module.js";
 import { parseOpeningHours, type OpeningHours, type WeeklyHours } from "./hours.js";
-import type { AdminNavLink, ModuleDefinition, ModuleRoute, RouteArea, SettingDefinition } from "./module.js";
+import type { AdminNavLink, ModuleDefinition, ModuleRoute, NavPlace, RouteArea, SettingDefinition } from "./module.js";
 import { ADJUSTABLE_ROLES, type AdjustableRole, type PermissionDefinition } from "./permissions.js";
 import type { PresetDefinition } from "./preset.js";
 import { createTranslator, mergeVocabulary, type Translate, type Vocabulary } from "./vocabulary.js";
@@ -23,6 +24,8 @@ export interface SiteInfo {
   readonly description?: string;
   /** Path or URL of the logo, e.g. "/logo.svg" (files in the client's public/ folder). */
   readonly logo?: string;
+  /** Path or URL of the small picture in the browser's tab and on a home screen: square, best as SVG. Default: the logo. */
+  readonly icon?: string;
   /** Picture shown when a link to the site is shared, e.g. "/og.jpg". 1200 × 630 pixels suits every app. */
   readonly image?: string;
   /** The address the site is served at, e.g. "https://example.com". Links in the sitemap and in link previews use it. */
@@ -35,6 +38,8 @@ export interface SiteInfo {
   readonly timezone?: string;
   /** Address, phone and email. */
   readonly contact?: ContactInfo;
+  /** Where else the business is online, for the footer: [{ label: "Instagram", href: "https://…" }]. */
+  readonly links?: readonly SocialLink[];
   /** Opening hours, e.g. { tue: "11:30-14:30, 17:00-22:00", mon: "closed" }. A day left out is closed. */
   readonly hours?: OpeningHours;
   /** What search engines are told the business is: a schema.org type such as "Restaurant" or "Bakery". Default: the preset's, else "LocalBusiness". */
@@ -46,6 +51,8 @@ export interface SiteInfo {
 export interface NavLink {
   readonly href: string;
   readonly label: string;
+  /** "footer" keeps it out of the menu at the top. Default "header". */
+  readonly place?: NavPlace;
 }
 
 /** Ways staff sign in to the admin. See docs/ADMIN.md in tueely/tueely for the secrets each one needs. */
@@ -138,6 +145,8 @@ export interface ResolvedSite {
   readonly routes: readonly ResolvedRoute[];
   /** The main navigation: module links, after the site's `nav` function. */
   readonly nav: readonly NavLink[];
+  /** What visitors come to do, most important first: order, book. From the enabled modules. */
+  readonly actions: readonly NavLink[];
   /** The schema.org type of the business: the site's, else the preset's, else "LocalBusiness". */
   readonly businessType: string;
   /** The site's opening hours, checked and parsed. null when the config has none. */
@@ -160,23 +169,43 @@ export interface ResolvedSite {
   readonly t: Translate;
   /**
    * The URL of a route, e.g. href("catalog.index") gives "/menu". Parameters
-   * fill in the path: href("ordering.status", { token }) gives "/order/abc".
+   * fill in the path: href("ordering.order", { token }) gives "/order/abc".
    */
   href(routeId: string, params?: Readonly<Record<string, string>>): string;
   /** Whether a route is enabled: its module is, and it's not an admin page on a site without the admin. */
   hasRoute(routeId: string): boolean;
+  /**
+   * Whether a link someone wrote, such as "/reservations" in an answer, goes
+   * to a page of a feature that's switched off. Any other address is taken to
+   * be there: a page of the site's own, a file, another site.
+   */
+  isOff(href: string): boolean;
   /** The default value of a setting, before any change the owner made in the admin. */
   settingDefault<T = unknown>(key: string): T | undefined;
+  /** The site with every module in its config on. The same object when none is switched off. */
+  readonly whole: ResolvedSite;
+  /**
+   * The site as it is with these modules switched off, as the owner does on
+   * the Features page: no pages, links, settings or permissions of theirs,
+   * nor of modules that can't work without them.
+   */
+  without(moduleNames: readonly string[]): ResolvedSite;
+  /** The site with everything the owner changed in the admin: features off, and the business's details. */
+  adjust(changes: { readonly off?: readonly string[]; readonly business?: BusinessDetails }): ResolvedSite;
 }
 
 /** Checks a site config and works out everything the package needs from it. */
 export function resolveSite(config: SiteConfig): ResolvedSite {
+  return resolve(config, new Set(), null);
+}
+
+function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSite | null): ResolvedSite {
   const byName = new Map<string, ModuleDefinition>();
   for (const mod of config.modules) {
     if (byName.has(mod.name)) {
       throw new Error(`Module "${mod.name}" is listed twice in the site config.`);
     }
-    byName.set(mod.name, mod);
+    if (!off.has(mod.name)) byName.set(mod.name, mod);
   }
 
   for (const mod of byName.values()) {
@@ -266,8 +295,12 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
     : [];
 
   const defaultNav: NavLink[] = modules.flatMap((mod) =>
-    (mod.nav ?? []).filter((link) => routeById.has(link.route)).map((link) => ({ href: href(link.route), label: t(link.label) })),
+    (mod.nav ?? []).filter((link) => routeById.has(link.route)).map((link) => ({ href: href(link.route), label: t(link.label), ...(link.place === "footer" ? { place: link.place } : {}) })),
   );
+
+  const offered = modules.flatMap(({ action }) => (action && routeById.has(action.route) ? [action] : []));
+  const doing = offered.filter((action) => action.standIn === undefined);
+  const actions: NavLink[] = (doing.length > 0 ? doing : [...offered].sort((a, b) => (a.standIn ?? 0) - (b.standIn ?? 0))).map((action) => ({ href: href(action.route), label: t(action.label) }));
 
   const site = { locale: "en-CA", currency: "CAD", timezone: "America/Toronto", ...config.site };
   checkSiteInfo(site);
@@ -285,11 +318,30 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
 
   const redirects = resolveRedirects(config.redirects ?? {}, routes);
 
-  return Object.freeze({
+  // Each set of changes is worked out once, then kept until a few newer ones have come.
+  const variants = new Map<string, ResolvedSite>();
+  const adjust: ResolvedSite["adjust"] = ({ off: names = [], business = {} }) => {
+    if (whole) return whole.adjust({ off: names, business });
+    const gone = withDependents(config.modules, names);
+    const info = withBusiness(config.site, business);
+    if (gone.size === 0 && info === config.site) return resolved;
+    const key = JSON.stringify([[...gone].sort(), info === config.site ? null : info]);
+    let variant = variants.get(key);
+    if (!variant) {
+      variant = resolve(info === config.site ? config : { ...config, site: info }, gone, resolved);
+      const [oldest] = variants.keys();
+      if (variants.size >= 8 && oldest !== undefined) variants.delete(oldest);
+      variants.set(key, variant);
+    }
+    return variant;
+  };
+
+  const resolved: ResolvedSite = Object.freeze({
     site,
     modules,
     routes,
     nav: config.nav ? config.nav(defaultNav) : defaultNav,
+    actions,
     businessType: site.businessType ?? config.preset?.businessType ?? "LocalBusiness",
     openingHours: site.hours ? parseOpeningHours(site.hours) : null,
     sitemapPaths,
@@ -302,8 +354,38 @@ export function resolveSite(config: SiteConfig): ResolvedSite {
     t,
     href,
     hasRoute: (routeId: string) => routeById.has(routeId),
+    isOff: (href: string) => {
+      const path = href.replace(/[?#].*$/, "");
+      return whole !== null && isAt(path, whole.routes) && !isAt(path, routes);
+    },
     settingDefault: <T>(key: string) => settingDefaults[key] as T | undefined,
+    get whole() {
+      return whole ?? resolved;
+    },
+    without: (names: readonly string[]) => adjust({ off: names }),
+    adjust,
   });
+  return resolved;
+}
+
+/** Whether a path is one of these pages': "/menu/mains" is "menu/:category"'s. One that starts with a parameter is left out, because any path would be its. */
+function isAt(path: string, routes: readonly ResolvedRoute[]): boolean {
+  const parts = trimSlashes(path).split("/");
+  return routes.some(({ resolvedPath }) => {
+    const own = resolvedPath.split("/");
+    if (!path.startsWith("/") || /^([:*]|$)/.test(resolvedPath)) return false;
+    return own.at(-1) === "*" ? own.slice(0, -1).every((part, index) => part === parts[index]) : own.length === parts.length && own.every((part, index) => part.startsWith(":") || part === parts[index]);
+  });
+}
+
+/** The named modules that are in the config, with every module that requires one of them. */
+function withDependents(modules: readonly ModuleDefinition[], names: readonly string[]): Set<string> {
+  const gone = new Set(modules.map((mod) => mod.name).filter((name) => names.includes(name)));
+  for (let size = -1; size !== gone.size; ) {
+    size = gone.size;
+    for (const mod of modules) if (mod.requires?.some((required) => gone.has(required))) gone.add(mod.name);
+  }
+  return gone;
 }
 
 /** Checks the config's redirects: each from a path to a path or full URL, and none from a page the site has. */
