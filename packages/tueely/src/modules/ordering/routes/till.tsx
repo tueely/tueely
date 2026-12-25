@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { EmptyState, fillWords, StaffScreen, wordsFor } from "../../../admin/index.js";
 import { staffScreen } from "../../../admin/server.js";
-import { addDays, currencyDigits, localDate, parseAmount, zonedTime } from "../../../core/index.js";
+import { addDays, currencyDigits, dateFormat, localDate, parseAmount, zonedTime } from "../../../core/index.js";
 import { getTueely, requireStaff } from "../../../server/index.js";
 import {
   Badge,
@@ -31,6 +31,7 @@ import {
   STAFF_PAGE,
 } from "../../../ui/index.js";
 import { listTillItems } from "../../catalog/server.js";
+import { matchesSearch, searchTerms } from "../../catalog/ui.js";
 import { Stepper } from "../cart-panel.js";
 import { computeTotals, cashSuggestions } from "../pricing.js";
 import {
@@ -154,7 +155,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     recent: recent.map((order) => ({
       id: order.id,
       label: order.receiptNo !== null ? receiptLabel(order.receiptNo) : order.code,
-      when: new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: timezone }).format(new Date(order.paidAt ?? order.createdAt)),
+      when: dateFormat(locale, { timeStyle: "short", timeZone: timezone }).format(new Date(order.paidAt ?? order.createdAt)),
       totalMinor: order.totalMinor,
       refundableMinor: order.paidMinor - order.refundedMinor,
       subtotalMinor: order.subtotalMinor,
@@ -350,7 +351,8 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
     const text = search.trim().toLowerCase();
     // Typing looks through everything, whichever category is open.
     if (!text) return data.items.filter((item) => !category || item.category === category).slice(0, 60);
-    return data.items.filter((item) => item.name.toLowerCase().includes(text) || item.codes.some((code) => code.toLowerCase() === text)).slice(0, 60);
+    const terms = searchTerms(text);
+    return data.items.filter((item) => (terms.length > 0 && matchesSearch([item.name], terms)) || item.codes.some((code) => code.toLowerCase() === text)).slice(0, 60);
   }, [search, category, data.items]);
 
   const add = (line: Omit<SaleLine, "key" | "quantity">, quantity = 1) =>

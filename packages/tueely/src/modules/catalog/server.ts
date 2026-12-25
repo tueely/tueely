@@ -4,6 +4,7 @@
 import type { Database } from "../../server/index.js";
 import { listOptionGroups, type OptionGroup } from "./options.js";
 import { matchesSearch, searchTerms } from "./search.js";
+import { readSellers, type Seller } from "./sellers.js";
 import { parseTags } from "./tags.js";
 
 export { catalogStructuredData, itemStructuredData } from "./structured-data.js";
@@ -14,6 +15,8 @@ export { orderingExtras } from "./ordering-extras.js";
 export type { OrderingExtras } from "./ordering-extras.js";
 export type { ChosenOption, Option, OptionGroup, PricedChoice } from "./options.js";
 export { matchesSearch, searchTerms } from "./search.js";
+export { itemLayout } from "./layout.js";
+export type { Seller } from "./sellers.js";
 export {
   adjustStock,
   countLowStock,
@@ -217,6 +220,8 @@ export async function getCategoryPage(
 
 export interface CatalogItemPage {
   readonly item: CatalogItem;
+  /** Other shops that sell it. */
+  readonly sellers: readonly Seller[];
   readonly category: { readonly id: string; readonly name: string; readonly slug: string | null } | null;
   readonly groups: readonly OptionGroup[];
 }
@@ -224,14 +229,15 @@ export interface CatalogItemPage {
 /** One visible item by its address (its slug, else its id), with its category and choices. */
 export async function getItemPage(db: Database, key: string): Promise<CatalogItemPage | null> {
   const row = await db
-    .prepare(`SELECT ${ITEM_COLUMNS}, c.name AS category_name, c.slug AS category_slug ${VISIBLE_ITEMS} AND (i.slug = ?1 OR i.id = ?1)`)
+    .prepare(`SELECT ${ITEM_COLUMNS}, i.sellers, c.name AS category_name, c.slug AS category_slug ${VISIBLE_ITEMS} AND (i.slug = ?1 OR i.id = ?1)`)
     .bind(key)
-    .first<ItemRow & { category_name: string | null; category_slug: string | null }>();
+    .first<ItemRow & { sellers: string | null; category_name: string | null; category_slug: string | null }>();
   if (!row) return null;
   const item = toItem(row);
   const groups = (await listOptionGroups(db, [item.id])).get(item.id) ?? [];
   return {
     item,
+    sellers: readSellers(row.sellers),
     category: item.categoryId && row.category_name ? { id: item.categoryId, name: row.category_name, slug: row.category_slug } : null,
     groups,
   };
@@ -281,6 +287,7 @@ export interface OrderableItem {
   /** Its category's hours, "11:00" to "15:00", when it can only be ordered then. */
   readonly availableFrom: string | null;
   readonly availableUntil: string | null;
+  readonly categoryId: string | null;
   readonly categoryName: string | null;
   readonly groups: readonly OptionGroup[];
 }
@@ -301,6 +308,7 @@ interface OrderableRow {
   sku: string | null;
   brand: string | null;
   unit_label: string | null;
+  category_id: string | null;
   category_visible: number | null;
   category_name: string | null;
   is_taxable: number | null;
@@ -310,7 +318,7 @@ interface OrderableRow {
 
 const ORDERABLE_SELECT =
   "SELECT i.id, i.name, i.price_minor, i.is_visible, i.is_orderable, i.is_sold_out, i.is_archived, i.stock_count, i.max_per_order, " +
-  "i.cost_minor, i.bin_location, i.barcode, i.sku, i.brand, i.unit_label, c.is_visible AS category_visible, c.name AS category_name, " +
+  "i.cost_minor, i.bin_location, i.barcode, i.sku, i.brand, i.unit_label, i.category_id, c.is_visible AS category_visible, c.name AS category_name, " +
   "c.is_taxable, c.available_from, c.available_until FROM catalog_items i LEFT JOIN catalog_categories c ON c.id = i.category_id";
 
 /** The items with these ids, with everything needed to price and check an order. Ids not found are left out. */
@@ -368,6 +376,7 @@ function toOrderable(row: OrderableRow, groups: readonly OptionGroup[]): Orderab
     unitLabel: row.unit_label,
     availableFrom: row.available_from,
     availableUntil: row.available_until,
+    categoryId: row.category_id,
     categoryName: row.category_name,
     groups,
   };

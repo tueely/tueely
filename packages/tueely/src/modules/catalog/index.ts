@@ -57,12 +57,13 @@ export function catalog(options: CatalogOptions = {}) {
       },
       "catalog.layout": {
         default: "cards",
-        description: "How the catalog's page lists its items: cards with big photos, or a list with small ones.",
+        description: "How items are listed: cards with big photos, covers that show all of each photo, or a list with small ones.",
         label: "catalog.setting.layout",
         input: {
           kind: "choice",
           choices: [
             { value: "cards", label: "catalog.setting.layout.cards" },
+            { value: "covers", label: "catalog.setting.layout.covers" },
             { value: "list", label: "catalog.setting.layout.list" },
           ],
         },
@@ -108,6 +109,8 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.clearSearch": "Show everything",
       "catalog.wasPrice": "Was {price}",
       "catalog.onlyLeft": "Only {count} left",
+      "catalog.alsoSoldBy": "Also sold by {shops}.",
+      "catalog.buyAt": "Buy it at {shop}",
       "catalog.back": "Back to {title}",
       "catalog.notFound": "We couldn't find that. It may have been taken off.",
       // Words for tags on items. A tag without words here shows as itself: "chef-special" as "Chef special".
@@ -121,6 +124,7 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.setting.showPrices": "Show prices on the site",
       "catalog.setting.layout": "How items are listed",
       "catalog.setting.layout.cards": "Cards with big photos",
+      "catalog.setting.layout.covers": "Covers, never cropped",
       "catalog.setting.layout.list": "A list with small photos",
       "catalog.setting.sectionNav": "Show a bar of category links that stays at the top while scrolling",
       "catalog.setting.search": "Show a search box",
@@ -215,6 +219,13 @@ export function catalog(options: CatalogOptions = {}) {
       "catalog.field.availableUntil": "Until",
       "catalog.field.availableHint": "Such as 11:00 to 15:00 for lunch. Leave both empty for whenever you're open.",
 
+      "catalog.sellers.title": "Other shops that sell it",
+      "catalog.sellers.about": "Its page links to them. For a book that's also with a bookseller, or anything you don't sell online yourself.",
+      "catalog.sellers.name": "The shop's name",
+      "catalog.sellers.url": "Its page there, starting with https://",
+      "catalog.sellers.add": "Add a shop",
+      "catalog.sellers.bad": "Give each shop a name and a whole address, starting with https://.",
+
       "catalog.options.title": "Choices",
       "catalog.options.hint": "Such as a size, or extras. People pick from each group when they order.",
       "catalog.options.group": "Group, such as \"Size\"",
@@ -286,7 +297,7 @@ export function catalog(options: CatalogOptions = {}) {
     },
     routes,
     nav: [{ route: "catalog.index", label: "catalog.title" }],
-    action: { route: "catalog.index", label: "catalog.action", standIn: 1 },
+    action: { route: "catalog.index", label: "catalog.action", standIn: 1, isReady: hasItems },
     adminNav: [
       { route: "catalog.admin", label: "catalog.admin.title", description: "catalog.admin.about", permission: "catalog.availability", group: "sell", icon: "catalog" },
       ...(options.stock
@@ -306,16 +317,17 @@ export function catalog(options: CatalogOptions = {}) {
   });
 }
 
+// Visible items whose category is visible too, as the pages show them.
+const SHOWN = "FROM catalog_items i LEFT JOIN catalog_categories c ON c.id = i.category_id WHERE i.is_visible = 1 AND i.is_archived = 0 AND (c.id IS NULL OR c.is_visible = 1)";
+
+/** Whether there's anything to see yet, so to order too. */
+export const hasItems = async ({ db }: { readonly db: Database }): Promise<boolean> => (await db.prepare(`SELECT 1 AS found ${SHOWN} LIMIT 1`).first()) !== null;
+
 /** With item pages: every visible category's and item's page. */
 async function sitemapPaths(db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string): Promise<ListedPage[]> {
   const [categories, items] = await Promise.all([
     db.prepare("SELECT coalesce(slug, id) AS key, name FROM catalog_categories WHERE is_visible = 1 ORDER BY position, name").all<{ key: string; name: string }>(),
-    db
-      .prepare(
-        "SELECT coalesce(i.slug, i.id) AS key, i.name FROM catalog_items i LEFT JOIN catalog_categories c ON c.id = i.category_id " +
-          "WHERE i.is_visible = 1 AND i.is_archived = 0 AND (c.id IS NULL OR c.is_visible = 1) ORDER BY i.position, i.name LIMIT 45000",
-      )
-      .all<{ key: string; name: string }>(),
+    db.prepare(`SELECT coalesce(i.slug, i.id) AS key, i.name ${SHOWN} ORDER BY i.position, i.name LIMIT 45000`).all<{ key: string; name: string }>(),
   ]);
   return [
     ...categories.results.map((row) => ({ path: href("catalog.category", { category: row.key }), title: row.name })),

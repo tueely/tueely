@@ -3,7 +3,7 @@
 import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
 import { Badge, buttonClass, formatPrice, PageHeader } from "../../../ui/index.js";
-import { guestHashOf, listGuestOrders, whenText } from "../server.js";
+import { customerStatusText, guestHashOf, listGuestOrders, whenText } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const { db, site } = getTueely(context);
@@ -23,7 +23,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       href: site.href("ordering.order", { token: order.token }),
       when: whenText(site, order.createdAt, now),
       total: formatPrice(order.totalMinor, currency, locale),
-      status: site.t(order.status === "completed" ? `ordering.customerStatus.completed.${order.fulfillment}` : `ordering.customerStatus.${order.status}`),
+      status: customerStatusText(site, order),
       closed: order.status === "cancelled",
       isLive: order.status !== "cancelled" && order.status !== "completed",
     })),

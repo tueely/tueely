@@ -7,6 +7,7 @@ export { geocode, normalizeAddress, quoteDelivery } from "./geocode.js";
 export type { DeliveryQuote, Place } from "./geocode.js";
 export {
   advanceOrder,
+  canFollow,
   cancelOrder,
   cashUp,
   countNewOrders,
@@ -31,11 +32,14 @@ export {
   placeOrder,
   priceCart,
   promiseTime,
+  quoteShipping,
   readCartInput,
   receiptLabel,
   recordRefund,
   salesFigures,
+  sendOrder,
   setStripeSession,
+  setTracking,
   toOrder,
   withLines,
 } from "./orders.js";
@@ -60,16 +64,20 @@ export type {
   Problem,
   RefundInput,
   SalesFigures,
+  ShippingQuote,
 } from "./orders.js";
 export { cashSuggestions, computeTotals, deliveryFee, distanceKm, taxInside, taxOnTop, tipForPercent } from "./pricing.js";
-export type { DeliveryPricing, PricedLine, PricingSettings, Totals } from "./pricing.js";
+export type { DeliveryPricing, PricedLine, PricingSettings, ShippingCharge, Totals } from "./pricing.js";
+export { CARRIERS, countriesFor, dependsOnRegion, MOST_RATES, NO_SHIPPING, ratesFor, readShipping, readShipTo, readTracking, shippingFee, shipToChoices, trackingText } from "./shipping.js";
+export type { AddressPart, Carrier, ShippingPlan, ShippingRate, ShipToChoices, Tracking } from "./shipping.js";
 export { ACTIVE_STATUSES, isCancellable, nextStatuses, ORDER_STATUSES, progressSteps, SALE_STATUSES } from "./status.js";
 export type { Channel, Fulfillment, OrderStatus } from "./status.js";
-export { releaseCheckout, settleStalePayments, settleStalePaymentsLater, UNPAID_MINUTES } from "./payments.js";
+export { mailAboutOrder, mailAboutPaidOrder, mailAboutParcel } from "./mail.js";
+export { releaseCheckout, settlePaid, settleStalePayments, settleStalePaymentsLater, UNPAID_MINUTES } from "./payments.js";
 export type { UnpaidCheckout } from "./payments.js";
 export { createCheckoutSession, expireCheckoutSession, getCheckoutSession, refundPayment, StripeError, stripeForm, stripeKeys, verifyStripeSignature } from "./stripe.js";
 export type { CheckoutSession, StripeKeys, StripeLine } from "./stripe.js";
-export { aroundText, directionsUrl, dueText, paymentText, problemText, whenText } from "./text.js";
+export { addressText, aroundText, customerStatusText, directionsUrl, dueText, shippingText, paymentText, problemText, sinceText, statusText, whenText } from "./text.js";
 export { checkPayments, collectOrder, discountAmount, listCollectable, recordSale, refundInPerson, TILL_METHODS } from "./till.js";
 export type { SaleInput, SaleResult, TillLineInput, TillMethod, TillPaymentInput, TillRefundInput } from "./till.js";
 export { asap, buildSlots, isValidScheduledTime, leadMinutes, withinWindows } from "./timing.js";

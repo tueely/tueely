@@ -1,14 +1,15 @@
 // The customer's own page for an order, at the secret address they were
-// sent to: where it's got to, when it'll be ready, and what's in it. It
-// checks again every 20 seconds while the order is being worked on.
+// sent to: where it's got to, when it'll be ready or how to follow it, and
+// what's in it. It checks again every 20 seconds while the order is being
+// worked on.
 import { useEffect } from "react";
 import { Link, useLoaderData, useRevalidator, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { wordsFor } from "../../../admin/index.js";
-import { formatAddress, formatPhone, localeRegion, mapSearchUrl, phoneHref } from "../../../core/index.js";
-import { getPageMeta, getTueely } from "../../../server/index.js";
-import { Badge, buttonClass, formatPrice, IconMapPin, IconReceipt, MoreLink } from "../../../ui/index.js";
+import { formatAddress, formatDate, formatPhone, localDate, localeRegion, mapSearchUrl, phoneHref } from "../../../core/index.js";
+import { getPageMeta, getTueely, isMailSent } from "../../../server/index.js";
+import { Badge, buttonClass, formatPrice, IconMapPin, IconReceipt, IconTruck, MoreLink } from "../../../ui/index.js";
 import { useCart } from "../cart.js";
-import { aroundText, getCheckoutSession, getOrderByToken, markPaid, orderingConfig, progressSteps, stripeKeys, whenText, type OrderWithLines } from "../server.js";
+import { addressText, aroundText, customerStatusText, getCheckoutSession, getOrderByToken, orderingConfig, progressSteps, settlePaid, shippingText, stripeKeys, trackingText, whenText, type OrderWithLines } from "../server.js";
 import { TotalsList, type TotalRow } from "../totals-list.js";
 
 const WORDS = [
@@ -20,6 +21,7 @@ const WORDS = [
   "ordering.order.confirming",
   "ordering.order.notPaid",
   "ordering.order.cancelledNote",
+  "ordering.order.follow",
   "ordering.detail.directions",
   "ordering.mine.title",
 ] as const;
@@ -38,7 +40,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     try {
       const session = await getCheckoutSession(keys, sessionId);
       if (session.payment_status === "paid" && session.metadata.order_id === order.id) {
-        await markPaid(db, order.id, { paymentIntent: session.payment_intent, sessionId: session.id, amountMinor: session.amount_total ?? order.totalMinor });
+        await settlePaid(tueely, order.id, { paymentIntent: session.payment_intent, sessionId: session.id, amountMinor: session.amount_total ?? order.totalMinor });
         order = (await getOrderByToken(db, order.token)) ?? order;
       }
     } catch (error) {
@@ -51,12 +53,13 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const money = (minor: number) => formatPrice(minor, currency, locale);
   const now = Date.now();
   const contact = site.site.contact;
-  const statusKey = order.status === "completed" ? `ordering.customerStatus.completed.${order.fulfillment}` : `ordering.customerStatus.${order.status}`;
   const steps = progressSteps(order.fulfillment);
   const reached = steps.indexOf(order.status);
 
   const isLive = order.status === "pending_payment" || order.status === "new" || order.status === "accepted" || order.status === "ready" || order.status === "out_for_delivery";
-  const place = order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : contact?.address ? formatAddress(contact.address) : null;
+  const isSent = order.fulfillment === "shipping";
+  const isBrought = isSent || order.fulfillment === "delivery";
+  const place = isBrought ? addressText(site, order) : contact?.address ? formatAddress(contact.address) : null;
   const payment =
     order.refundedMinor > 0
       ? site.t("ordering.order.refunded", { amount: money(order.refundedMinor) })
@@ -67,9 +70,24 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
           : null;
   const facts = [
     { label: site.t("ordering.order.placed"), text: whenText(site, order.createdAt, now) },
-    place ? { label: site.t(order.fulfillment === "delivery" ? "ordering.order.deliverTo" : "ordering.order.pickupFrom"), text: place } : null,
+    place ? { label: site.t(isSent ? "ordering.order.sendTo" : isBrought ? "ordering.order.deliverTo" : "ordering.order.pickupFrom"), text: place } : null,
+    isSent ? { label: site.t("ordering.order.sendBy"), text: shippingText(order) ?? "" } : null,
+    order.tracking?.carrier || order.tracking?.number ? { label: site.t("ordering.tracking.carrier"), text: trackingText(order.tracking) } : null,
     payment ? { label: site.t("ordering.field.payment"), text: payment } : null,
   ];
+
+  /** When it'll be there or ready, or for a parcel when it left. */
+  const promise = async () => {
+    if (isSent) {
+      if (order.status === "completed" && order.completedAt) {
+        const left = localDate(Date.parse(order.completedAt), site.site.timezone);
+        return left === localDate(now, site.site.timezone) ? site.t("ordering.order.leftToday") : site.t("ordering.order.leftOn", { date: formatDate(left, locale) });
+      }
+      return isLive && order.status !== "pending_payment" && (await isMailSent(tueely, "ordering.sent")) ? site.t("ordering.order.willSend") : null;
+    }
+    const isComing = order.status === "new" || order.status === "accepted" || order.status === "out_for_delivery" || order.status === "pending_payment";
+    return order.promisedAt && isComing ? site.t(isBrought ? "ordering.order.arrivingAt" : "ordering.order.readyAt", { time: aroundText(site, order.promisedAt, now) }) : null;
+  };
 
   return {
     meta: getPageMeta(context, request, { title: site.t("ordering.order.title", { code: order.code }) }),
@@ -79,16 +97,18 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     title: site.t("ordering.order.title", { code: order.code }),
     thanks: site.t("ordering.order.thanks", { name: order.customerName.split(" ")[0] ?? order.customerName }),
     status: order.status,
-    statusText: site.t(statusKey),
-    steps: order.status === "cancelled" || order.status === "expired" || order.channel === "counter" ? [] : steps.map((step, index) => ({ label: site.t(step === "completed" ? `ordering.customerStatus.completed.${order.fulfillment}` : `ordering.customerStatus.${step}`), done: index <= reached, isNow: index === reached })),
-    promise:
-      order.promisedAt && (order.status === "new" || order.status === "accepted" || order.status === "out_for_delivery" || order.status === "pending_payment")
-        ? site.t(order.fulfillment === "delivery" ? "ordering.order.arrivingAt" : "ordering.order.readyAt", { time: aroundText(site, order.promisedAt, now) })
-        : null,
+    statusText: customerStatusText(site, order),
+    steps:
+      order.status === "cancelled" || order.status === "expired" || order.channel === "counter"
+        ? []
+        : steps.map((step, index) => ({ label: customerStatusText(site, { status: step, fulfillment: order.fulfillment }), done: index <= reached, isNow: index === reached })),
+    promise: await promise(),
+    // Where the courier says it is. Once a delivery is at the door there's nothing left to follow.
+    followHref: order.tracking?.url && (isSent ? order.status === "completed" : isLive) ? order.tracking.url : null,
     facts: facts.filter((fact) => fact !== null),
     directions: order.fulfillment === "pickup" && isLive && contact?.address ? mapSearchUrl(contact.address) : null,
     cancelReason: order.cancelReason ? site.t("ordering.order.reason", { reason: order.cancelReason }) : null,
-    questions: contact?.phone ? { text: site.t("ordering.order.questions", { phone: formatPhone(contact.phone, localeRegion(locale)) }), href: phoneHref(contact.phone) } : null,
+    questions: contact?.phone ? { text: site.t("ordering.order.questions", { phone: formatPhone(contact.phone, localeRegion(locale)) }), href: phoneHref(contact.phone, localeRegion(locale)) } : null,
     lines: order.lines.map((line) => ({ id: line.id, name: line.name, quantity: line.quantity, options: line.options.map((option) => option.name).join(", "), notes: line.notes, total: money(line.lineTotalMinor) })),
     totals: totalsOf(order, money, site.t, config.taxLabel),
     isTest: order.isTest,
@@ -102,7 +122,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
 function totalsOf(order: OrderWithLines, money: (minor: number) => string, t: (key: string, values?: Record<string, string | number>) => string, taxLabel: string) {
   const rows: TotalRow[] = [{ label: t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
   if (order.discountMinor > 0) rows.push({ label: t("ordering.totals.discount"), value: `−${money(order.discountMinor)}` });
-  if (order.deliveryMinor > 0) rows.push({ label: t("ordering.totals.delivery"), value: money(order.deliveryMinor) });
+  if (order.deliveryMinor > 0) rows.push({ label: t(order.shipping ? "ordering.totals.shipping" : "ordering.totals.delivery"), value: money(order.deliveryMinor) });
   if (order.taxMinor > 0) rows.push({ label: t(order.taxIncluded ? "ordering.totals.taxIncluded" : "ordering.totals.tax", { label: taxLabel }), value: money(order.taxMinor) });
   if (order.tipMinor > 0) rows.push({ label: t("ordering.totals.tip"), value: money(order.tipMinor) });
   rows.push({ label: t("ordering.totals.total"), value: money(order.totalMinor), strong: true });
@@ -134,7 +154,7 @@ export default function OrderStatusPage() {
   return (
     <main className="pb-20 pt-6 sm:pt-10 lg:pb-28">
       <div className="site-width grid gap-12">
-        <section className={`rounded-card p-6 sm:p-10 lg:p-12 ${closed ? "bg-muted" : "bg-primary text-primary-foreground"}`}>
+        <section className={`rounded-card p-6 sm:p-10 lg:p-12 ${closed ? "bg-muted" : "tone-brand"}`}>
           <p className="type-figures flex flex-wrap items-center gap-x-4 gap-y-2 font-semibold">
             {data.title}
             {data.isTest ? <Badge>{w["ordering.order.test"]}</Badge> : null}
@@ -151,14 +171,20 @@ export default function OrderStatusPage() {
             ) : null}
           </div>
           {data.steps.length > 0 ? (
-            <ol aria-label={w["ordering.order.steps"]} className="mt-8 grid grid-cols-4 gap-1.5 sm:mt-10 sm:gap-2.5">
+            <ol aria-label={w["ordering.order.steps"]} className="mt-8 grid auto-cols-fr grid-flow-col gap-1.5 sm:mt-10 sm:gap-2.5">
               {data.steps.map((step) => (
-                <li key={step.label} aria-current={step.isNow ? "step" : undefined} className={`grid content-start gap-2.5 text-[0.8125rem] leading-snug sm:text-[0.9375rem] ${step.done ? "font-bold" : "opacity-65"}`}>
-                  <span aria-hidden="true" className={`h-2 rounded-full ${step.done ? "bg-ink" : "bg-ink/20"}`} />
+                <li key={step.label} aria-current={step.isNow ? "step" : undefined} className={`grid content-start gap-2.5 text-[0.8125rem] leading-snug sm:text-[0.9375rem] ${step.done ? "font-bold" : ""}`}>
+                  <span aria-hidden="true" className={`h-2 rounded-full ${step.done ? "bg-current" : "bg-current/30"}`} />
                   {step.label}
                 </li>
               ))}
             </ol>
+          ) : null}
+          {data.followHref ? (
+            <a href={data.followHref} target="_blank" rel="noopener" className={`${buttonClass("primary", "lg")} mt-8 sm:mt-10`}>
+              <IconTruck className="size-5" />
+              {w["ordering.order.follow"]}
+            </a>
           ) : null}
         </section>
 

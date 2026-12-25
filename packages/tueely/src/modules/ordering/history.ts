@@ -1,8 +1,9 @@
 // The order history's filters, read from the page's address, for the page
 // and its spreadsheet download alike.
-import { addDays, localDate, toCsv, zonedTime, type ResolvedSite } from "../../core/index.js";
+import { addDays, dateFormat, localDate, toCsv, zonedTime, type ResolvedSite } from "../../core/index.js";
 import type { OrderFilter, OrderWithLines } from "./orders.js";
-import { paymentText } from "./text.js";
+import { trackingText } from "./shipping.js";
+import { addressText, paymentText, shippingText, statusText } from "./text.js";
 
 export const RANGES = ["today", "yesterday", "7d", "30d", "90d", "all"] as const;
 export type Range = (typeof RANGES)[number];
@@ -58,8 +59,10 @@ export function historyFilter(query: HistoryQuery, timeZone: string, limit: numb
 /** Orders as a spreadsheet, one row per order. Money as plain numbers in the currency. */
 export function ordersCsv(site: ResolvedSite, orders: readonly OrderWithLines[], { digits, taxLabel }: { digits: number; taxLabel: string }): string {
   const { timezone } = site.site;
-  const when = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const when = dateFormat("sv-SE", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   const amount = (minor: number) => Number((minor / 10 ** digits).toFixed(digits));
+  // Only where orders are sent: what a courier's website asks for, to bring over in one go.
+  const isSending = site.hasRoute("ordering.shipping");
   const header = [
     site.t("ordering.history.when"),
     site.t("ordering.history.order"),
@@ -82,13 +85,14 @@ export function ordersCsv(site: ResolvedSite, orders: readonly OrderWithLines[],
     site.t("ordering.field.payment"),
     site.t("ordering.field.staff"),
     site.t("ordering.board.test"),
+    ...(isSending ? [site.t("ordering.field.address"), site.t("ordering.order.sendBy"), site.t("ordering.tracking.number")] : []),
   ];
   const rows = orders.map((order) => [
     when.format(new Date(order.createdAt)),
     order.code,
     order.receiptNo ?? "",
     site.t(`ordering.history.channel.${order.channel}`),
-    site.t(`ordering.status.${order.status}`),
+    statusText(site, order),
     site.t(`ordering.fulfillment.${order.fulfillment}`),
     order.customerName,
     order.customerPhone ?? "",
@@ -105,6 +109,7 @@ export function ordersCsv(site: ResolvedSite, orders: readonly OrderWithLines[],
     paymentText(site, order),
     order.staffLabel ?? "",
     order.isTest ? site.t("ordering.board.test") : "",
+    ...(isSending ? [addressText(site, order) ?? "", shippingText(order) ?? "", trackingText(order.tracking)] : []),
   ]);
   return toCsv([header, ...rows]);
 }

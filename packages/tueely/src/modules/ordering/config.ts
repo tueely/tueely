@@ -3,6 +3,7 @@ import type { TueelyServerContext } from "../../server/index.js";
 import { getSiteHours } from "../../server/index.js";
 import type { OrderingOptions } from "./index.js";
 import type { PricingSettings } from "./pricing.js";
+import { countriesFor, readShipping, type ShippingPlan } from "./shipping.js";
 import { stripeKeys } from "./stripe.js";
 import type { Schedule, TimingSettings } from "./timing.js";
 
@@ -25,6 +26,8 @@ export interface OrderingConfig {
   readonly options: OrderingOptions;
   readonly pickup: boolean;
   readonly delivery: boolean;
+  /** Sending orders by post or courier. null while there's nowhere to send them, or no card payment: a parcel is paid for before it goes. */
+  readonly shipping: ShippingPlan | null;
   readonly paused: boolean;
   readonly pauseMessage: string;
   /** Card payment online: the setting is on and Stripe's keys are set. */
@@ -83,6 +86,7 @@ export async function orderingConfig(tueely: TueelyServerContext): Promise<Order
       get("ordering.deliveryMinimumMinor", 0),
       get("ordering.deliveryRadiusKm", 5),
       get<unknown>("ordering.storeLocation", null),
+      get<unknown>("ordering.shipping", null),
       get("ordering.codePrefix", "A"),
       get("ordering.taxLabel", "Tax"),
       get("ordering.checkoutNote", ""),
@@ -118,6 +122,7 @@ export async function orderingConfig(tueely: TueelyServerContext): Promise<Order
     deliveryMinimumMinor,
     deliveryRadiusKm,
     location,
+    shippingPlan,
     codePrefix,
     taxLabel,
     checkoutNote,
@@ -130,15 +135,18 @@ export async function orderingConfig(tueely: TueelyServerContext): Promise<Order
   const pickup = pickupOn;
   const delivery = options.delivery === true && deliveryOn && store !== null;
   const payOnline = payOnlineOn && stripeKeys(tueely.env).secretKey !== null;
+  const plan = readShipping(options.shipping === true ? shippingPlan : null);
+  const shipping = plan.on && payOnline && countriesFor(plan).length > 0 ? plan : null;
   return {
     options,
     pickup,
     delivery,
+    shipping,
     paused,
     pauseMessage,
     payOnline,
     payInStore,
-    accepting: !paused && (pickup || delivery) && (payOnline || payInStore),
+    accepting: !paused && (((pickup || delivery) && (payOnline || payInStore)) || shipping !== null),
     timing: { prepMinutes, busyMinutes, slotMinutes, scheduleDays, lastOrderMinutes, deliveryHandoffMinutes, deliveryMinutesPerKm },
     pricing: {
       taxRate,

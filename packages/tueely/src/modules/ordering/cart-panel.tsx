@@ -1,8 +1,9 @@
 // The cart in the site's frame: a button in the header, the panel it opens,
 // and a bar at the bottom of a phone's screen while there's something in it.
 // tueely/site puts them on every page when the site takes orders.
+import { useRef } from "react";
 import { Link, useLocation, useRouteLoaderData } from "react-router";
-import { buttonClass, formatPrice, IconButton, IconMinus, IconPlus, IconShoppingBag, Sheet } from "../../ui/index.js";
+import { buttonClass, formatPrice, IconButton, IconMinus, IconPlus, IconShoppingBag, Sheet, useStuckHeight } from "../../ui/index.js";
 import { useCart } from "./cart.js";
 
 /** The words the cart needs, from the loader: wordsFor(site.t, CART_WORDS). */
@@ -51,7 +52,7 @@ export function CartButton({ cart: { words }, className }: { readonly cart: Cart
     <button type="button" popoverTarget={PANEL} aria-label={`${words["ordering.viewCart"]}${count > 0 ? `: ${count}` : ""}`} className={`relative grid size-11 cursor-pointer place-items-center rounded-control hover:bg-current/8 ${className ?? ""}`}>
       <IconShoppingBag className="size-5.5" />
       {count > 0 ? (
-        <span key={count} className="type-figures tueely-pop absolute right-0.5 top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-xs font-bold text-ink-foreground">
+        <span key={count} className="type-figures tueely-pop absolute right-0.5 top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-xs font-bold text-ink-foreground in-data-[tone=brand]:bg-primary-foreground in-data-[tone=brand]:text-primary">
           {count}
         </span>
       ) : null}
@@ -131,12 +132,16 @@ export function CartPanel({ cart: frame }: { readonly cart: CartFrame }) {
 export function CartStrip({ cart: frame }: { readonly cart: CartFrame }) {
   const cart = useCart();
   const { pathname } = useLocation();
-  if (cart.count === 0 || pathname === frame.checkoutHref) return null;
+  const strip = useRef<HTMLDivElement>(null);
+  const isThere = cart.count > 0 && pathname !== frame.checkoutHref;
+  // The help button sits above it.
+  useStuckHeight(strip, "--strip-height", isThere);
+  if (!isThere) return null;
   return (
-    <div className="sticky bottom-0 z-30 border-t border-border bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:hidden">
+    <div ref={strip} className="sticky bottom-(--player-height,0px) z-30 border-t border-border bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:hidden">
       <button type="button" popoverTarget={PANEL} className={`${buttonClass("primary", "lg")} w-full justify-between!`}>
         <span className="flex items-center gap-2.5">
-          <span className="type-figures grid h-6 min-w-6 place-items-center rounded-full bg-primary-foreground/15 px-1.5 text-sm">{cart.count}</span>
+          <span className="type-figures grid h-6 min-w-6 place-items-center rounded-full bg-(--page-primary-tint) px-1.5 text-sm">{cart.count}</span>
           {frame.words["ordering.viewCart"]}
         </span>
         <span className="type-figures">{formatPrice(cart.subtotalMinor, frame.currency, frame.locale)}</span>
