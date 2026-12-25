@@ -1,7 +1,7 @@
 // The list of what the business does, in the order the site shows it, and
 // the headings it's under.
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EditRow, EmptyState, fillWords, MoveButtons, useAdminWords, wordsUnder } from "../../../admin/index.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EditRow, EmptyState, Facts, fillWords, MoveButtons, useAdminWords, wordsUnder } from "../../../admin/index.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
 import { Badge, Button, buttonClass, Field, IconExternalLink, IconPlus, Input, Photo } from "../../../ui/index.js";
 import { SERVICES_VOCABULARY } from "../index.js";
@@ -21,7 +21,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
         id: service.id,
         name: service.name,
         imageUrl: service.imageUrl,
-        facts: serviceFacts(site, service).join(", "),
+        facts: serviceFacts(site, service),
         isVisible: service.isVisible,
         isFeatured: service.isFeatured,
         href: site.href("services.adminItem", { id: service.id }),
@@ -100,7 +100,7 @@ export default function AdminServices() {
                           {service.isVisible ? null : <Badge>{w["services.admin.hidden"]}</Badge>}
                           {service.isFeatured && service.isVisible ? <Badge tone="accent">{w["services.admin.featured"]}</Badge> : null}
                         </span>
-                        <span className="type-figures block truncate text-sm text-muted-foreground">{service.facts}</span>
+                        <Facts items={service.facts} className="type-figures" />
                       </span>
                     </Link>
                     <MoveButtons id={service.id} name={service.name} first={index === 0} last={index === list.services.length - 1} />
