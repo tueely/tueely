@@ -75,7 +75,8 @@ export default defineConfig({
   },
 
   // The words and addresses for a kind of business: the catalog is the Menu, at /menu.
-  // retail() makes it Products, at /products. appointments() puts services and booking first.
+  // retail() makes it Products, at /products. appointments() puts services and booking first,
+  // and school() puts classes and camps first, with a form to register.
   preset: restaurant(),
 
   // Keep the features this business needs. Each adds its own pages, admin pages and tables.
@@ -342,20 +343,27 @@ With the config above, `pnpm migrations` copies:
   + migrations/0001_core__0001_init.sql
   + migrations/0002_core__0002_staff.sql
   + migrations/0003_core__0003_levels.sql
-  + migrations/0004_catalog__0001_init.sql
-  + migrations/0005_catalog__0002_tags.sql
-  + migrations/0006_catalog__0003_selling.sql
-  + migrations/0007_ordering__0001_init.sql
-  + migrations/0008_bookings__0001_init.sql
-  + migrations/0009_bookings__0002_service.sql
-  + migrations/0010_events__0001_init.sql
-  + migrations/0011_blog__0001_init.sql
-  + migrations/0012_gallery__0001_init.sql
-  + migrations/0013_enquiries__0001_init.sql
-  + migrations/0014_website__0001_init.sql
+  + migrations/0004_core__0004_mail.sql
+  + migrations/0005_core__0005_editing.sql
+  + migrations/0006_core__0006_files.sql
+  + migrations/0007_catalog__0001_init.sql
+  + migrations/0008_catalog__0002_tags.sql
+  + migrations/0009_catalog__0003_selling.sql
+  + migrations/0010_catalog__0004_sellers.sql
+  + migrations/0011_ordering__0001_init.sql
+  + migrations/0012_ordering__0002_shipping.sql
+  + migrations/0013_bookings__0001_init.sql
+  + migrations/0014_bookings__0002_service.sql
+  + migrations/0015_events__0001_init.sql
+  + migrations/0016_blog__0001_init.sql
+  + migrations/0017_blog__0002_more_topics.sql
+  + migrations/0018_gallery__0001_init.sql
+  + migrations/0019_enquiries__0001_init.sql
+  + migrations/0020_website__0001_init.sql
+  + migrations/0021_website__0002_sections.sql
 ```
 
-Commit `migrations/` with the site, and never edit the copied files: an upgrade checks them, and copies nothing if one has changed. SQL of your own goes in the same folder, numbered after the last file, without a double underscore: `0015_move_old_menu.sql`.
+Commit `migrations/` with the site, and never edit the copied files: an upgrade checks them, and copies nothing if one has changed. SQL of your own goes in the same folder, numbered after the last file, without a double underscore: `0022_move_old_menu.sql`.
 
 [FEATURES.md](FEATURES.md#each-feature) lists each feature's tables.
 
@@ -367,7 +375,7 @@ A new site is empty: its pages work, and the admin's home page says what to do f
 pnpm db:sample
 ```
 
-It fills every feature the site has with a made-up restaurant's menu, orders, bookings, posts and the rest, dated around today. It adds rows and never changes one that's there, but it's for your own computer or a demo: someone would have to clear it all out of a real site. To start over, delete `.wrangler/state` and run `pnpm db:migrate`.
+It fills every feature the site has with a made-up restaurant's menu, orders, bookings, posts and the rest, dated around today. Any other preset gets the same one. It adds rows and never changes one that's there, but it's for your own computer or a demo: someone would have to clear it all out of a real site. To start over, delete `.wrangler/state` and run `pnpm db:migrate`.
 
 For real content, the owner adds it in the admin. To bring a menu over from an old site, write it as SQL:
 
@@ -442,12 +450,19 @@ Each takes effect straight away, without another deploy.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments, with `ordering` | From Stripe ([how](ORDERING.md#payment)). Without them, customers pay in person. |
 | `GOOGLE_MAPS_API_KEY` | Optional, with `ordering({ delivery: true })` | Looks up delivery addresses with Google instead of OpenStreetMap's Nominatim |
 | `GEOCODER_USER_AGENT` | Optional, with delivery through Nominatim | How the site names itself to Nominatim, with a way to reach you: `example-cafe (hello@example.com)` |
+| `TELEGRAM_BOT_TOKEN` | Optional, with `channels` | Brings in what's posted in Telegram channels and groups ([how](CHANNELS.md#telegram)) |
 
 Secrets never go in `wrangler.jsonc` or the repository. Changing `SESSION_SECRET` later signs everyone out, and every staff PIN has to be set again: see [the admin guide](ADMIN.md).
 
-## 6. Photos: D1 or R2
+### Email
+
+A site can write to its owner when a message, a booking or an order comes in, and answer the person who sent it. That takes one line in `tueely.config.ts`, one in `wrangler.jsonc`, and an address set up with Cloudflare: see [Email from the site](EMAIL.md). Until then everything still arrives in the admin.
+
+## 6. Photos and files: D1 or R2
 
 Photos uploaded in the admin are kept in the D1 database, up to 1.5 MB each. That suits a few dozen photos. For bigger photos, or many, create an R2 bucket and bind it as `MEDIA`. New photos then go there, up to 8 MB each, and the ones already in D1 keep working.
+
+The same goes for other files, such as a flyer's PDF: up to 1 GB with the bucket. What comes in from Telegram or YouTube stays there and needs neither. People can attach up to 10 MB to a form with it, and 1.5 MB without.
 
 ```bash
 pnpm wrangler r2 bucket create my-site-media
@@ -458,7 +473,7 @@ pnpm wrangler r2 bucket create my-site-media
 "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "my-site-media" }]
 ```
 
-Either way, photos are served from the site at `/media/…`. Only JPEG, PNG, WebP and AVIF files are accepted.
+Either way, they're served from the site at `/media/…`. Photos can be JPEG, PNG, WebP or AVIF.
 
 ## 7. Upgrade
 
@@ -478,8 +493,8 @@ pnpm run deploy
 
 | To change | Where |
 | --- | --- |
-| The menu, prices, photos, posts, events, the home page, opening hours, the announcement, the team | The admin, at `/admin` |
-| The logo, colours and corners | The admin's Look page, or `theme.css` |
+| The menu, prices, photos, posts, events, forms, the home page and other pages, opening hours, the announcement, emails, the team | The admin, at `/admin` |
+| The logo, colours and corners, and how pages start | The admin's Look page, or `theme.css` and the config's `site` |
 | Which features are on | The admin's Features page, for those the site has. `tueely.config.ts` for others. |
 | Typefaces | `theme.css` ([how](WEBSITE.md#typefaces)) |
 | The business's details to begin with, words and addresses | `tueely.config.ts` |
@@ -492,10 +507,11 @@ Never edit the package's code for one site: a change every site could use belong
 
 | Option | What it does |
 | --- | --- |
-| `site` | The business: `name`, `tagline`, `description`, `url`, `logo`, `icon` (a square picture for the browser's tab, when the logo is a wide one), `image` (the picture in link previews, 1200 × 630), `themeColor` (the brand colour, for the browser bar on phones and, without a logo, its tab), `locale`, `currency`, `timezone`, `contact`, `links` (Instagram and the like), `hours`, `businessType` (for search engines, such as `"Bakery"`) |
-| `preset` | `restaurant()`, `retail()` or `appointments()`, from `tueely/presets`: the words and addresses for a kind of business |
+| `site` | The business: `name`, `tagline`, `description`, `url`, `logo`, `logoStyle` (how the logo goes on the brand colour: `"tile"`, `"white"` or `"plain"`), `logoHasName` (`true` when the name is in it), `pageTops` (`"plain"` for pages that start on white instead of the brand colour), `icon` (a square picture for the browser's tab, when the logo is a wide one), `image` (the picture in link previews, 1200 × 630), `themeColor` (the brand colour, for the browser bar on phones and, without a logo, its tab), `locale`, `currency`, `timezone`, `contact` (a phone number shows the way it's written here, and dials from anywhere), `links` (Instagram and the like), `hours`, `businessType` (for search engines, such as `"Bakery"`) |
+| `preset` | `restaurant()`, `retail()`, `appointments()` or `school()`, from `tueely/presets`: the words and addresses for a kind of business |
 | `modules` | The features the site has, each with its options. [FEATURES.md](FEATURES.md) lists them. The menu follows their order. |
 | `admin` | `true` for the admin with the default ways in (Google and the access code), or `{ signIn: ["google", "code", "pin"], codeRole: "manager" }`. Off by default. |
+| `mail` | `{ from: "noreply@example.com" }`: the address the site's email comes from. Without it, no email. [How to set it up](EMAIL.md) |
 | `vocabulary` | Any word the package uses: `{ "catalog.title": "Food" }`. The keys are in each module's `vocabulary`. |
 | `paths` | Move a page, by route id: `{ "catalog.index": "food" }` |
 | `nav` | The links to begin with, until the owner arranges them: `(links) => [...links, { href: "/press", label: "Press", place: "footer" }]` |

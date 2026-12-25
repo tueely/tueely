@@ -1,6 +1,6 @@
 # Writing and running the blog
 
-The `blog` module is for posts of any kind: news, recipes, advice, what changed this week. Several people can write, and the owner decides who only writes and who can put things on the site. A restaurant's is called Journal, at `/journal`; every other site's is Blog, at `/blog`.
+The `blog` module is for posts of any kind: news, recipes, advice, what changed this week. Several people can write, and the owner decides who only writes and who can put things on the site. A restaurant's is called Journal, at `/journal`, and a school's is News, at `/news`. Every other site's is Blog, at `/blog`.
 
 ```ts
 // tueely.config.ts
@@ -49,9 +49,9 @@ The owner can do all of it. On the Team page the owner gives each person a role,
 
 ![The editor with a post waiting for review: the text on the left, and buttons to publish it or send it back on the right](images/post.webp)
 
-The editor is a plain box with buttons. Select words and press a button, or ⌘B, ⌘I and ⌘K on a Mac (Ctrl on Windows). Drop, paste or pick a photo and it goes in where the cursor is, made smaller first if it's a big one.
+The editor is a plain box with buttons. Select words and press a button, or ⌘B, ⌘I and ⌘K on a Mac (Ctrl on Windows). "Preview" shows the text the way the site draws it.
 
-What the buttons write is [Markdown](https://commonmark.org/help/), so text can also be typed or pasted that way: headings, bold, italics, links, lists, quotes, photos with a caption, tables and code. Anything else shows as typed. HTML in a post isn't run, so nobody can put a script on the site.
+What the buttons write is [Markdown](https://commonmark.org/help/), so text can also be typed or pasted that way: headings, bold, italics, links, lists, quotes, photos with a caption, tables and code. Anything else shows as typed. HTML in a post isn't run, so nobody can put a script on the site. A paragraph in Arabic, Hebrew or another language that's read from the right runs from the right, also between ones that don't.
 
 Beside the text:
 
@@ -59,17 +59,36 @@ Beside the text:
 | --- | --- |
 | In a sentence or two | For the list of posts, search engines and shared links. Left empty, it's the first lines. |
 | Main photo | At the top of the post and in lists |
-| Topic | One each. A topic has a page of its own, and readers can choose one. |
+| Topic | The main one, which shows beside its title. A topic has a page of its own, and readers can choose one. |
+| Also about | Other topics it belongs to. It's on their pages too. |
 | Written by | The name that shows. It starts as whoever is writing. |
 | Keep it at the top | Puts it first on the blog, whatever its date |
 | Address | Made from the title. Changing it later breaks links people already have. |
 | Search engines | A different title or description there, when it needs one |
 
-Leaving the page with something unsaved asks first. If someone else saved the post while you were writing, nothing is lost or overwritten: it says who, and keeps your words in the boxes to copy.
+Leaving the page with something unsaved asks first. Only one person at a time can change a post: whoever opens it second sees who has it, can read along, and can take over. [How that works](ADMIN.md#one-person-at-a-time)
+
+### Photos
+
+Drop, paste or pick them, one or several at once, and they go in where the cursor is, made smaller first if they're big. A photo can be any shape. One is shown whole, at the width of the text. Two or three together stand side by side at the same height, whatever their shapes, and none is cut.
+
+Under the text there's a row for each photo in it, with two boxes: what it shows, for people who can't see it and for search engines, and a caption, if it needs one. Readers can open any of them larger and go from one to the next.
 
 ### Earlier versions
 
 Every change to a post's words keeps how it read before, with who changed it and when. Any of them can be brought back, and today's version is then kept too.
+
+## How posts are listed
+
+A setting has three ways, for blogs of different kinds:
+
+| | For |
+| --- | --- |
+| The newest one big, the rest in rows | News, where the latest matters most |
+| As cards with their photos | Posts with good photos. The cards line up, however long their titles are. |
+| Only titles, under each month | Many short posts, or an archive of years |
+
+Under the list, readers find the topics, and **Look back**: every month with something in it, once there are more than three. Each month and each year has a page of its own, at `/blog/archive/2026-12` and `/blog/archive/2026`. Another setting takes it away.
 
 ## For readers and search engines
 

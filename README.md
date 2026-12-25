@@ -1,6 +1,6 @@
 # tueely &mdash; Tueely's SMB & Restaurant NPM Package
 
-`tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs). It gives a business a finished website, with its menu or catalogue, online ordering, delivery, bookings, events, a blog, a till and an admin to run it all. It runs on Cloudflare Workers, with one D1 database per business.
+`tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs): shops, salons, schools, charities. It gives a business a finished website, with its menu, catalogue or classes, online ordering, delivery and shipping, bookings, forms, events, a blog, a till and an admin to run it all. It runs on Cloudflare Workers, with one D1 database per business.
 
 ![The default website: the business's name painted across the top in the brand colour, over a photo of a pizza oven](docs/images/site.webp)
 
@@ -16,22 +16,28 @@ Each is a module. A site lists the ones it wants, and the owner can switch any o
 
 | Import | What it gives a business |
 | --- | --- |
-| `tueely/website` | The home page, a page for visiting, questions and answers, and any page the owner writes |
+| `tueely/website` | The home page, a page for visiting, questions and answers, a help button, and any page the owner puts together from sections |
 | `tueely/catalog` | What it sells: photos, prices, sales, choices such as a size, sold out, stock, barcodes, search |
-| `tueely/ordering` | A cart, checkout for pickup with Stripe or paying in person, the order board, history and sales, and optionally delivery and a till ([guide](docs/ORDERING.md)) |
+| `tueely/ordering` | A cart, checkout for pickup with Stripe or paying in person, the order board, history and sales, and optionally delivery, sending by post and a till ([guide](docs/ORDERING.md)) |
 | `tueely/bookings` | Tables or appointments, with times from the opening hours, and a diary to confirm them |
-| `tueely/services` | What it does, with prices and how long each takes |
+| `tueely/services` | What it does, or the classes and camps it runs, with prices, days and whether there's room |
 | `tueely/events` | What's on, with sign-up until it's full |
 | `tueely/blog` | Posts from several writers, with review, scheduling and older versions ([guide](docs/BLOG.md)) |
 | `tueely/gallery` | Photos the owner uploads |
 | `tueely/reviews` | What customers say, read before it goes up |
 | `tueely/enquiries` | A contact form, and optionally one to ask for a price, with an inbox |
+| `tueely/forms` | Forms the owner writes: registering, volunteering, a special request, with the answers in one place |
+| `tueely/channels` | What it posts on Telegram and YouTube, on its own site by itself: classes to listen to, videos, photos, files and live sessions ([guide](docs/CHANNELS.md)) |
+| `tueely/giving` | A page to support the place: amounts, goals, bank details, other ways to help |
+| `tueely/sharing` | Flyers and cards people send to friends or print |
 | `tueely/loyalty` | A stamp card on a customer's phone |
 | `tueely/jobs` | Open jobs, and applications |
 | `tueely/newsletter` | A list of people who want news |
 | `tueely/insights` | How many people visit and what they look at, without cookies |
 
-Modules use generic names (catalog, not menu). A preset supplies each kind of business's words and addresses, so the same module is a restaurant's Menu at `/menu` and a shop's Products at `/products`.
+Modules use generic names (catalog, not menu). A preset supplies each kind of business's words and addresses, so the same module is a restaurant's Menu at `/menu` and a shop's Products at `/products`, and what a salon offers as services are a school's Programs.
+
+Anything on a site can be [saved as a picture](docs/PICTURES.md) in its own look, to post where a link does nothing or to print, with a short address to type on it.
 
 ## The rest of the package
 
@@ -41,7 +47,7 @@ Modules use generic names (catalog, not menu). A preset supplies each kind of bu
 | `tueely/site` | The default root layout: the page's `<html>`, header, footer, cart and error pages, for `app/root.tsx`. Its loader is in `/server`, and `app/entry.server.tsx` in `/entry-server` | Browser and Worker |
 | `tueely/routes` | `tueelyRoutes(config)`: every page of the features listed, for `app/routes.ts` | Build |
 | `tueely/server` | `createTueelyHandler` (the whole Worker, with `robots.txt`, `sitemap.xml` and redirects), `getTueely(context)` for loaders, `getPageMeta` for pages, settings, staff sign-in | Worker |
-| `tueely/presets` | `restaurant()`, `retail()`, `appointments()`: words, addresses and defaults for a kind of business | Anywhere |
+| `tueely/presets` | `restaurant()`, `retail()`, `appointments()`, `school()`: words, addresses and defaults for a kind of business | Anywhere |
 | `tueely/features` | `listFeatures()` and `createModules()`, for anything that offers a choice of features | Anywhere |
 | `tueely/ui` | The components the package's pages are made of, for a page of a site's own | Browser and Worker |
 | `tueely/admin`, `tueely/admin/server` | The admin's page frame, panels and charts, for a module's or a site's own admin pages | Browser and Worker (`/server`: Worker) |
@@ -126,9 +132,9 @@ pnpm changeset                  # describe your change for the changelog (needed
 | `packages/tueely/src/server` | The Worker handler, request context, D1, settings, staff sign-in |
 | `packages/tueely/src/ui` | Shared components |
 | `packages/tueely/src/site` | The default root layout: header, footer, cart and error pages |
-| `packages/tueely/src/admin` | The admin's frame, sign-in and its own pages: home, look, business details, features, team, hours, settings, activity |
+| `packages/tueely/src/admin` | The admin's frame, sign-in and its own pages: home, look, business details, features, team, hours, settings, email, activity |
 | `packages/tueely/src/modules/<name>` | One folder per module: definition, queries, pages |
-| `packages/tueely/src/presets` | Restaurant, retail, appointments |
+| `packages/tueely/src/presets` | Restaurant, retail, appointments, school |
 | `packages/tueely/src/features` | The list of every feature, for choosing them by name |
 | `packages/tueely/src/samples` | The made-up businesses `tueely sample` writes |
 | `packages/tueely/src/routes`, `vite`, `cli`, `node` | Build-time and command-line code |
@@ -136,7 +142,7 @@ pnpm changeset                  # describe your change for the changelog (needed
 | `packages/tueely/migrations/<module>` | Numbered SQL per module |
 | `packages/tueely/theme.css`, `themes`, `fonts` | The design tokens, the ready-made looks, and the typefaces |
 | `scripts/` | `check-boundaries`, `new-module`, `approve-staged`, `bayon-accents` |
-| `docs/` | [Getting started](docs/GETTING-STARTED.md), [the features](docs/FEATURES.md), [the website and its look](docs/WEBSITE.md), [the blog](docs/BLOG.md), [the admin and sign-in](docs/ADMIN.md), [ordering](docs/ORDERING.md), [how it fits together](docs/ARCHITECTURE.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
+| `docs/` | [Getting started](docs/GETTING-STARTED.md), [the features](docs/FEATURES.md), [the website and its look](docs/WEBSITE.md), [the blog](docs/BLOG.md), [channels from Telegram and YouTube](docs/CHANNELS.md), [pictures of posts](docs/PICTURES.md), [the admin and sign-in](docs/ADMIN.md), [email](docs/EMAIL.md), [ordering](docs/ORDERING.md), [how it fits together](docs/ARCHITECTURE.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
 
 ## Licence
 
