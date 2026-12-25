@@ -7,6 +7,7 @@ import {
   localDate,
   localMinutes,
   readLook,
+  siteLogo,
   type AdminGroup,
   type DashboardChart,
   type DashboardFigure,
@@ -59,7 +60,7 @@ export async function adminLinks(context: Readonly<RouterContextProvider>, staff
 }
 
 /** Words every admin page's parts use: the save button, the photo field, the editor. See useAdminWords. */
-const SHARED = ["core.admin.save", "core.admin.saved", "core.admin.none", "core.admin.optional", "core.admin.leave", "core.admin.up", "core.admin.down", "core.error.text"] as const;
+const SHARED = ["core.admin.save", "core.admin.saved", "core.admin.none", "core.admin.optional", "core.admin.leave", "core.admin.up", "core.admin.down", "core.admin.drag", "core.admin.show", "core.admin.remove", "core.admin.noAccessTitle", "core.admin.backHome", "core.notFound.title", "core.error.title", "core.error.text"] as const;
 
 /** For the admin frame's loader. */
 export async function adminFrame(context: Readonly<RouterContextProvider>, request: Request) {
@@ -68,7 +69,7 @@ export async function adminFrame(context: Readonly<RouterContextProvider>, reque
   const [links, look] = await Promise.all([adminLinks(context, staff), settings.get<unknown>("core.look")]);
   return {
     siteName: site.site.name,
-    logo: readLook(look).logo ?? site.site.logo ?? null,
+    logo: siteLogo(site.site, readLook(look)),
     staff: { name: staff.name, role: site.t(`core.role.${staff.role}`) },
     links,
     /** The same links, under headings, in the order the day goes. */
@@ -76,9 +77,12 @@ export async function adminFrame(context: Readonly<RouterContextProvider>, reque
     home: site.href("core.admin"),
     signOut: site.href("core.signOut"),
     upload: site.href("core.upload"),
+    uploadFile: site.href("core.uploadFile"),
+    /** Where <EditingLock> says a page is open. */
+    editing: site.href("core.editing"),
     /** The Look page: left out of the menu on a site that doesn't draw the look. See useDrawsLook. */
     look: site.href("core.look"),
-    shared: { ...wordsFor(site.t, SHARED), ...wordsUnder(site.t, CORE_VOCABULARY, "core.photo.", "core.editor.") } as Readonly<Record<string, string>>,
+    shared: { ...wordsFor(site.t, SHARED), ...wordsUnder(site.t, CORE_VOCABULARY, "core.photo.", "core.file.", "core.editor.", "core.editing.") } as Readonly<Record<string, string>>,
     words: {
       admin: site.t("core.admin.title"),
       home: site.t("core.admin.home"),

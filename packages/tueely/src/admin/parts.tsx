@@ -2,7 +2,7 @@
 // they all look and work the same.
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Form, isRouteErrorResponse, Link, useActionData, useBlocker, useLocation, useNavigation, useRouteError, useRouteLoaderData } from "react-router";
-import { Button, buttonClass, IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp, IconButton, IconCheck, IconChevronDown, IconDone, ImageField, Notice, showAnswer, type ImageFieldProps } from "../ui/index.js";
+import { Button, buttonClass, IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowUp, IconButton, IconChevronDown, IconDone, ImageField, Notice, showAnswer, type ImageFieldProps } from "../ui/index.js";
 import type { Vocabulary } from "../core/index.js";
 import type { AdminFrameData } from "./data.js";
 
@@ -92,6 +92,8 @@ export function AdminPage({ title, description, actions, back, children, narrow 
 }
 
 export interface AdminSectionProps {
+  /** So that a link can go straight to it: `/admin/orders/12#send`. */
+  readonly id?: string;
   readonly title?: string;
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
@@ -102,9 +104,9 @@ export interface AdminSectionProps {
 }
 
 /** A panel on an admin page. */
-export function AdminSection({ title, description, actions, children, className, flush = false }: AdminSectionProps) {
+export function AdminSection({ id, title, description, actions, children, className, flush = false }: AdminSectionProps) {
   return (
-    <section className={`min-w-0 overflow-clip rounded-[min(var(--radius-card),1rem)] border border-border bg-card ${flush ? "" : "p-5 sm:px-6 sm:pb-6"} ${className ?? ""}`}>
+    <section id={id} className={`min-w-0 scroll-mt-24 overflow-clip rounded-[min(var(--radius-card),1rem)] border border-border bg-card ${flush ? "" : "p-5 sm:px-6 sm:pb-6"} ${className ?? ""}`}>
       {title || actions ? (
         <div className={`flex flex-wrap items-start justify-between gap-x-6 gap-y-3 ${flush ? "border-b border-border px-5 pb-4 pt-5 sm:px-6" : "mb-5"}`}>
           <div>
@@ -169,17 +171,18 @@ export function ActionNotice({ result, saved }: { result: { ok: boolean; message
 export function AdminErrorBoundary() {
   const error = useRouteError();
   const word = useAdminWords();
-  const message = isRouteErrorResponse(error)
-    ? typeof error.data === "string" && error.data
-      ? error.data
-      : typeof error.data?.title === "string"
-        ? (error.data.title as string)
-        : `${error.status} ${error.statusText}`
-    : word("core.error.text");
+  const frame = useAdminFrame();
+  const answer = isRouteErrorResponse(error) ? error : null;
+  const said: unknown = typeof answer?.data === "string" ? answer.data : answer?.data?.title;
+  const title = answer?.status === 404 ? "core.notFound.title" : answer?.status === 403 ? "core.admin.noAccessTitle" : "core.error.title";
   return (
-    <div className="max-w-2xl">
-      <Notice tone="danger">{message}</Notice>
-    </div>
+    <AdminPage title={word(title)} description={typeof said === "string" && said ? said : answer ? `${answer.status} ${answer.statusText}` : word("core.error.text")}>
+      {frame ? (
+        <Link to={frame.home} className={`${buttonClass("secondary")} self-start`}>
+          {word("core.admin.backHome")}
+        </Link>
+      ) : null}
+    </AdminPage>
   );
 }
 
@@ -190,6 +193,15 @@ export function EmptyState({ children, action }: { readonly children: ReactNode;
       <p className="max-w-md text-balance text-[0.9375rem] leading-relaxed text-muted-foreground">{children}</p>
       {action}
     </div>
+  );
+}
+
+/** Short facts on one line, set apart by space, since many have commas of their own. Empty ones are left out. */
+export function Facts({ items, className }: { readonly items: readonly (string | null | false | undefined)[]; readonly className?: string }) {
+  return (
+    <span className={`flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground ${className ?? ""}`}>
+      {items.map((item, index) => (item ? <span key={index}>{item}</span> : null))}
+    </span>
   );
 }
 
@@ -318,13 +330,24 @@ export function MoveButtons({ id, name, first, last, across = false }: MoveButto
   );
 }
 
-/** Asks before leaving a form with changes that aren't saved. `form` is the form's id. */
-export function UnsavedGuard({ form }: { readonly form: string }) {
-  const text = useAdminWords()("core.admin.leave");
+export interface UnsavedGuardProps {
+  /** The form's id. */
+  readonly form: string;
+  /** What to ask while something else is going on, such as files being sent. A page can only have one of these, so it's asked here too. */
+  readonly busy?: string | null | undefined;
+}
+
+/** Asks before leaving a form with changes that aren't saved. */
+export function UnsavedGuard({ form, busy = null }: UnsavedGuardProps) {
+  const unsaved = useAdminWords()("core.admin.leave");
+  const text = busy ?? unsaved;
   const changed = useRef(false);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => changed.current && currentLocation.pathname !== nextLocation.pathname);
+  const going = useRef(busy);
+  going.current = busy;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => (changed.current || going.current !== null) && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
-    const belongs = (target: EventTarget | null) => (target as HTMLInputElement | null)?.form?.id === form;
+    // The form itself, too: a field that sets its own value says so with an event on it.
+    const belongs = (target: EventTarget | null) => target instanceof HTMLElement && (target.id === form || (target as HTMLInputElement).form?.id === form);
     const edited = (event: Event) => {
       if (belongs(event.target)) changed.current = true;
     };
@@ -332,7 +355,7 @@ export function UnsavedGuard({ form }: { readonly form: string }) {
       if ((event.target as HTMLFormElement).id === form) changed.current = false;
     };
     const leaving = (event: BeforeUnloadEvent) => {
-      if (changed.current) event.preventDefault();
+      if (changed.current || going.current !== null) event.preventDefault();
     };
     document.addEventListener("input", edited);
     document.addEventListener("submit", sent, true);
@@ -351,22 +374,6 @@ export function UnsavedGuard({ form }: { readonly form: string }) {
     } else blocker.reset();
   }, [blocker, text]);
   return null;
-}
-
-/** Copies something to the clipboard, and says so. */
-export function CopyButton({ text, label, done }: { readonly text: string; readonly label: string; readonly done: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1800);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  return (
-    <button type="button" className={buttonClass("secondary", "sm")} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
-      {copied ? <IconCheck className="size-4" /> : null}
-      {copied ? done : label}
-    </button>
-  );
 }
 
 export interface EditRowProps {
@@ -415,9 +422,9 @@ export function EditRow({ summary, label, actions, children }: EditRowProps) {
 }
 
 /** A photo field with the admin's own words. The action reads it with readImageField. */
-export function PhotoField(props: Omit<ImageFieldProps, "words">) {
+export function PhotoField({ hint, ...props }: Omit<ImageFieldProps, "words"> & { readonly hint?: string }) {
   const word = useAdminWords();
-  return <ImageField {...props} words={{ upload: word("core.photo.upload"), url: word("core.photo.url"), remove: word("core.photo.remove"), hint: word("core.photo.hint") }} />;
+  return <ImageField {...props} words={{ upload: word("core.photo.upload"), url: word("core.photo.url"), remove: word("core.photo.remove"), hint: hint ?? word("core.photo.hint") }} />;
 }
 
 export interface StaffScreenProps {

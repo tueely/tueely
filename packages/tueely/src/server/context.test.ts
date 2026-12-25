@@ -35,7 +35,7 @@ describe("getSiteData", () => {
     const data = await getSiteData(contextFor(config), new Request("https://demo.example/"));
     expect(data.site.name).toBe("Demo Kitchen");
     expect(data.nav).toEqual([]);
-    expect(data.hours?.status).toEqual({ open: true, label: "Open now", detail: "until 2:30 p.m." });
+    expect(data.hours?.status).toEqual({ open: true, label: "Open now", detail: "until 2:30\u00a0p.m." });
     expect(data.hours?.week[1]).toMatchObject({ name: "Tuesday", isToday: true });
     expect(data.contact?.phone).toEqual({ label: "Phone", text: "+1 416 555 0123", href: "tel:+14165550123" });
     expect(data.structuredData).toMatchObject({ "@type": "LocalBusiness", url: "https://demo.example/", telephone: "+1 416 555 0123" });
@@ -46,7 +46,7 @@ describe("getSiteData", () => {
     expect((await getSiteData(contextFor(config))).hours?.status).toEqual({
       open: false,
       label: "Closed now",
-      detail: "opens tomorrow at 11:30 a.m.",
+      detail: "opens tomorrow at 11:30\u00a0a.m.",
     });
   });
 
@@ -80,7 +80,7 @@ describe("getSiteData: the owner's changes", () => {
     await tueely.settings.set("core.specialHours", [{ date: "2026-12-25", hours: "closed", note: "Christmas Day" }]);
     await tueely.settings.set("core.announcement", "  Closed Christmas Day.  ");
     const data = await getSiteData(context);
-    expect(data.hours?.status).toMatchObject({ open: false, detail: "opens tomorrow at 9:00 a.m." });
+    expect(data.hours?.status).toMatchObject({ open: false, detail: "opens tomorrow at 9:00\u00a0a.m." });
     expect(data.hours?.changes.map((day) => day.note)).toEqual(["Christmas Day"]);
     expect(data.announcement).toBe("Closed Christmas Day.");
     expect(data.structuredData).toMatchObject({

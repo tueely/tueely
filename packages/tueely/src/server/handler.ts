@@ -3,6 +3,7 @@ import { createRequestHandler, RouterContextProvider, type ServerBuild } from "r
 import { readBusiness, resolveSite, robotsTxt, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig } from "../core/index.js";
 import { tueelyContext } from "./context.js";
 import type { Database } from "./database.js";
+import type { MailSender } from "./mail.js";
 import { listedPages } from "./pages.js";
 import { createSettings, type Settings } from "./settings.js";
 
@@ -19,6 +20,11 @@ export interface TueelyHandlerOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** Serve /robots.txt, /sitemap.xml and, with the admin on, /manifest.webmanifest, made from the config. Default true. A file of the same name in public/ wins either way. */
   readonly seoFiles?: boolean;
+  /**
+   * What sends the site's email, when it isn't Cloudflare's EMAIL binding.
+   * Gets the Worker's bindings and secrets: see docs/EMAIL.md.
+   */
+  readonly mail?: (env: Readonly<Record<string, unknown>>) => MailSender | null;
 }
 
 const DEFAULT_HEADERS = {
@@ -92,6 +98,8 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
         env: bindings,
         waitUntil: (promise) => ctx.waitUntil(promise),
         mode: options.mode ?? "production",
+        origin: new URL(request.url).origin,
+        ...(options.mail ? { mailer: options.mail(bindings) } : {}),
       });
 
       const response = withHeaders(await handle(request, context));

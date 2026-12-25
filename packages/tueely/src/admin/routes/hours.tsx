@@ -98,7 +98,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
       } catch (error) {
         return { ok: false as const, message: (error as Error).message };
       }
-      list = [...list, { date, hours: text, note: formText(form, "note", 80) }].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 100);
+      list = byDate([...list, { date, hours: text, note: formText(form, "note", 80) }]).slice(0, 100);
       await settings.set("core.specialHours", list);
       await log(site.t("core.activity.special", { date, hours: text }));
     } else {
@@ -121,8 +121,10 @@ function dayText(text: string, locale: string, closed: string): string {
 /** The special days saved, from yesterday on: older ones are dropped when the list is next saved. */
 async function upcoming(tueely: ReturnType<typeof getTueely>, today: string): Promise<StoredSpecialDay[]> {
   const stored = (await tueely.settings.get<StoredSpecialDay[]>("core.specialHours")) ?? [];
-  return stored.filter((entry) => typeof entry?.date === "string" && entry.date >= addDays(today, -1));
+  return byDate(stored.filter((entry) => typeof entry?.date === "string" && entry.date >= addDays(today, -1)));
 }
+
+const byDate = (days: readonly StoredSpecialDay[]) => [...days].sort((a, b) => a.date.localeCompare(b.date));
 
 export default function HoursPage() {
   const data = useLoaderData<typeof loader>();

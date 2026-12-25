@@ -34,7 +34,7 @@ function bucket() {
       return object ? { body: new Response(object.bytes).body as ReadableStream, httpMetadata: { contentType: object.contentType } } : null;
     },
     async delete(key) {
-      objects.delete(key);
+      for (const one of [key].flat()) objects.delete(one);
     },
   };
   return { media, objects };
@@ -65,6 +65,13 @@ describe("photos kept in D1", () => {
     expect(await saveUpload(tueely, file("<!doctype html><script>alert(1)</script>", 64, "photo.png", "image/png"))).toEqual({ ok: false, problem: "type" });
     expect(await saveUpload(tueely, file(JPEG, 64, "photo.png", "image/png"))).toEqual({ ok: true, url: expect.stringMatching(/\.jpg$/) });
     expect(rows(sqlite, "SELECT content_type FROM core_media")).toEqual([{ content_type: "image/jpeg" }]);
+  });
+
+  it("have their size in their address, which is served like any other", async () => {
+    const tueely = setUp();
+    const saved = await saveUpload(tueely, file([...PNG, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 6, 64, 0, 0, 4, 43]));
+    expect(saved).toEqual({ ok: true, url: expect.stringMatching(/^\/media\/[\w-]{16}-1600x1067\.png$/) });
+    expect((await serveMedia(tueely, saved.ok ? saved.url.slice("/media/".length) : "")).status).toBe(200);
   });
 
   it("are at most 1.5 MB, to fit in a D1 row", async () => {

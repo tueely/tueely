@@ -5,6 +5,7 @@ import {
   ADJUSTABLE_ROLES,
   canManageRole,
   checkRolePermissions,
+  dateFormat,
   defaultRolePermissions,
   isStaffRole,
   STAFF_ROLES,
@@ -27,7 +28,7 @@ import {
   type TeamResult,
 } from "../../server/index.js";
 import { Badge, Button, Field, IconChevronDown, Input } from "../../ui/index.js";
-import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, SaveBar } from "../parts.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, Facts, SaveBar } from "../parts.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const staff = await requireStaff(context, request, "core.team");
@@ -40,7 +41,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const roleName = (role: StaffRole) => site.t(`core.role.${role}`);
   const assignable = STAFF_ROLES.filter((role) => canManageRole(staff.role, role));
   const members = await listTeam(tueely);
-  const formatter = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+  const formatter = dateFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
 
   return {
     me: staff.id,
@@ -246,7 +247,7 @@ function Member({ member, data, busy }: { readonly member: TeamData["members"][n
           <Badge>{member.roleName}</Badge>
           {member.isActive ? null : <Badge tone="danger">{words.paused}</Badge>}
         </span>
-        <span className="mt-0.5 block text-sm text-muted-foreground">{[member.email, member.hasPin ? words.pin : null, `${words.lastSeen}: ${member.lastSeen}`].filter(Boolean).join(", ")}</span>
+        <Facts items={[member.email, member.hasPin && words.pin, `${words.lastSeen}: ${member.lastSeen}`]} className="mt-0.5" />
       </span>
     </>
   );

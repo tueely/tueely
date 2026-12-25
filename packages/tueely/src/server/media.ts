@@ -2,17 +2,30 @@
  * Photos uploaded in the admin. With an R2 bucket bound as MEDIA in
  * wrangler.jsonc, files go there; without one, they're kept in D1, which
  * suits a few dozen small photos. Either way they're served at
- * /media/<id>.<ext>, with a long cache, because a file never changes:
- * a new photo gets a new address.
+ * /media/<id>-<width>x<height>.<ext>, with a long cache, because a file
+ * never changes: a new photo gets a new address. The size is in the name so
+ * that every page that shows it knows it. See core/photo-size.ts.
  */
+import { photoSizeName } from "../core/index.js";
 import type { TueelyServerContext } from "./context.js";
 import { newId } from "./crypto.js";
+import { measurePhoto } from "./measure-photo.js";
 
 /** The parts of an R2 bucket binding the package uses. */
 export interface MediaBucket {
   put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
-  delete(key: string): Promise<void>;
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
+  delete(key: string | string[]): Promise<void>;
+  /** For files too big to send at once. See files.ts. */
+  createMultipartUpload?(key: string, options?: { httpMetadata?: { contentType?: string } }): Promise<{ readonly uploadId: string }>;
+  resumeMultipartUpload?(key: string, uploadId: string): BucketUpload;
+}
+
+/** An upload to a bucket that comes in parts. */
+export interface BucketUpload {
+  uploadPart(partNumber: number, value: ArrayBuffer): Promise<{ readonly partNumber: number; readonly etag: string }>;
+  complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>;
+  abort(): Promise<void>;
 }
 
 const TYPES: Readonly<Record<string, { readonly extension: string; readonly matches: (bytes: Uint8Array) => boolean }>> = {
@@ -39,7 +52,7 @@ export async function saveUpload(tueely: TueelyServerContext, file: File): Promi
   if (!type) return { ok: false, problem: "type" };
   if (bytes.length > (bucket ? MAX_UPLOAD_R2 : MAX_UPLOAD_D1)) return { ok: false, problem: "size" };
   const [contentType, { extension }] = type;
-  const id = `${newId()}.${extension}`;
+  const id = `${newId()}${photoSizeName(measurePhoto(bytes))}.${extension}`;
   if (bucket) {
     await bucket.put(`media/${id}`, bytes.buffer, { httpMetadata: { contentType } });
     await tueely.db.prepare("INSERT INTO core_media (id, content_type, size) VALUES (?, ?, ?)").bind(id, contentType, bytes.length).run();
@@ -107,7 +120,8 @@ export function photoProblem(tueely: Pick<TueelyServerContext, "site">, problem:
   return tueely.site.t(`core.photo.${problem === "url" ? "address" : problem}`);
 }
 
-function mediaBucket(tueely: TueelyServerContext): MediaBucket | null {
+/** The bucket files are kept in, when the site has one. */
+export function mediaBucket(tueely: Pick<TueelyServerContext, "env">): MediaBucket | null {
   const bucket = tueely.env.MEDIA as MediaBucket | undefined;
   return bucket && typeof bucket.put === "function" ? bucket : null;
 }
