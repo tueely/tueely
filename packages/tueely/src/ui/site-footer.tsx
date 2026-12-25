@@ -9,12 +9,14 @@ export interface SiteFooterProps {
 }
 
 export function SiteFooter({ site, children }: SiteFooterProps) {
+  // Year in the site's timezone, so server and browser agree around New Year.
+  const year = new Intl.DateTimeFormat("en", { timeZone: site.timezone, year: "numeric" }).format(new Date());
   return (
     <footer className="mt-24 border-t border-border bg-muted">
       <div className="mx-auto max-w-6xl px-6 py-10 text-sm text-muted-foreground">
         {children}
         <p className={children ? "mt-6" : undefined}>
-          © {new Date().getFullYear()} {site.name}
+          © {year} {site.name}
         </p>
       </div>
     </footer>
