@@ -1,6 +1,6 @@
 {
   "name": "tueely",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Tueely's open-source npm package for restaurants and other small businesses: a finished website, online ordering, bookings, events, a blog, a till and an admin, on Cloudflare Workers and D1.",
   "license": "MPL-2.0",
   "type": "module",
