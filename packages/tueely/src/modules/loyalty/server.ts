@@ -1,7 +1,7 @@
 // Stamp cards, from the database. Public, for a client's own pages: import
 // from "tueely/loyalty/server".
 import { localeRegion, normalizePhone, type ResolvedSite } from "../../core/index.js";
-import { createSettings, newId, randomToken, readCookie, type Database } from "../../server/index.js";
+import { createSettings, newId, randomToken, readCookie, sqlContains, type Database } from "../../server/index.js";
 
 /** How the cards work here, from the settings. */
 export interface LoyaltyPlan {
@@ -84,11 +84,10 @@ export async function openCard(db: Database, site: ResolvedSite, phone: string, 
 /** Cards by code, phone or name; with nothing to find, the ones used last. */
 export async function findCards(db: Database, text: string, limit = 30): Promise<LoyaltyCard[]> {
   const digits = text.replace(/\D/g, "");
-  const name = `%${text.trim().replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = text.trim()
     ? await db
-        .prepare(`SELECT ${COLUMNS} FROM loyalty_cards WHERE code = ?1 OR name LIKE ?2 ESCAPE '\\' OR (length(?3) >= 4 AND phone LIKE '%' || ?3 || '%') ORDER BY code = ?1 DESC, used_at DESC LIMIT ?4`)
-        .bind(readCardCode(text), name, digits, limit)
+        .prepare(`SELECT ${COLUMNS} FROM loyalty_cards WHERE code = ?1 OR ${sqlContains("name", "?2")} OR (length(?3) >= 4 AND instr(phone, ?3) > 0) ORDER BY code = ?1 DESC, used_at DESC LIMIT ?4`)
+        .bind(readCardCode(text), text.trim(), digits, limit)
         .all<LoyaltyCard>()
     : await db.prepare(`SELECT ${COLUMNS} FROM loyalty_cards ORDER BY used_at DESC LIMIT ?`).bind(limit).all<LoyaltyCard>();
   return results.map((row) => ({ ...row }));

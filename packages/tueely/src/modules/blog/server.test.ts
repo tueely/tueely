@@ -158,6 +158,20 @@ describe("writing", () => {
   });
 });
 
+describe("a long title", () => {
+  // Longer than the fifty bytes D1 looks for with LIKE.
+  const title = "How we make our sourdough bread rise slowly over three days";
+
+  it("saves, twice, and is found again", async () => {
+    const first = await write({ title });
+    const second = await write({ title });
+    expect(await getPost(db, first)).toMatchObject({ title, slug: "how-we-make-our-sourdough-bread-rise-slowly-over-three-days" });
+    expect(await getPost(db, second)).toMatchObject({ slug: "how-we-make-our-sourdough-bread-rise-slowly-over-three-days-2" });
+    expect(await listAllPosts(db, { search: title.toLowerCase() })).toHaveLength(2);
+    expect(await listAllPosts(db, { search: "three days of nothing" })).toEqual([]);
+  });
+});
+
 describe("moving a post on", () => {
   it("goes from draft to review to published, and no further than it can", async () => {
     const id = await write();

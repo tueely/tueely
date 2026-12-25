@@ -1,7 +1,7 @@
 // Posts, topics and versions, from the database, and who may do what with a
 // post. Public, for a client's own pages: import from "tueely/blog/server".
 import { absoluteUrl, clockTime, excerptOf, isLocalDate, localDate, localMinutes, parseClockTime, readingMinutes, slugify, zonedTime, type ResolvedSite, type StructuredData } from "../../core/index.js";
-import { freeSlug, moveRow, newId, type Database, type StaffMember } from "../../server/index.js";
+import { freeSlug, moveRow, newId, sqlContains, type Database, type StaffMember } from "../../server/index.js";
 
 export type PostStatus = "draft" | "review" | "published" | "archived";
 /** What a post is right now: a published one whose time hasn't come is scheduled. */
@@ -289,9 +289,8 @@ export async function listAllPosts(db: Database, { state, staffId, search, now =
     values.push(staffId);
   }
   if (search) {
-    where.push("(p.title LIKE ? ESCAPE '\\' OR p.body LIKE ? ESCAPE '\\' OR p.author LIKE ? ESCAPE '\\')");
-    const like = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
-    values.push(like, like, like);
+    where.push(`(${sqlContains("p.title")} OR ${sqlContains("p.body")} OR ${sqlContains("p.author")})`);
+    values.push(search, search, search);
   }
   const order = state === "scheduled" ? "p.published_at" : state === "published" ? "p.published_at DESC" : "p.updated_at DESC";
   const { results } = await db

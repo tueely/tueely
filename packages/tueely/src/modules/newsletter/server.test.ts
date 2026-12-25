@@ -39,6 +39,12 @@ describe("the list", () => {
     await joinList(db, { email: "ada@example.com", name: "Ada" });
     await joinList(db, { email: "b_a@example.com", name: "Bea" });
     expect((await listSubscribers(db, "on", { search: "_a@" })).map((entry) => entry.name)).toEqual(["Bea"]);
+    expect(await listSubscribers(db, "on")).toHaveLength(2);
+    // An address can be longer than D1 looks for with LIKE.
+    const long = "someone.with.a.long.name@a-department.of-a-university.example.edu";
+    await joinList(db, { email: long, name: "Cy" });
+    expect((await listSubscribers(db, "on", { search: long })).map((entry) => entry.name)).toEqual(["Cy"]);
+    await eraseSubscriber(db, (await listSubscribers(db, "on", { search: "Cy" }))[0]!.id);
     expect(await countSubscribers(db, "2000-01-01")).toEqual({ on: 2, off: 0, recent: 2 });
     expect(await countSubscribers(db, "2100-01-01")).toMatchObject({ recent: 0 });
     const [ada] = await listSubscribers(db, "on", { search: "ada" });

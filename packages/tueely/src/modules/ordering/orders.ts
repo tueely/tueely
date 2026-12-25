@@ -8,7 +8,7 @@
 // op_ref, so when two people act at once only one change happens.
 import { addDays, localDate, localeRegion, normalizePhone, zonedTime } from "../../core/index.js";
 import type { Database, Statement, TueelyServerContext } from "../../server/index.js";
-import { newId, randomToken, sha256 } from "../../server/index.js";
+import { newId, randomToken, sha256, sqlContains } from "../../server/index.js";
 import { getOrderableItems, giveStock, priceChoices, takeStock, type ChosenOption } from "../catalog/server.js";
 import type { OrderingConfig } from "./config.js";
 import { quoteDelivery } from "./geocode.js";
@@ -696,11 +696,11 @@ export async function listOrders(db: Database, filter: OrderFilter): Promise<Ord
     values.push(filter.to);
   }
   if (!filter.includeTests) where.push("is_test = 0");
-  const search = (filter.search ?? "").trim().replace(/[%_\\]/g, "").slice(0, 60);
+  const search = (filter.search ?? "").trim().slice(0, 254);
   if (search) {
     const digits = search.replace(/\D/g, "");
-    where.push("(code LIKE ? OR customer_name LIKE ? OR customer_email LIKE ? OR receipt_no = ? OR (? != '' AND REPLACE(REPLACE(customer_phone, ' ', ''), '-', '') LIKE ?))");
-    values.push(`%${search}%`, `%${search}%`, `%${search}%`, /^\d{1,9}$/.test(search) ? Number(search) : -1, digits.length >= 4 ? digits : "", `%${digits.slice(-9)}%`);
+    where.push(`(${["code", "customer_name", "customer_email"].map((column) => sqlContains(column)).join(" OR ")} OR receipt_no = ? OR (? != '' AND REPLACE(REPLACE(customer_phone, ' ', ''), '-', '') LIKE ?))`);
+    values.push(search, search, search, /^\d{1,9}$/.test(search) ? Number(search) : -1, digits.length >= 4 ? digits : "", `%${digits.slice(-9)}%`);
   }
   values.push(Math.min(Math.max(1, filter.limit ?? 100), 1000), Math.max(0, filter.offset ?? 0));
   const { results } = await db

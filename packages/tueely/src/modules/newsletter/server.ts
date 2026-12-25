@@ -1,6 +1,6 @@
 // The newsletter's list, from the database. Public, for a client's own
 // pages: import from "tueely/newsletter/server".
-import { newId, randomToken, type Database } from "../../server/index.js";
+import { newId, randomToken, sqlContains, type Database } from "../../server/index.js";
 
 export interface Subscriber {
   readonly id: string;
@@ -53,10 +53,9 @@ export async function setListed(db: Database, token: string, listed: boolean): P
 }
 
 export async function listSubscribers(db: Database, status: "on" | "off", { search = "", limit = 500, offset = 0 }: { readonly search?: string; readonly limit?: number; readonly offset?: number } = {}): Promise<Subscriber[]> {
-  const like = `%${search.replace(/[\\%_]/g, "\\$&")}%`;
   const { results } = await db
-    .prepare(`SELECT ${COLUMNS} FROM newsletter_subscribers WHERE status = ? AND (email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\') ORDER BY ${status === "on" ? "joined_at" : "left_at"} DESC, id LIMIT ? OFFSET ?`)
-    .bind(status, like, like, limit, offset)
+    .prepare(`SELECT ${COLUMNS} FROM newsletter_subscribers WHERE status = ? AND (${sqlContains("email")} OR ${sqlContains("name")}) ORDER BY ${status === "on" ? "joined_at" : "left_at"} DESC, id LIMIT ? OFFSET ?`)
+    .bind(status, search, search, limit, offset)
     .all<Subscriber>();
   return results.map((row) => ({ ...row }));
 }

@@ -11,6 +11,21 @@ function known(...names: readonly string[]): void {
 }
 
 /**
+ * A condition for a query: does this column have those words in it? In any
+ * case, and with either apostrophe, since laptops type "nonna's" and phones
+ * "nonna’s". Bind what's looked for where `words` is; every text has an
+ * empty one in it. Use it rather than LIKE, which D1 refuses for more than
+ * 50 bytes: many a title and email address is longer, and so are seventeen
+ * letters of Thai.
+ *
+ *     `SELECT id FROM blog_posts WHERE ${sqlContains("title")} OR ${sqlContains("body")}`
+ */
+export function sqlContains(column: string, words = "?"): string {
+  const plain = (text: string) => `lower(replace(${text}, '’', ''''))`;
+  return `instr(${plain(column)}, ${plain(words)}) > 0`;
+}
+
+/**
  * An address for a row, made from its name: "pizza-night", or
  * "pizza-night-2" when another row has that one. `otherwise` is used when
  * the name has no letters or digits to make one from.
@@ -18,9 +33,10 @@ function known(...names: readonly string[]): void {
 export async function freeSlug(db: Database, table: string, text: string, { id, otherwise, taken = [] }: { readonly id?: string | null; readonly otherwise: string; readonly taken?: Iterable<string> }): Promise<string> {
   known(table);
   const wanted = slugify(text) || otherwise;
+  // The full stop comes right after the hyphen, so what starts with "x-" is from "x-" up to "x.". D1 wouldn't take a long title with LIKE.
   const { results } = await db
-    .prepare(`SELECT slug FROM ${table} WHERE id != ? AND (slug = ? OR slug LIKE ? || '-%')`)
-    .bind(id ?? "", wanted, wanted)
+    .prepare(`SELECT slug FROM ${table} WHERE id != ? AND (slug = ? OR (slug >= ? || '-' AND slug < ? || '.'))`)
+    .bind(id ?? "", wanted, wanted, wanted)
     .all<{ slug: string }>();
   const used = new Set([...taken, ...results.map((row) => row.slug)]);
   if (!used.has(wanted)) return wanted;

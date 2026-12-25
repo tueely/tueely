@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { rows, testDatabase } from "../testing/index.js";
 import type { Database } from "./database.js";
-import { freeSlug, moveRow } from "./rows.js";
+import { freeSlug, moveRow, sqlContains } from "./rows.js";
 
 let db: Database;
 let sqlite: DatabaseSync;
@@ -27,8 +27,47 @@ describe("freeSlug", () => {
     expect(await freeSlug(db, "things", "!!!", { otherwise: "thing" })).toBe("thing");
   });
 
+  it("takes a long title, which D1 won't look for with LIKE", async () => {
+    const title = "How we make our sourdough bread rise slowly over three days";
+    const slug = "how-we-make-our-sourdough-bread-rise-slowly-over-three-days";
+    expect(await freeSlug(db, "things", title, { otherwise: "thing" })).toBe(slug);
+    add("a", { slug });
+    add("b", { slug: `${slug}-2` });
+    add("c", { slug: `${slug}s` });
+    expect(await freeSlug(db, "things", title, { otherwise: "thing" })).toBe(`${slug}-3`);
+  });
+
   it("takes only a table's name for a table", async () => {
     await expect(freeSlug(db, "things; DROP TABLE things", "a", { otherwise: "b" })).rejects.toThrow("isn't a table or column name");
+  });
+});
+
+describe("sqlContains", () => {
+  const found = async (words: string) => {
+    const { results } = await db.prepare(`SELECT id FROM things WHERE ${sqlContains("name")} ORDER BY id`).bind(words).all<{ id: string }>();
+    return results.map((row) => row.id);
+  };
+
+  it("finds words whatever their case, and signs as they are", async () => {
+    for (const name of ["Focaccia, 100% rye", "focaccia_plain", "Tiramisù"]) add(name);
+    expect(await found("FOCACCIA")).toEqual(["Focaccia, 100% rye", "focaccia_plain"]);
+    expect(await found("0% r")).toEqual(["Focaccia, 100% rye"]);
+    expect(await found("a_p")).toEqual(["focaccia_plain"]);
+    expect(await found("misù")).toEqual(["Tiramisù"]);
+    expect(await found("")).toHaveLength(3);
+  });
+
+  it("looks for more than the fifty bytes D1 allows a LIKE", async () => {
+    const title = "Почему хлеб на закваске поднимается медленно, три дня подряд";
+    add(title);
+    add("short");
+    expect(await found(title.slice(2))).toEqual([title]);
+  });
+
+  it("takes both apostrophes for the same: laptops type one, phones the other", async () => {
+    for (const name of ["Nonna's lasagne", "Nonna’s ragù"]) add(name);
+    expect(await found("nonna's")).toHaveLength(2);
+    expect(await found("nonna’s")).toHaveLength(2);
   });
 });
 

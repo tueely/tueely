@@ -17,14 +17,22 @@ export interface TestDatabase {
 }
 
 /**
+ * What D1 refuses and SQLite on its own doesn't, such as a LIKE of more than
+ * 50 bytes or a list of more than 100 values. They're in
+ * https://developers.cloudflare.com/d1/platform/limits/, except the last two,
+ * which its local copy has too. Older versions of Node leave them out.
+ */
+const D1_LIMITS = { length: 2_000_000, sqlLength: 100_000, column: 100, variableNumber: 100, functionArg: 32, likePatternLength: 50, compoundSelect: 5, exprDepth: 100 };
+
+/**
  * A real SQLite database in memory (D1 is SQLite), with core's migrations
  * and then each named module's, in order, behind the same Database
  * interface the package uses for D1. Like D1, batch() runs as one
  * transaction, run() reports the rows changed, true and false are stored
- * as 1 and 0, and binding undefined is an error.
+ * as 1 and 0, binding undefined is an error, and so is going over a limit.
  */
 export function testDatabase(...modules: string[]): TestDatabase {
-  const sqlite = new DatabaseSync(":memory:");
+  const sqlite = new DatabaseSync(":memory:", { limits: D1_LIMITS });
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const name of ["core", ...modules]) {
     const folder = join(PACKAGE_ROOT, "migrations", name);

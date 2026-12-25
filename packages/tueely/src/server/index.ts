@@ -20,7 +20,7 @@ export { missingPage } from "./missing.js";
 export { listedPages, pageTitles } from "./pages.js";
 export { clientIp, isLimited, overLimit, recentAttempts, recordAttempt } from "./rate-limit.js";
 export type { RateLimit } from "./rate-limit.js";
-export { freeSlug, moveRow } from "./rows.js";
+export { freeSlug, moveRow, sqlContains } from "./rows.js";
 export { createSettings } from "./settings.js";
 export type { Settings } from "./settings.js";
 export {

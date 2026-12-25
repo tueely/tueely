@@ -97,6 +97,8 @@ describe("finding a card at the counter", () => {
     expect((await findCards(db, "%")).map(({ id }) => id)).toEqual([bea.id]);
     // Three digits would fit half the list.
     expect(await findCards(db, "416")).toEqual([]);
+    // A scanner in the wrong box types more than D1 looks for with LIKE.
+    expect(await findCards(db, "0123456789".repeat(6))).toEqual([]);
     expect(await findCards(db, "")).toHaveLength(2);
   });
 });
