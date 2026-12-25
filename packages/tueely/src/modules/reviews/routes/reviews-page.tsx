@@ -2,8 +2,8 @@
 import { useState } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { wordsUnder } from "../../../admin/index.js";
-import { clientIp, formText, getPageMeta, getTueely, isBot, overLimit } from "../../../server/index.js";
-import { BotTrap, Button, Field, IconStar, Input, Notice, PageHeader, TextArea, useAnswer } from "../../../ui/index.js";
+import { clientIp, formText, getPageMeta, getTueely, isBot, overLimit, sendMail } from "../../../server/index.js";
+import { BotTrap, Button, Field, IconStar, Input, Notice, PageHeader, PAGE_TOP, TextArea, useAnswer, usePageTops } from "../../../ui/index.js";
 import { REVIEWS_VOCABULARY } from "../index.js";
 import { addReview, listReviews, reviewView } from "../server.js";
 import { ReviewQuote } from "../ui.js";
@@ -23,26 +23,40 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   };
 }
 
+export const handle = PAGE_TOP;
+
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
 export async function action({ context, request }: ActionFunctionArgs) {
-  const { db, site, settings } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site, settings } = tueely;
   const form = await request.formData();
   if (isBot(form)) return { ok: true as const };
   if ((await settings.get<boolean>("reviews.open")) === false) return { ok: false as const, field: null, message: site.t("reviews.problem.closed") };
   if (await overLimit(db, { bucket: "reviews.write", key: clientIp(request), limit: 4, windowMinutes: 60 })) return { ok: false as const, field: null, message: site.t("reviews.problem.tooMany") };
   const result = await addReview(db, site, { name: formText(form, "name", 80), rating: formText(form, "rating", 1), text: formText(form, "text", 2000), email: formText(form, "email", 120) });
-  return result.ok ? { ok: true as const } : { ok: false as const, field: result.problem, message: site.t(`reviews.problem.${result.problem}`) };
+  if (!result.ok) return { ok: false as const, field: result.problem, message: site.t(`reviews.problem.${result.problem}`) };
+  const { name, rating, text, email } = result.review;
+  sendMail(tueely, "reviews.received", {
+    values: { name },
+    replyTo: email,
+    rows: [{ label: site.t("reviews.mail.rating"), value: rating === null ? "" : site.t("reviews.stars", { count: rating }) }, { label: site.t("core.email"), value: email }],
+    quote: text,
+    href: site.admin ? site.href("reviews.admin") : undefined,
+  });
+  return { ok: true as const };
 }
 
 export default function ReviewsPage() {
   const { title, intro, empty, reviews, open, ratings, words } = useLoaderData<typeof loader>();
   const [lead, ...rest] = reviews;
+  // Under a painted top another band of the brand colour would be one big block with it.
+  const painted = usePageTops() === "painted";
   return (
     <main>
-      <PageHeader title={title} intro={intro} />
+      <PageHeader flush title={title} intro={intro} />
       {lead ? (
-        <section className="bg-primary py-14 text-primary-foreground lg:py-24">
+        <section className={`py-14 lg:py-24 ${painted ? "bg-primary-soft" : "tone-brand"}`}>
           <div className="site-width">
             <ReviewQuote review={lead} size="lead" className="max-w-5xl" />
           </div>
@@ -52,7 +66,7 @@ export default function ReviewsPage() {
       )}
       <div className={`site-width section-pad grid items-start gap-x-16 gap-y-16 ${open ? "lg:grid-cols-[minmax(0,1fr)_25rem]" : ""}`}>
         {/* Columns rather than a grid: reviews are as long as they are. */}
-        <div className={`gap-x-12 *:mb-10 *:break-inside-avoid *:border-t-2 *:border-foreground *:pt-6 sm:columns-2 ${open ? "" : "lg:columns-3"}`}>
+        <div className={`gap-x-12 *:break-inside-avoid *:border-t-2 *:border-foreground *:pb-10 *:pt-6 sm:columns-2 ${open ? "" : "lg:columns-3"}`}>
           {rest.map((review) => (
             <ReviewQuote key={review.id} review={review} />
           ))}

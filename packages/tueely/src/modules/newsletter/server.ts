@@ -1,5 +1,6 @@
 // The newsletter's list, from the database. Public, for a client's own
 // pages: import from "tueely/newsletter/server".
+import { isEmailAddress } from "../../core/index.js";
 import { newId, randomToken, sqlContains, type Database } from "../../server/index.js";
 
 export interface Subscriber {
@@ -14,7 +15,6 @@ export interface Subscriber {
 }
 
 const COLUMNS = "id, email, name, status, source, token, joined_at AS joinedAt, left_at AS leftAt";
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type JoinResult = { readonly ok: true; readonly email: string } | { readonly ok: false; readonly problem: "email" | "left" };
 
@@ -25,7 +25,7 @@ export type JoinResult = { readonly ok: true; readonly email: string } | { reado
  */
 export async function joinList(db: Database, input: { readonly email: string; readonly name?: string; readonly consent?: string }, source: "site" | "staff" = "site"): Promise<JoinResult> {
   const email = input.email.trim().toLowerCase().slice(0, 160);
-  if (!EMAIL.test(email)) return { ok: false, problem: "email" };
+  if (!isEmailAddress(email)) return { ok: false, problem: "email" };
   const row = await db
     .prepare(
       `INSERT INTO newsletter_subscribers (id, email, name, source, consent, token) VALUES (?, ?, ?, ?, ?, ?)

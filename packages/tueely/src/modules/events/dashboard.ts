@@ -15,7 +15,7 @@ export async function eventsDashboard({ db, site, now }: DashboardContext): Prom
         rows: events.map((event) => ({
           id: event.id,
           title: event.title,
-          detail: `${formatDate(localDate(new Date(event.startsAt), timezone), locale)}, ${eventTime(site, event)}`,
+          detail: `${formatDate(localDate(new Date(event.startsAt), timezone), locale)}, ${eventTime(site, { startsAt: event.startsAt, endsAt: null })}`,
           ...(event.signup === "here"
             ? { aside: event.capacity === null ? site.t("events.admin.coming", { count: event.coming }) : site.t("events.admin.comingOf", { count: event.coming, capacity: event.capacity }) }
             : {}),

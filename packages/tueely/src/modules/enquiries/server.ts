@@ -1,8 +1,9 @@
 // Messages from the website: checking and keeping one, and the staff's
 // list. Public, for a client's own contact page: import from
 // "tueely/enquiries/server".
-import { addDays, isLocalDate, localDate, localeRegion, normalizePhone } from "../../core/index.js";
-import { newId, type Database, type TueelyServerContext } from "../../server/index.js";
+import { addDays, isEmailAddress, isLocalDate, localDate, localeRegion, normalizePhone } from "../../core/index.js";
+import { clientIp, formText, isBot, newId, overLimit, type Database, type TueelyServerContext } from "../../server/index.js";
+import { mailAboutEnquiry } from "./mail.js";
 
 export type EnquiryKind = "message" | "quote";
 export const ENQUIRY_STATUSES = ["new", "replied", "closed"] as const;
@@ -50,8 +51,6 @@ export type EnquiryResult =
   | { readonly ok: true; readonly enquiry: Enquiry }
   | { readonly ok: false; readonly problem: EnquiryProblem; readonly field?: keyof EnquiryInput };
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /** How far ahead a quote's date can be. */
 const QUOTE_DAYS = 366;
 
@@ -67,7 +66,7 @@ export async function createEnquiry(tueely: TueelyServerContext, kind: EnquiryKi
   const phone = phoneText ? normalizePhone(phoneText, localeRegion(site.site.locale)) : null;
   if (phoneText && !phone) return fail("enquiries.problem.phone", "phone");
   const email = input.email.trim().toLowerCase().slice(0, 120);
-  if (email && !EMAIL.test(email)) return fail("enquiries.problem.email", "email");
+  if (email && !isEmailAddress(email)) return fail("enquiries.problem.email", "email");
   if (!phone && !email) return fail("enquiries.problem.reach", "phone");
   const message = input.message.replace(/\r\n/g, "\n").trim().slice(0, 2000);
   if (message.length < 2) return fail("enquiries.problem.message", "message");
@@ -96,6 +95,30 @@ export async function createEnquiry(tueely: TueelyServerContext, kind: EnquiryKi
     .bind(newId(), kind, name, phone, email || null, eventDate, guests, message)
     .first<EnquiryRow>();
   return { ok: true, enquiry: toEnquiry(row!) };
+}
+
+/** What whoever wrote gets back. */
+export type EnquiryAnswer = { readonly ok: true; readonly message: string } | { readonly ok: false; readonly message: string; readonly field: string | null };
+
+/** Everything a form with a message needs: keeps bots out, checks it, keeps it and lets the business know. */
+export async function takeEnquiry(tueely: TueelyServerContext, request: Request, kind: EnquiryKind, form: FormData): Promise<EnquiryAnswer> {
+  const { site, db } = tueely;
+  // A bot filled in the field people can't see: say thanks and keep nothing.
+  if (isBot(form)) return { ok: true, message: site.t("enquiries.thanks") };
+  if (await overLimit(db, { bucket: "enquiries.send", key: clientIp(request), limit: 6, windowMinutes: 30 })) {
+    return { ok: false, message: site.t("enquiries.problem.tooMany"), field: null };
+  }
+  const result = await createEnquiry(tueely, kind, {
+    name: formText(form, "name", 80),
+    phone: formText(form, "phone", 30),
+    email: formText(form, "email", 120),
+    message: formText(form, "message", 2000),
+    date: formText(form, "date", 10),
+    guests: formText(form, "guests", 7),
+  });
+  if (!result.ok) return { ok: false, message: site.t(result.problem.key), field: result.field ?? null };
+  mailAboutEnquiry(tueely, result.enquiry);
+  return { ok: true, message: site.t("enquiries.sent", { name: result.enquiry.name }) };
 }
 
 export type EnquiryView = "new" | "replied" | "all";

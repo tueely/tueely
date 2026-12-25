@@ -1,6 +1,6 @@
 // Events and who's coming, from the database. Public, for a client's own
 // pages: import from "tueely/events/server".
-import { absoluteUrl, addDays, clockTime, formatAddress, formatDate, formatTime, isLocalDate, localDate, localeRegion, localMinutes, minorToDecimal, normalizePhone, parseClockTime, zonedTime, type ResolvedSite, type StructuredData } from "../../core/index.js";
+import { absoluteUrl, addDays, clockTime, dateFormat, formatAddress, formatDate, formatTime, isEmailAddress, isLocalDate, localDate, localeRegion, localMinutes, minorToDecimal, normalizePhone, parseClockTime, zonedTime, type PicturePage, type ResolvedSite, type StructuredData } from "../../core/index.js";
 import { freeSlug, newId, type Database } from "../../server/index.js";
 import { formatPrice } from "../../ui/index.js";
 
@@ -137,7 +137,7 @@ const FEW = 10;
 export function eventCard(site: ResolvedSite, event: BusinessEvent): EventCard {
   const { locale, timezone } = site.site;
   const start = new Date(event.startsAt);
-  const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: timezone }).format(start);
+  const part = (options: Intl.DateTimeFormatOptions) => dateFormat(locale, { ...options, timeZone: timezone }).format(start);
   const left = placesLeft(event);
   return {
     id: event.id,
@@ -162,6 +162,12 @@ export function eventCard(site: ResolvedSite, event: BusinessEvent): EventCard {
               : site.t("events.placesLeft", { count: left }),
     isOff: event.status === "cancelled",
   };
+}
+
+/** What's on a picture of it: see core/picture.ts. Where it is only when that isn't here. */
+export function eventPicture(site: ResolvedSite, event: BusinessEvent): PicturePage {
+  const { href, day, time, photo, note, isOff } = eventCard(site, event);
+  return { path: href, list: site.href("events.index"), title: event.title, line: [isOff ? note : "", day, time, event.place].filter(Boolean).join(", "), text: [event.summary, event.body].filter(Boolean).join("\n\n"), photos: [photo?.src] };
 }
 
 /** Places left for people signing up on the site, or null when there's no limit. */
@@ -275,8 +281,6 @@ export type SignupResult =
   | { readonly ok: true; readonly name: string; readonly party: number }
   | { readonly ok: false; readonly problem: "name" | "email" | "phone" | "party" | "full" | "closed"; readonly field: SignupField | null };
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /**
  * Puts someone on the guest list, if there's room. The places are counted
  * in the same statement that adds them, so the last one can't go to two
@@ -288,7 +292,7 @@ export async function signUp(db: Database, site: ResolvedSite, event: BusinessEv
   const name = input.name.trim().slice(0, 80);
   if (name.length < 2) return fail("name", "name");
   const email = input.email.trim().toLowerCase().slice(0, 120);
-  if (email ? !EMAIL.test(email) : !byStaff) return fail("email", "email");
+  if (email ? !isEmailAddress(email) : !byStaff) return fail("email", "email");
   const phoneText = input.phone.trim();
   const phone = phoneText ? normalizePhone(phoneText, localeRegion(site.site.locale)) : null;
   if (phoneText && !phone) return fail("phone", "phone");

@@ -112,7 +112,7 @@ export default function AdminGalleryPage() {
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 2xl:grid-cols-5 xl:grid-cols-4">
           {photos.map((photo, index) => (
             <li key={photo.id} className="relative flex flex-col overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border bg-card">
-              <button type="button" onClick={() => setOpen(photo.id)} aria-label={`${w["gallery.admin.edit"]}: ${photo.caption ?? photo.alt}`} className="group cursor-pointer overflow-hidden text-left outline-offset-[-3px]">
+              <button type="button" onClick={() => setOpen(photo.id)} aria-label={`${w["gallery.admin.edit"]}: ${photo.caption || photo.alt}`} className="group cursor-pointer overflow-hidden text-left outline-offset-[-3px]">
                 <img src={photo.imageUrl} alt="" loading="lazy" className={`aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${photo.isVisible ? "" : "opacity-40"}`} />
               </button>
               <div className="pointer-events-none absolute left-2.5 top-2.5 flex gap-1.5">
@@ -125,8 +125,8 @@ export default function AdminGalleryPage() {
                 {photo.isVisible ? null : <Badge className="bg-card!">{w["gallery.admin.hidden"]}</Badge>}
               </div>
               <div className="flex items-center justify-end gap-1 py-1.5 pl-3.5 pr-1.5 max-sm:flex-wrap max-sm:pt-2.5">
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold max-sm:basis-full max-sm:pr-2">{photo.caption ?? photo.alt}</span>
-                <MoveButtons across id={photo.id} name={photo.caption ?? photo.alt} first={index === 0} last={index === photos.length - 1} />
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold max-sm:basis-full max-sm:pr-2">{photo.caption || photo.alt}</span>
+                <MoveButtons across id={photo.id} name={photo.caption || photo.alt} first={index === 0} last={index === photos.length - 1} />
               </div>
             </li>
           ))}

@@ -4,8 +4,10 @@
 import {
   addDays,
   clockTime,
+  dateFormat,
   formatDate,
   formatTime,
+  isEmailAddress,
   isLocalDate,
   localDate,
   localeRegion,
@@ -130,7 +132,7 @@ export function bookingCalendar(site: ResolvedSite, week: WeeklyHours, special: 
   const lists: { value: number; label: string }[][] = [];
   const index = new Map<string, number>();
   const days: { date: string; label: string; weekday: string; day: string; month: string; times: number }[] = [];
-  const short = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+  const short = (options: Intl.DateTimeFormatOptions) => dateFormat(locale, { ...options, timeZone: "UTC" });
   const [weekday, dayOfMonth, month] = [short({ weekday: "short" }), short({ day: "numeric" }), short({ month: "short" })];
   for (let offset = 0; offset < settings.daysAhead; offset++) {
     const date = addDays(today, offset);
@@ -172,8 +174,6 @@ export type BookingResult =
   | { readonly ok: true; readonly booking: Booking }
   | { readonly ok: false; readonly problem: BookingProblem; readonly field?: keyof BookingInput };
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /** Checks a request from the website and keeps it for staff to answer. */
 export async function createBooking(tueely: TueelyServerContext, input: BookingInput, now = Date.now()): Promise<BookingResult> {
   const { site, db } = tueely;
@@ -190,7 +190,7 @@ export async function createBooking(tueely: TueelyServerContext, input: BookingI
   const phone = normalizePhone(input.phone, localeRegion(site.site.locale));
   if (!phone) return fail("bookings.problem.phone", "phone");
   const email = input.email.trim().toLowerCase().slice(0, 120);
-  if (email && !EMAIL.test(email)) return fail("bookings.problem.email", "email");
+  if (email && !isEmailAddress(email)) return fail("bookings.problem.email", "email");
   const party = settings.askParty ? wholeNumber(input.party) : 1;
   if (party < 1 || party > settings.maxParty) return fail("bookings.problem.party", "party", { max: settings.maxParty });
 
@@ -245,7 +245,7 @@ export async function keepBooking(tueely: TueelyServerContext, input: BookingInp
   const phone = input.phone.trim() ? normalizePhone(input.phone, localeRegion(site.site.locale)) : null;
   if (input.phone.trim() && !phone) return fail("bookings.problem.phone", "phone");
   const email = input.email.trim().toLowerCase().slice(0, 120);
-  if (email && !EMAIL.test(email)) return fail("bookings.problem.email", "email");
+  if (email && !isEmailAddress(email)) return fail("bookings.problem.email", "email");
   const minutes = parseClockTime(input.time.trim());
   if (!isLocalDate(input.date) || minutes === null) return fail("bookings.problem.when", "date");
   const values = [

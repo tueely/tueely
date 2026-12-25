@@ -49,13 +49,13 @@ export function NewsletterForm({ form: { action, words }, tone = "primary", clas
           placeholder={words.email}
           aria-describedby={`${id}-note`}
           aria-invalid={data && !data.ok ? true : undefined}
-          className="h-13 min-w-0 shrink-0 rounded-[min(var(--radius-control),0.875rem)] border border-current/35 bg-transparent px-4 text-base outline-none placeholder:text-current placeholder:opacity-60 focus:border-current focus:ring-3 focus:ring-current/20 sm:flex-1 sm:shrink"
+          className="h-13 min-w-0 shrink-0 rounded-[min(var(--radius-control),0.875rem)] border border-current/35 bg-transparent px-4 text-base outline-none placeholder:text-current placeholder:opacity-75 focus:border-current in-[.tone-brand]:border-current in-[.tone-brand]:placeholder:opacity-100 focus:ring-3 focus:ring-current/20 sm:flex-1 sm:shrink"
         />
         <Button size="lg" tone={tone} disabled={fetcher.state !== "idle"}>
           {fetcher.state === "idle" ? words.join : words.joining}
         </Button>
       </div>
-      <p id={`${id}-note`} className="mt-2.5 text-sm leading-snug opacity-75">
+      <p id={`${id}-note`} className="mt-2.5 text-sm leading-snug opacity-75 in-[.tone-brand]:opacity-100">
         {data && !data.ok ? <span className="font-semibold">{data.message}</span> : words.consent}
       </p>
     </fetcher.Form>

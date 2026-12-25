@@ -1,7 +1,7 @@
 // What's on: the next events as tickets, soonest first, then what's over.
 import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { PageHeader } from "../../../ui/index.js";
+import { PageHeader, PAGE_TOP } from "../../../ui/index.js";
 import { eventCard, listEvents } from "../server.js";
 import { EventTicket } from "../ui.js";
 
@@ -19,13 +19,15 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   };
 }
 
+export const handle = PAGE_TOP;
+
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
 export default function EventsPage() {
   const { title, intro, empty, pastTitle, upcoming, past } = useLoaderData<typeof loader>();
   return (
     <main>
-      <PageHeader title={title} intro={intro} />
+      <PageHeader flush title={title} intro={intro} />
       <div className="bg-primary-soft py-12 [--color-card:var(--color-background)] lg:py-20">
         <div className="site-width">
           {upcoming.length === 0 ? <p className="py-10 text-lg">{empty}</p> : null}

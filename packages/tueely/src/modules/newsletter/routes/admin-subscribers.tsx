@@ -1,5 +1,6 @@
 // Who's on the list and who left it.
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { dateFormat } from "../../../core/index.js";
 import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, fillWords, FilterTabs, useAdminWords, wordsUnder } from "../../../admin/index.js";
 import { listPages } from "../../../admin/server.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
@@ -20,14 +21,14 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const pages = listPages(context, request, PAGE);
   const [found, counts] = await Promise.all([listSubscribers(db, view, { search, limit: pages.limit, offset: pages.offset }), countSubscribers(db, new Date().toISOString())]);
   const { rows: people, pager } = pages.take(found);
-  const when = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
+  const when = dateFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
   const href = site.href("newsletter.admin");
   return {
     view,
     search,
     href,
     pager,
-    words: { email: site.t("newsletter.email"), name: site.t("newsletter.name"), ...wordsUnder(site.t, NEWSLETTER_VOCABULARY, "newsletter.admin.") },
+    words: { ...wordsUnder(site.t, NEWSLETTER_VOCABULARY, "newsletter.admin.") },
     tabs: [
       { label: `${site.t("newsletter.admin.on")} (${counts.on})`, href, active: view === "on" },
       { label: `${site.t("newsletter.admin.off")} (${counts.off})`, href: `${href}?view=off`, active: view === "off" },
@@ -125,8 +126,8 @@ export default function AdminSubscribers() {
           </AdminSection>
           <AdminSection title={w["newsletter.admin.add"]} description={w["newsletter.admin.addHint"]}>
             <Form key={people.length} method="post" className="grid gap-4">
-              <Field label={w.email}>{(ids) => <Input {...ids} name="email" type="email" maxLength={160} required />}</Field>
-              <Field label={w.name}>{(ids) => <Input {...ids} name="name" maxLength={80} />}</Field>
+              <Field label={w["newsletter.admin.email"]}>{(ids) => <Input {...ids} name="email" type="email" maxLength={160} required />}</Field>
+              <Field label={w["newsletter.admin.name"]}>{(ids) => <Input {...ids} name="name" maxLength={80} />}</Field>
               <Button tone="secondary" disabled={busy}>
                 {w["newsletter.admin.addIt"]}
               </Button>

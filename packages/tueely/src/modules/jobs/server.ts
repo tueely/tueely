@@ -1,7 +1,7 @@
 // Jobs and the people who apply, from the database. Public, for a client's
 // own pages: import from "tueely/jobs/server".
-import { absoluteUrl, formatDate, isLocalDate, localDate, markdownText, normalizePhone, localeRegion, siteOrigin, type ResolvedSite } from "../../core/index.js";
-import { freeSlug, moveRow, newId, type Database } from "../../server/index.js";
+import { absoluteUrl, formatDate, isEmailAddress, isLocalDate, localDate, markdownText, normalizePhone, localeRegion, siteOrigin, type PicturePage, type ResolvedSite } from "../../core/index.js";
+import { deleteFile, freeSlug, moveRow, newId, saveAttachment, type Database, type TueelyServerContext } from "../../server/index.js";
 
 export type JobKind = "full" | "part" | "casual" | "season" | "trainee";
 export const JOB_KINDS: readonly JobKind[] = ["full", "part", "casual", "season", "trainee"];
@@ -54,6 +54,12 @@ export function jobFacts(site: ResolvedSite, job: Job): { readonly label: string
     { label: t("jobs.fact.place"), text: job.place },
     { label: t("jobs.fact.closes"), text: job.closesOn ? formatDate(job.closesOn, site.site.locale) : "" },
   ].filter((fact) => fact.text);
+}
+
+/** What's on a picture of it: see core/picture.ts. */
+export function jobPicture(site: ResolvedSite, job: Job): PicturePage {
+  const facts = jobFacts(site, job).map(({ label, text }) => `- **${label}:** ${text}`);
+  return { path: site.href("jobs.job", { job: job.slug }), list: site.href("jobs.index"), title: job.title, line: site.t("jobs.picture"), text: [job.summary, facts.join("\n"), job.body].filter(Boolean).join("\n\n") };
 }
 
 const SCHEMA_KIND: Record<JobKind, string> = { full: "FULL_TIME", part: "PART_TIME", casual: "PER_DIEM", season: "TEMPORARY", trainee: "INTERN" };
@@ -132,12 +138,14 @@ export interface Application {
   readonly phone: string | null;
   readonly message: string;
   readonly link: string | null;
+  /** The file they attached: staff open it at /admin/files/<cv>. */
+  readonly cv: string | null;
   readonly status: ApplicationStatus;
   readonly staffNote: string;
   readonly createdAt: string;
 }
 
-const APPLICATION = "id, opening_title AS job, name, email, phone, message, link, status, staff_note AS staffNote, created_at AS createdAt";
+const APPLICATION = "id, opening_title AS job, name, email, phone, message, link, cv_file AS cv, status, staff_note AS staffNote, created_at AS createdAt";
 
 /** What staff can do next with an application. */
 export const APPLICATION_NEXT: Record<ApplicationStatus, readonly ApplicationStatus[]> = {
@@ -169,25 +177,34 @@ export interface ApplicationInput {
   readonly phone: string;
   readonly message: string;
   readonly link: string;
+  /** A document, or a photo of one. */
+  readonly cv?: File | null;
 }
-export type ApplicationProblem = "name" | "email" | "message" | "link";
+export type ApplicationProblem = "name" | "email" | "message" | "link" | `cv.${"type" | "size"}`;
 
 /** Keeps an application for a job, or with `job` null from someone without one in mind. */
-export async function apply(db: Database, site: ResolvedSite, job: Pick<Job, "id" | "title"> | null, input: ApplicationInput): Promise<{ readonly ok: true } | { readonly ok: false; readonly problem: ApplicationProblem }> {
+export async function apply(
+  tueely: TueelyServerContext,
+  job: Pick<Job, "id" | "title"> | null,
+  input: ApplicationInput,
+): Promise<{ readonly ok: true; /** What they attached is called. */ readonly cv: string | null } | { readonly ok: false; readonly problem: ApplicationProblem }> {
+  const { db, site } = tueely;
   const name = input.name.trim().slice(0, 80);
   if (!name) return { ok: false, problem: "name" };
   const email = input.email.trim().toLowerCase().slice(0, 160);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, problem: "email" };
+  if (!isEmailAddress(email)) return { ok: false, problem: "email" };
   const message = input.message.trim().slice(0, 4000);
   if (message.length < 10) return { ok: false, problem: "message" };
   const link = input.link.trim().slice(0, 500);
   if (link && !/^https:\/\/\S+$/.test(link)) return { ok: false, problem: "link" };
   const phone = input.phone.trim() ? (normalizePhone(input.phone, localeRegion(site.site.locale)) ?? input.phone.trim().slice(0, 30)) : null;
+  const attached = input.cv?.size ? await saveAttachment(tueely, input.cv, "jobs.applications") : null;
+  if (attached && !attached.ok) return { ok: false, problem: `cv.${attached.problem}` };
   await db
-    .prepare("INSERT INTO jobs_applications (id, opening_id, opening_title, name, email, phone, message, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(newId(), job?.id ?? null, job?.title ?? "", name, email, phone, message, link || null)
+    .prepare("INSERT INTO jobs_applications (id, opening_id, opening_title, name, email, phone, message, link, cv_file) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(newId(), job?.id ?? null, job?.title ?? "", name, email, phone, message, link || null, attached?.file.id ?? null)
     .run();
-  return { ok: true };
+  return { ok: true, cv: attached?.file.name ?? null };
 }
 
 /** Moves an application on. False when someone else did first. */
@@ -201,6 +218,8 @@ export async function saveApplicationNote(db: Database, id: string, note: string
   await db.prepare("UPDATE jobs_applications SET staff_note = ? WHERE id = ?").bind(note.slice(0, 2000), id).run();
 }
 
-export async function deleteApplication(db: Database, id: string): Promise<void> {
-  await db.prepare("DELETE FROM jobs_applications WHERE id = ?").bind(id).run();
+/** Deletes an application, with what was attached to it. */
+export async function deleteApplication(tueely: TueelyServerContext, id: string): Promise<void> {
+  await deleteFile(tueely, (await getApplication(tueely.db, id))?.cv ?? null);
+  await tueely.db.prepare("DELETE FROM jobs_applications WHERE id = ?").bind(id).run();
 }

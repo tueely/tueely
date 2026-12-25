@@ -2,7 +2,7 @@
 // published; editors see everyone's, starting with what's waiting for them.
 import { Form, Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, FilterTabs, wordsUnder } from "../../../admin/index.js";
-import { formatDate, localDate } from "../../../core/index.js";
+import { dateFormat, formatDate, localDate } from "../../../core/index.js";
 import { getTueely, requireStaff } from "../../../server/index.js";
 import { Badge, buttonClass, IconPlus, IconSearch, IconTag, Input, Photo } from "../../../ui/index.js";
 import { BLOG_VOCABULARY } from "../index.js";
@@ -28,7 +28,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     seesAll ? countPosts(db, now) : null,
   ]);
   const { locale, timezone } = site.site;
-  const when = (instant: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(instant));
+  const when = (instant: string) => dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(instant));
   const href = site.href("blog.admin");
   return {
     words: wordsUnder(site.t, BLOG_VOCABULARY, "blog.admin."),

@@ -21,7 +21,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     today: localDate(Date.now(), site.site.timezone),
     words: { title: site.t("reviews.title"), delete: site.t("core.admin.delete"), empty: site.t(`reviews.admin.none.${view}`), ...wordsUnder(site.t, REVIEWS_VOCABULARY, "reviews.admin.") },
     tabs: REVIEW_STATUSES.map((key) => ({ label: site.t(`reviews.admin.view.${key}`), href: key === "new" ? href : `${href}?view=${key}`, active: key === view, count: key === "new" ? (waiting?.count ?? 0) : null })),
-    reviews: reviews.map((review) => ({ ...review, date: reviewDate(site, review), stars: site.t("reviews.stars", { count: review.rating }), from: review.source ? site.t("reviews.from", { source: review.source }) : null })),
+    reviews: reviews.map((review) => ({ ...review, date: reviewDate(site, review), stars: review.rating === null ? "" : site.t("reviews.stars", { count: review.rating }), from: review.source ? site.t("reviews.from", { source: review.source }) : null })),
   };
 }
 
@@ -74,13 +74,15 @@ export default function AdminReviews() {
             {reviews.map((review) => (
               <li key={review.id} className="grid gap-3 border-b border-border px-5 py-5 last:border-0 sm:px-6">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <Stars rating={review.rating} label={review.stars} />
+                  {review.rating === null ? null : <Stars rating={review.rating} label={review.stars} />}
                   <span className="font-bold">{review.name}</span>
-                  <span className="text-sm text-muted-foreground">{review.date}</span>
+                  {review.date ? <span className="text-sm text-muted-foreground">{review.date}</span> : null}
                   {review.from ? <span className="text-sm text-muted-foreground">{review.from}</span> : null}
                   {review.isFeatured ? <Badge tone="accent">{w["reviews.admin.featured"]}</Badge> : null}
                 </div>
-                <p className="max-w-3xl whitespace-pre-line leading-relaxed">{review.text}</p>
+                <p dir="auto" className="max-w-3xl whitespace-pre-line leading-relaxed">
+                  {review.text}
+                </p>
                 {review.email ? (
                   <a href={`mailto:${review.email}`} className="tap-box w-fit break-all text-sm font-semibold underline-offset-4 hover:underline">
                     {review.email}
@@ -128,15 +130,17 @@ export default function AdminReviews() {
             <div className="grid grid-cols-2 gap-4">
               <Field label={w["reviews.admin.rating"]}>
                 {(ids) => (
-                  <Select {...ids} name="rating" defaultValue="5">
+                  <Select {...ids} name="rating" defaultValue="">
+                    <option value="">{w["reviews.admin.noStars"]}</option>
                     {[5, 4, 3, 2, 1].map((count) => (
                       <option key={count}>{count}</option>
                     ))}
                   </Select>
                 )}
               </Field>
-              <Field label={w["reviews.admin.date"]}>{(ids) => <Input {...ids} name="date" type="date" max={today} defaultValue={today} />}</Field>
+              <Field label={w["reviews.admin.date"]}>{(ids) => <Input {...ids} name="date" type="date" max={today} />}</Field>
             </div>
+            <p className="-mt-2 text-sm text-muted-foreground">{w["reviews.admin.dateHint"]}</p>
             <Field label={w["reviews.admin.source"]}>{(ids) => <Input {...ids} name="source" maxLength={80} placeholder="Google" />}</Field>
             <Field label={w["reviews.admin.sourceUrl"]}>{(ids) => <Input {...ids} name="sourceUrl" type="url" maxLength={500} placeholder="https://" />}</Field>
             <Button tone="secondary" disabled={busy}>

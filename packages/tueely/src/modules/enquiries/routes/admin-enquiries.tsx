@@ -2,8 +2,8 @@
 // and mark.
 import { useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, FilterTabs, InboxRow, wordsFor } from "../../../admin/index.js";
-import { formatDate, formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
-import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
+import { dateFormat, formatDate, formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
+import { formText, getTueely, isMailSent, logActivity, requireStaff } from "../../../server/index.js";
 import {
   ENQUIRY_LIST_LIMIT,
   ENQUIRY_NEXT,
@@ -21,7 +21,6 @@ export { AdminErrorBoundary as ErrorBoundary };
 
 const WORDS = [
   "enquiries.admin.title",
-  "enquiries.admin.intro",
   "enquiries.admin.call",
   "enquiries.admin.emailBack",
   "enquiries.admin.note",
@@ -37,17 +36,19 @@ const ACTION_WORDS: Record<EnquiryStatus, string> = {
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "enquiries.manage");
-  const { db, site } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site } = tueely;
   const asked = new URL(request.url).searchParams.get("view");
   const view: EnquiryView = ENQUIRY_VIEWS.includes(asked as EnquiryView) ? (asked as EnquiryView) : "new";
   const [list, waiting] = await Promise.all([listEnquiries(db, view), db.prepare("SELECT COUNT(*) AS count FROM enquiries_messages WHERE status = 'new'").first<{ count: number }>()]);
   const { locale, timezone } = site.site;
   const region = localeRegion(locale);
-  const received = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
+  const received = dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const href = site.href("enquiries.inbox");
   const subject = encodeURIComponent(site.t("enquiries.admin.subject", { site: site.site.name }));
   return {
     words: wordsFor(site.t, WORDS),
+    intro: site.t((await isMailSent(tueely, "enquiries.reply")) ? "enquiries.admin.introMail" : "enquiries.admin.intro"),
     tabs: ENQUIRY_VIEWS.map((key) => ({ label: site.t(`enquiries.admin.view.${key}`), href: key === "new" ? href : `${href}?view=${key}`, active: key === view, count: key === "new" ? (waiting?.count ?? 0) : null })),
     empty: site.t(`enquiries.admin.empty.${view}`),
     showing: list.length >= ENQUIRY_LIST_LIMIT ? site.t("enquiries.admin.showing", { count: ENQUIRY_LIST_LIMIT }) : null,
@@ -102,7 +103,7 @@ export default function EnquiriesInbox() {
   const w = data.words;
   const words = { call: w["enquiries.admin.call"], email: w["enquiries.admin.emailBack"], note: w["enquiries.admin.note"], noteHint: w["enquiries.admin.noteHint"], saveNote: w["enquiries.admin.saveNote"] };
   return (
-    <AdminPage title={w["enquiries.admin.title"]} description={w["enquiries.admin.intro"]}>
+    <AdminPage title={w["enquiries.admin.title"]} description={data.intro}>
       <FilterTabs label={w["enquiries.admin.title"]} tabs={data.tabs} />
       <AdminSection flush>
         {data.enquiries.length === 0 ? <EmptyState>{data.empty}</EmptyState> : null}

@@ -7,9 +7,9 @@ import type { EventCard } from "./server.js";
 export function EventTicket({ event, photo = true, className }: { readonly event: EventCard; readonly photo?: boolean; readonly className?: string }) {
   return (
     <article
-      className={`ticket-stub group relative grid grid-cols-[var(--stub)_minmax(0,1fr)] rounded-card bg-card text-foreground [--stub:5.75rem] sm:[--stub:8.5rem] ${event.photo && photo ? "lg:grid-cols-[var(--stub)_minmax(0,1fr)_18rem]" : ""} ${className ?? ""}`}
+      className={`ticket-stub group relative grid grid-cols-[var(--stub)_minmax(0,1fr)] rounded-card on-card [--stub:5.75rem] sm:[--stub:8.5rem] ${event.photo && photo ? "lg:grid-cols-[var(--stub)_minmax(0,1fr)_18rem]" : ""} ${className ?? ""}`}
     >
-      <time dateTime={event.startsAt} className={`grid content-center justify-items-center gap-1 rounded-l-card py-6 text-center ${event.isOff ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground"}`}>
+      <time dateTime={event.startsAt} className={`grid content-center justify-items-center gap-1 rounded-l-card py-6 text-center ${event.isOff ? "bg-muted text-muted-foreground" : "bg-primary text-primary-foreground in-[.tone-brand]:bg-ink in-[.tone-brand]:text-ink-foreground"}`}>
         <span className="font-semibold">{event.tile.weekday}</span>
         <span className="type-number text-5xl leading-[0.95] sm:text-6xl">{event.tile.day}</span>
         <span className="font-semibold">{event.tile.month}</span>

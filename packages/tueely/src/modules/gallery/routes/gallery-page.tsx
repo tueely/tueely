@@ -1,7 +1,7 @@
 // The gallery page: every visible photo, in the staff's order.
 import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { PageHeader } from "../../../ui/index.js";
+import { PageHeader, PAGE_TOP } from "../../../ui/index.js";
 import { listPhotos } from "../server.js";
 import { PhotoGrid } from "../ui.js";
 
@@ -23,6 +23,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     photos: photos.map(({ id, imageUrl, alt, caption }) => ({ id, imageUrl, alt, caption })),
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 

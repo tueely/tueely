@@ -1,6 +1,6 @@
 // The blog as an RSS feed, for readers and for other sites that follow it.
 import type { LoaderFunctionArgs } from "react-router";
-import { absoluteUrl, markdownHtml, siteOrigin, withoutLinks } from "../../../core/index.js";
+import { absoluteUrl, markdownHtml, siteOrigin, withoutLinks, xmlText as xml } from "../../../core/index.js";
 import { getTueely } from "../../../server/index.js";
 import { listPostsInFull, postExcerpt } from "../server.js";
 
@@ -19,7 +19,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       `      <guid isPermaLink="true">${url}</guid>`,
       post.publishedAt ? `      <pubDate>${new Date(post.publishedAt).toUTCString()}</pubDate>` : "",
       post.author ? `      <dc:creator>${xml(post.author)}</dc:creator>` : "",
-      post.topic ? `      <category>${xml(post.topic.name)}</category>` : "",
+      ...[...(post.topic ? [post.topic] : []), ...post.alsoAbout].map((topic) => `      <category>${xml(topic.name)}</category>`),
       `      <description>${xml(postExcerpt(post))}</description>`,
       `      <content:encoded>${xml(cover + markdownHtml(withoutLinks(post.body, site.isOff), origin))}</content:encoded>`,
       "    </item>",
@@ -42,14 +42,4 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     "",
   ].join("\n");
   return new Response(feed, { headers: { "Content-Type": "application/rss+xml; charset=utf-8", "Cache-Control": "public, max-age=900" } });
-}
-
-/** Text as XML takes it: marked up, and without the control characters it forbids. */
-function xml(text: string): string {
-  return text
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }

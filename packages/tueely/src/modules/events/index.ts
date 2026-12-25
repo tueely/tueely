@@ -31,6 +31,10 @@ export function events() {
     nav: [{ route: "events.index", label: "events.title" }],
     adminNav: [{ route: "events.admin", label: "events.title", description: "events.admin.about", permission: "events.guests", group: "website", icon: "ticket" }],
     dashboard: [{ permission: "events.guests", load: async (context) => (await import("./dashboard.js")).eventsDashboard(context) }],
+    mails: [
+      { key: "events.received", to: "business", label: "events.mail.received", subject: "events.mail.receivedSubject", button: "events.mail.open" },
+      { key: "events.reply", to: "visitor", label: "events.mail.received", subject: "events.mail.replySubject", text: "events.mail.replyText", button: "events.mail.see" },
+    ],
     migrations: "migrations/events",
     vocabulary: EVENTS_VOCABULARY,
     sitemapPaths: async (db, href) => {
@@ -42,7 +46,7 @@ export function events() {
 
 export const EVENTS_VOCABULARY = {
   "events.title": "Events",
-  "events.about": "Classes, tastings, talks. People sign up on your website until it's full, and you get the guest list.",
+  "events.about": "Open days, classes, talks. People sign up on your website until it's full, and you get the guest list.",
   "events.intro": "What's on, and how to be there.",
   "events.empty": "Nothing planned just now. Come back soon.",
   "events.past": "Already happened",
@@ -64,6 +68,14 @@ export const EVENTS_VOCABULARY = {
   "events.tickets": "Get tickets",
   "events.justCome": "No need to sign up. Just come.",
   "events.notFound": "We can't find that event.",
+
+  "events.mail.received": "Someone signs up for an event",
+  "events.mail.receivedSubject": "{name} is coming to {event}",
+  "events.mail.open": "See the guest list",
+  "events.mail.party": "How many",
+  "events.mail.replySubject": "You're coming to {event}",
+  "events.mail.replyText": "Your place is saved. If you can't make it after all, tell us, so that someone else can have it.",
+  "events.mail.see": "See the event",
 
   "events.signup.title": "Save my place",
   "events.signup.name": "Your name",

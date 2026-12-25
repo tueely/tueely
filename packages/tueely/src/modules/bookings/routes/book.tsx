@@ -1,13 +1,14 @@
 // The booking page: a guest asks for a day, a time and a table for so many,
-// or for one of the services. Staff answer in the admin; nothing is
-// confirmed automatically.
+// or for one of the services. Staff answer in the admin: nothing is
+// confirmed until they do.
 import { useRef, useState } from "react";
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { fillWords, wordsFor } from "../../../admin/index.js";
-import { phoneHref } from "../../../core/index.js";
+import { localeRegion, phoneHref } from "../../../core/index.js";
 import { clientIp, formText, getPageMeta, getSiteData, getSiteHours, getTueely, isBot, overLimit } from "../../../server/index.js";
-import { BotTrap, Button, buttonClass, Choice, ChoiceGroup, Field, glide, HoursTable, IconArrowLeft, IconArrowRight, IconButton, IconPhone, Input, Notice, PageHeader, Select, TextArea, useAnswer } from "../../../ui/index.js";
+import { BotTrap, Button, buttonClass, Choice, ChoiceGroup, Field, glide, HoursTable, IconArrowLeft, IconArrowRight, IconButton, IconPhone, Input, Notice, PageHeader, PAGE_TOP, Select, TextArea, useAnswer } from "../../../ui/index.js";
 import { listServices, serviceFacts } from "../../services/server.js";
+import { mailAboutRequest } from "../mail.js";
 import { bookingCalendar, bookingSettings, bookingWhen, createBooking, partyText, type BookingCalendar } from "../server.js";
 
 const WORDS = [
@@ -69,9 +70,11 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     calendar,
     hours,
     services: services.map((service) => ({ name: service.name, facts: serviceFacts(site, service).join(", "), chosen: service.slug === asked })),
-    callUs: phone ? { text: site.t("bookings.callUs", { phone }), href: phoneHref(phone) } : null,
+    callUs: phone ? { text: site.t("bookings.callUs", { phone }), href: phoneHref(phone, localeRegion(site.site.locale)) } : null,
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
@@ -100,6 +103,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
   });
   if (!result.ok) return { ok: false as const, message: site.t(result.problem.key, result.problem.values), field: result.field ?? null };
   const { booking } = result;
+  mailAboutRequest(tueely, booking);
   return {
     ok: true as const,
     message: site.t("bookings.sent", {
@@ -122,7 +126,7 @@ export default function BookingPage() {
       <PageHeader title={data.title} intro={data.intro} />
       <div className="site-width grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem] xl:gap-x-24">
         {result?.ok ? (
-          <section ref={answer} tabIndex={-1} className="rounded-card bg-primary p-7 text-primary-foreground outline-none sm:p-12">
+          <section ref={answer} tabIndex={-1} className="tone-brand rounded-card p-7 outline-none sm:p-12">
             <h2 className="display-lg">{w["bookings.sentTitle"]}</h2>
             <p className="mt-4 max-w-xl text-lg leading-relaxed sm:text-xl">{result.message}</p>
             <Link to={data.href} className={`${buttonClass("outline")} mt-8`}>
