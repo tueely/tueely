@@ -50,11 +50,12 @@ describe("tueelyRoutes", () => {
       ["core.settings", "settings"],
       ["core.activity", "activity"],
       ["core.look", "look"],
+      ["core.pictures", "pictures"],
       ["core.business", "business"],
       ["core.features", "features"],
       ["shop.admin", "shop"],
     ]);
-    expect(routes.filter((route) => !route.children).map((route) => route.path)).toEqual(["admin/sign-in", "admin/sign-out", "admin/auth/google", "admin/upload", "media/*", "till"]);
+    expect(routes.filter((route) => !route.children).map((route) => route.path)).toEqual(["admin/sign-in", "admin/sign-out", "admin/auth/google", "admin/upload", "admin/upload/file", "admin/files/:file", "admin/editing", "admin/picture", "media/*", "till"]);
     expect(routes.find((route) => route.id === "core.page")?.children?.map((route) => route.path)).toEqual(["shop"]);
   });
 

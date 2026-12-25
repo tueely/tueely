@@ -136,10 +136,6 @@ const BACK_ROOM = `The back room has its own door, its own coat stand and a tabl
 - Someone who looks after your table and nobody else's.
 - Whatever you bring for the walls. We have a ladder.
 
-## What it costs
-
-From $65 a person, food only, for twelve people or more. There's no fee for the room. On Fridays and Saturdays we ask for a deposit, which comes off the bill.
-
 > We had our wedding dinner there and nobody wanted to leave. In the end they brought us toast.`;
 
 const WHOLE_PLACE = `On Mondays we close at three, and after that the place can be yours: the oven, the bar, the patio and all of us.
@@ -184,12 +180,23 @@ export function restaurantServices(): SampleTable[] {
     {
       table: "services_items",
       rows: [
-        item("back-room", "group-here", "The back room", "A table for twenty-two, with its own door and nobody else's noise.", BACK_ROOM, "evening", "The dining room at night, with a long bar and low lights", ["person", 6500], { duration_minutes: 180, is_bookable: true, is_featured: true, position: 1 }),
-        item("whole-place", "group-here", "The whole place", "Mondays after three. Sixty seated, ninety standing, and the oven's yours.", WHOLE_PLACE, "room", "The dining room by day, with high windows and hanging lamps", ["ask", null], { is_featured: true, position: 2 }),
-        item("class-of-your-own", "group-here", "A class of your own", "Eight to fourteen people, two and a half hours, and lunch is what you made.", "The [dough class](to:events.index), but it's only you. Good for teams who are tired of escape rooms, and for families with a birthday to fill.\n\nWe start at a time that suits you, any morning from Tuesday to Friday. Everyone goes home with dough and a recipe.", "class", "Three people cooking together at a kitchen counter", ["person", 8500], { duration_minutes: 150, is_bookable: true, is_featured: true, position: 3 }),
-        item("travelling-oven", "group-there", "The travelling oven", "A wood oven on a trailer, two cooks, and pizza until people stop asking.", VAN, "flames", "A cook at the stove with flames rising from the pan", ["from", 180000], { is_featured: true, position: 1 }),
-        item("office-trays", "group-there", "Trays for the office", "Hot lunch for ten or more, with plates, forks and nothing to wash up.", "Two pastas, a salad, bread and something sweet, labelled so nobody has to ask what's in it. Order by four the day before and we bring it between half past eleven and one.\n\nTell us how many eat meat and we'll do the sums.", "pesto", "Pesto pasta with tomatoes in a white bowl", ["person", 1900], { position: 2 }),
-        item("cake-with-a-name", "group-there", "A cake with a name on it", "Tall tiramisù or baked cheesecake, for ten to thirty. Give us four days.", "Odile makes them and Wren writes the names, because Odile's handwriting looks like a doctor's.\n\nTell us the name, the date and how many people. Collect it any time after noon, or we'll bring it to your table with the lights down.", "cheesecake", "A slice of blueberry cheesecake on a plate", ["from", 5800], { position: 3 }),
+        item("back-room", "group-here", "The back room", "A table for twenty-two, with its own door and nobody else's noise.", BACK_ROOM, "long-table", "A long table set for dinner, with flowers down the middle", ["person", 6500], {
+          audience: "12 to 22 people",
+          duration_minutes: 180,
+          prices: [
+            { id: "wine", label: "Wine to go with each course", minor: 3800, unit: "person" },
+            { id: "cake", label: "A cake from our own oven", minor: 5800, unit: "" },
+          ],
+          price_note: "There's no fee for the room. On Fridays and Saturdays we ask for a deposit, which comes off the bill.",
+          is_bookable: true,
+          is_featured: true,
+          position: 1,
+        }),
+        item("whole-place", "group-here", "The whole place", "Mondays after three. Sixty seated, ninety standing, and the oven's yours.", WHOLE_PLACE, "room", "The dining room by day, with high windows and hanging lamps", ["ask", null], { audience: "40 to 90 people", is_featured: true, position: 2 }),
+        item("class-of-your-own", "group-here", "A class of your own", "A table of flour, two cooks to answer questions, and lunch is what you made.", "The [dough class](to:events.index), but it's only you. Good for teams who are tired of escape rooms, and for families with a birthday to fill.\n\nWe start at a time that suits you, any morning from Tuesday to Friday. Everyone goes home with dough and a recipe.", "class", "Three people cooking together at a kitchen counter", ["person", 8500], { audience: "8 to 14 people", duration_minutes: 150, is_bookable: true, is_featured: true, position: 3 }),
+        item("travelling-oven", "group-there", "The travelling oven", "A wood oven on a trailer, two cooks, and pizza until people stop asking.", VAN, "flames", "A cook at the stove with flames rising from the pan", ["from", 180000], { audience: "40 people or more", is_featured: true, position: 1 }),
+        item("office-trays", "group-there", "Trays for the office", "Hot lunch for ten or more, with plates, forks and nothing to wash up.", "Two pastas, a salad, bread and something sweet, labelled so nobody has to ask what's in it. Order by four the day before and we bring it between half past eleven and one.\n\nTell us how many eat meat and we'll do the sums.", "pesto", "Pesto pasta with tomatoes in a white bowl", ["person", 1900], { audience: "10 people or more", position: 2 }),
+        item("cake-with-a-name", "group-there", "A cake with a name on it", "Tall tiramisù or baked cheesecake, for ten to thirty. Give us four days.", "Odile makes them and Wren writes the names, because Odile's handwriting looks like a doctor's.\n\nTell us the name, the date and how many people. Collect it any time after noon, or we'll bring it to your table with the lights down.", "cheesecake", "A slice of blueberry cheesecake on a plate", ["from", 5800], { audience: "10 to 30 people", button_href: "to:forms.form/birthday-cake", button_label: "Order yours", position: 3 }),
       ],
     },
   ];

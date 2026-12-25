@@ -38,8 +38,8 @@ const RULES = {
   presets: { areas: ["core"], packages: [] },
   admin: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
   module: { areas: ["core", "server", "ui", "admin"], packages: ["react", "react-router"] },
-  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer.
-  site: { areas: ["core", "server", "ui", "admin"], modules: ["newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
+  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer, the player.
+  site: { areas: ["core", "server", "ui", "admin"], modules: ["channels", "newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
   features: { areas: ["core"], modules: "all", packages: [] },
   // Example content for a new site: plain data, turned into SQL.
   samples: { areas: ["core"], packages: [], tables: "all" },

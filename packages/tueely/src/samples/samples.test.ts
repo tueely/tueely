@@ -114,6 +114,14 @@ describe("fitting the sample to a site", () => {
     expect(home.story).toMatchObject({ photos: [], link: { href: "/about" } });
   });
 
+  it("uses a photo whose name says its size, in a field and in a text", () => {
+    const { sql } = fill({ ...base, preset: restaurant(), modules: createModules(["blog"]) }, new Set(["/photos/loaf-880x880.webp", "/photos/oven-1800x1125.webp", "/photos/dough.webp"]));
+    expect([...new Set(sql.match(/\/photos\/[\w-]+\.webp/g))].sort()).toEqual(["/photos/dough.webp", "/photos/loaf-880x880.webp", "/photos/oven-1800x1125.webp"]);
+    // Of the two side by side, the one there's a file for.
+    expect(sql).toContain('](/photos/oven-1800x1125.webp "Second forty of ninety.")');
+    expect(sql).not.toContain("patterned plate");
+  });
+
   it("links to the site's own addresses, and not to pages it doesn't have", () => {
     const shop = fill({ ...base, preset: retail(), modules: createModules(["catalog", "gallery", "website"]) });
     expect(shop.sql).not.toContain("to:");

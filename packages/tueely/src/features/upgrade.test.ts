@@ -22,7 +22,7 @@ import { ordering as releasedOrdering } from "tueely-released/ordering";
 import * as releasedPresets from "tueely-released/presets";
 import type * as releasedUi from "tueely-released/ui";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { defineConfig, resolveSite } from "../core/index.js";
+import { curlyApostrophes, defineConfig, resolveSite } from "../core/index.js";
 import { bookings } from "../modules/bookings/index.js";
 import { catalog } from "../modules/catalog/index.js";
 import type * as catalogUi from "../modules/catalog/ui.js";
@@ -43,12 +43,18 @@ const NEW_SETTINGS: Readonly<Record<string, unknown>> = {
   "core.look": {},
   "core.business": {},
   "core.features": [],
+  // Read only on a site whose config turns email on.
+  "core.mail": {},
+  // Only the pages of features that are new as well have the button.
+  "core.picture": {},
 };
 
 /** What a role may do that it couldn't: only what makes no difference on a site from before. */
 const NEW_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   // The Look page is only there on a site with the package's own header and footer, and there were none.
   "core.look": ["manager"],
+  // Posters and short addresses: neither is there until someone makes one.
+  "core.pictures": ["manager"],
 };
 
 /** Customers' words that are gone, and nothing says them any more. */
@@ -128,7 +134,8 @@ describe.each(sites)("a site from the last release ($name)", ({ before, now, wor
   });
 
   it("says the same to its customers", () => {
-    for (const key of words.filter((word) => !FOR_STAFF.test(word) && !GONE_WORDS.includes(word))) expect(now.t(key), key).toBe(before.t(key));
+    // Apart from its apostrophes, which are curly now.
+    for (const key of words.filter((word) => !FOR_STAFF.test(word) && !GONE_WORDS.includes(word))) expect(now.t(key), key).toBe(curlyApostrophes(before.t(key)));
   });
 });
 
