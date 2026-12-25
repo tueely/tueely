@@ -36,8 +36,19 @@ describe("asap", () => {
     expect(asap(at("09:00"), schedule, timing, { isDelivery: false })).toEqual({ ok: false, problem: "closed" });
   });
 
-  it("is always open for a site without hours", () => {
-    expect(asap(at("03:00"), { ...schedule, week: null }, timing, { isDelivery: false }).ok).toBe(true);
+  it("is always open for a site without hours, at midnight too", () => {
+    for (const time of ["03:00", "23:50", "23:59"]) expect(asap(at(time), { ...schedule, week: null }, timing, { isDelivery: false }), time).toMatchObject({ ok: true });
+  });
+
+  it("goes on past midnight when the next day's hours do", () => {
+    const allNight = { ...schedule, week: parseOpeningHours({ mon: "00:00-24:00", tue: "00:00-24:00", wed: "00:00-24:00", thu: "00:00-24:00", fri: "00:00-24:00", sat: "00:00-24:00", sun: "00:00-24:00" }) };
+    expect(asap(at("23:50"), allNight, timing, { isDelivery: false })).toEqual({ ok: true, readyAt: at("00:10", "2026-12-23") });
+    // Tuesday until midnight, and Wednesday from midnight to two.
+    const late = { ...schedule, week: parseOpeningHours({ tue: "17:00-24:00", wed: "00:00-02:00" }) };
+    expect(asap(at("23:50"), late, timing, { isDelivery: false })).toMatchObject({ ok: true });
+    expect(asap(at("01:50", "2026-12-23"), late, timing, { isDelivery: false })).toEqual({ ok: false, problem: "lastOrders" });
+    // Midnight is closing time when nothing follows it.
+    expect(asap(at("23:50"), { ...late, special: [{ date: "2026-12-23", ranges: [], note: "" }] }, timing, { isDelivery: false })).toEqual({ ok: false, problem: "lastOrders" });
   });
 
   it("follows a holiday the owner closed", () => {
@@ -69,6 +80,13 @@ describe("buildSlots", () => {
     expect(today.at(-1)).toBe(at("21:00"));
     expect(today[1]! - today[0]!).toBe(15 * MINUTE);
     expect(days[1]!.slots[0]).toBe(at("11:30", "2026-12-23"));
+  });
+
+  it("ends with the last day, also for a site that's always open", () => {
+    const days = buildSlots(at("12:03"), { ...schedule, week: null }, timing, { isDelivery: false });
+    expect(days.map((day) => day.date)).toEqual(["2026-12-22", "2026-12-23", "2026-12-24"]);
+    expect(days[2]!.slots).toHaveLength(96);
+    expect(days[2]!.slots.at(-1)).toBe(at("23:45", "2026-12-24"));
   });
 
   it("rounds on the business's clock, wherever it is", () => {
