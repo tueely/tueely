@@ -47,17 +47,17 @@ You take home a loaf you baked, a jar of our starter, which is older than the re
 export function restaurantEvents(clock: SampleClock): SampleTable[] {
   const dough = firstSaturday(clock, 2);
   const supper = clock.next(6, 3);
-  const jazz = clock.next(3, 1);
+  const stories = clock.next(3, 1);
   const wine = clock.next(2, 9);
   const kids = clock.next(6, 12);
   const bread = firstSaturday(clock, 34);
   const pastDough = firstSaturday(clock, -33);
   const pastSupper = clock.next(6, -24);
-  const pastJazz = clock.next(3, -10);
-  const jazzAbout = "Three people, one corner of the bar, and nothing you have to shout over. The kitchen stays open until they pack up.";
+  const pastStories = clock.next(3, -10);
+  const storiesAbout = "Neighbours, a stool by the oven, and one true story each. The kitchen stays open until the last one's told.";
 
   const events: SampleRow[] = [
-    event("jazz", "Quiet jazz, loud street", jazzAbout, "Piano, bass and brushes from eight. There's no cover charge and no need to book, but the tables nearest the piano go first. Kit makes a drink for each set, and they're usually gone by the second one.", "bar", clock.at(jazz, "20:00"), clock.at(jazz, "22:00"), { signup: "none" }),
+    event("true-stories", "True stories, five minutes each", storiesAbout, "From eight. Put your name in the flour tin if you'd like to tell one, and keep it to five minutes, because there's a bell. There's no charge and no need to book, but the tables nearest the oven go first.", "evening", clock.at(stories, "20:00"), clock.at(stories, "22:00"), { signup: "none" }),
     event("dough-class", "Dough class", "Two and a half hours, three pizzas each, and flour everywhere. You eat what you make.", DOUGH_CLASS, "class", clock.at(dough, "10:00"), clock.at(dough, "12:30"), { price: 6500, note: "with lunch and an apron", capacity: 12, max: 4 }),
     event("sunday-supper", "Sunday supper", "One long table and one menu. You sit down with strangers and leave with their phone numbers.", SUPPER, "friends", clock.at(supper, "17:30"), clock.at(supper, "20:30"), { price: 5800, note: "for four courses", capacity: 30, max: 8 }),
     event("six-small-wines", "Six wines from small places", "Kit opens six bottles you won't find in a shop, and tells you who made them.", WINE, "wine", clock.at(wine, "19:00"), clock.at(wine, "21:00"), { price: 4500, note: "with bread and cheese", capacity: 16, max: 4 }),
@@ -65,7 +65,7 @@ export function restaurantEvents(clock: SampleClock): SampleTable[] {
     event("bread-for-beginners", "Bread for absolute beginners", "Bring a loaf that went wrong. Leave with one that didn't.", BREAD, "loaves", clock.at(bread, "10:00"), clock.at(bread, "13:00"), { price: 7000, note: "with a jar of starter", capacity: 12, max: 4 }),
     event("dough-class-last", "Dough class", "Two and a half hours, three pizzas each, and flour everywhere.", DOUGH_CLASS, "class", clock.at(pastDough, "10:00"), clock.at(pastDough, "12:30"), { price: 6500, note: "with lunch and an apron", capacity: 12, max: 4 }),
     event("sunday-supper-last", "Sunday supper", "One long table and one menu.", SUPPER, "friends", clock.at(pastSupper, "17:30"), clock.at(pastSupper, "20:30"), { price: 5800, note: "for four courses", capacity: 30, max: 8 }),
-    event("jazz-last", "Quiet jazz, loud street", jazzAbout, "", "bar", clock.at(pastJazz, "20:00"), clock.at(pastJazz, "22:00"), { signup: "none" }),
+    event("true-stories-last", "True stories, five minutes each", storiesAbout, "", "evening", clock.at(pastStories, "20:00"), clock.at(pastStories, "22:00"), { signup: "none" }),
     { ...event("mozzarella", "Mozzarella, by hand", "Hot water, cold hands, and about four minutes when it all happens at once.", "", null, clock.at(clock.next(5, 47), "11:00"), null, { price: 6000, capacity: 10, max: 2 }), status: "draft" },
   ];
 
@@ -101,7 +101,7 @@ function event(
   { price, note = "", capacity, max = 6, signup = "here" }: { readonly price?: number; readonly note?: string; readonly capacity?: number; readonly max?: number; readonly signup?: "here" | "none" },
 ): SampleRow {
   const alts: Record<string, string> = {
-    bar: "Bottles on lit shelves behind a long bar",
+    evening: "The dining room at night, with low lights",
     class: "Three people cooking together at a kitchen counter",
     friends: "A long table of people eating and talking",
     wine: "Friends raising glasses of red wine outdoors",
@@ -127,7 +127,7 @@ function event(
   };
 }
 
-const BACK_ROOM = `The back room has its own door, its own playlist and a table for twenty-two that a neighbour made from the floor of a church.
+const BACK_ROOM = `The back room has its own door, its own coat stand and a table for twenty-two that a neighbour made from old barn boards.
 
 ## What you get
 
@@ -184,7 +184,7 @@ export function restaurantServices(): SampleTable[] {
     {
       table: "services_items",
       rows: [
-        item("back-room", "group-here", "The back room", "A table for twenty-two with its own door and its own playlist.", BACK_ROOM, "evening", "The dining room at night, with a long bar and low lights", ["person", 6500], { duration_minutes: 180, is_bookable: true, is_featured: true, position: 1 }),
+        item("back-room", "group-here", "The back room", "A table for twenty-two, with its own door and nobody else's noise.", BACK_ROOM, "evening", "The dining room at night, with a long bar and low lights", ["person", 6500], { duration_minutes: 180, is_bookable: true, is_featured: true, position: 1 }),
         item("whole-place", "group-here", "The whole place", "Mondays after three. Sixty seated, ninety standing, and the oven's yours.", WHOLE_PLACE, "room", "The dining room by day, with high windows and hanging lamps", ["ask", null], { is_featured: true, position: 2 }),
         item("class-of-your-own", "group-here", "A class of your own", "Eight to fourteen people, two and a half hours, and lunch is what you made.", "The [dough class](to:events.index), but it's only you. Good for teams who are tired of escape rooms, and for families with a birthday to fill.\n\nWe start at a time that suits you, any morning from Tuesday to Friday. Everyone goes home with dough and a recipe.", "class", "Three people cooking together at a kitchen counter", ["person", 8500], { duration_minutes: 150, is_bookable: true, is_featured: true, position: 3 }),
         item("travelling-oven", "group-there", "The travelling oven", "A wood oven on a trailer, two cooks, and pizza until people stop asking.", VAN, "flames", "A cook at the stove with flames rising from the pan", ["from", 180000], { is_featured: true, position: 1 }),

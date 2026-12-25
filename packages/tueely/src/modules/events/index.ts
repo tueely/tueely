@@ -4,7 +4,7 @@ import { defineModule } from "../../core/index.js";
 const page = (file: string) => `dist/modules/events/routes/${file}.js`;
 
 /**
- * What's on: classes, tastings, live music, open days. An event can take
+ * What's on: classes, tastings, talks, open days. An event can take
  * sign-ups on its own page, up to the places there are, link to a ticket
  * site, or only say when to turn up.
  */
@@ -42,7 +42,7 @@ export function events() {
 
 export const EVENTS_VOCABULARY = {
   "events.title": "Events",
-  "events.about": "Classes, tastings, live music. People sign up on your website until it's full, and you get the guest list.",
+  "events.about": "Classes, tastings, talks. People sign up on your website until it's full, and you get the guest list.",
   "events.intro": "What's on, and how to be there.",
   "events.empty": "Nothing planned just now. Come back soon.",
   "events.past": "Already happened",

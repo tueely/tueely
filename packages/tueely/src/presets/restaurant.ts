@@ -48,7 +48,7 @@ export function restaurant(): PresetDefinition {
       "services.seeAll": "Everything for groups",
       "services.back": "Private dining",
       "events.title": "What's on",
-      "events.intro": "Classes, long tables and a bit of music. Save your place here and pay when you come.",
+      "events.intro": "Classes, long tables and good company. Save your place here and pay when you come.",
       "blog.title": "Journal",
       "blog.intro": "Recipes, people and what's going on in the kitchen.",
       "newsletter.intro": "New dishes, events and the odd recipe. Once or twice a month, and never anyone else's adverts.",
