@@ -12,6 +12,7 @@
  * hours, the timezone and the time, so it's the same in the Worker, the
  * browser and tests.
  */
+import { dateFormat, listFormat } from "./formats.js";
 import { addDays, clockTime as clock, localDate, localMinutes, weekdayIndex, zonedTime } from "./time.js";
 import type { Translate } from "./vocabulary.js";
 
@@ -298,38 +299,85 @@ export function formatDate(date: string, locale: string): string {
   return dateFormat(locale, { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 }
 
+/** Keeps a time in one piece wherever the words around it break: "6:30 p.m.", "18 h 30". */
+export const keepTogether = (text: string): string => text.replace(/(\d) (?=\p{L})/gu, "$1\u00a0").replace(/(\p{L}) (?=\d)/gu, "$1\u00a0");
+
 /** "22:00" in the locale's own style: "10:00 p.m." in en-CA, "22:00" in fr-CA. */
 export function formatTime(time: string, locale: string): string {
   const [hours = 0, minutes = 0] = time.split(":").map(Number);
-  return dateFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(
-    new Date(Date.UTC(2024, 0, 1, hours, minutes)),
-  );
+  return keepTogether(dateFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1, hours, minutes))));
 }
 
-/** The day's full name in the locale: weekdayName("tue", "en-CA") gives "Tuesday". */
-export function weekdayName(day: Weekday, locale: string): string {
+/** Two ends of a range, with the same dash between them everywhere: a locale's own has no space around it in one place, and a narrow one in another. */
+const spaced = (range: string) => range.replace(/\s*–\s*/, " – ");
+
+// A week of classes has the same few times over and over, and writing a range takes a while.
+const writtenTimes = new Map<string, string>();
+
+/** From one time to another, in the locale's words: "5:00 – 6:30 p.m." With no end, only the start; with no start, nothing. */
+export function formatTimes(starts: string, ends: string, locale: string): string {
+  if (!starts || !ends) return starts ? formatTime(starts, locale) : "";
+  const key = `${locale} ${starts} ${ends}`;
+  let written = writtenTimes.get(key);
+  if (written === undefined) {
+    written = writeTimes(starts, ends, locale);
+    if (writtenTimes.size > 500) writtenTimes.clear();
+    writtenTimes.set(key, written);
+  }
+  return written;
+}
+
+function writeTimes(starts: string, ends: string, locale: string): string {
+  const [from, to] = [starts, ends].map((time) => new Date(`2024-01-01T${time}:00Z`)) as [Date, Date];
+  // One that ends after midnight.
+  if (to <= from) to.setUTCDate(2);
+  const format = dateFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  return keepTogether(to.getUTCDate() === 1 ? spaced(format.formatRange(from, to)) : `${format.format(from)} – ${format.format(to)}`);
+}
+
+/** When something begins that's on several times in a day: "4:00, 5:00 or 7:00 p.m." What the ones beside each other share is said once. */
+export function formatStarts(times: readonly string[], locale: string): string {
+  const format = dateFormat(locale, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  const parts = times.map((time) => format.formatToParts(new Date(`2024-01-01T${time}:00Z`)));
+  const half = (index: number) => parts[index]?.find((part) => part.type === "dayPeriod")?.value;
+  const said = parts.map((each, index) => {
+    // After the last of them, or before the first where the language puts it there.
+    const other = each[0]?.type === "dayPeriod" ? index - 1 : index + 1;
+    const isSaid = half(other) !== half(index);
+    return keepTogether(each.filter((part) => isSaid || part.type !== "dayPeriod").map((part) => part.value).join("").trim());
+  });
+  return listFormat(locale, { type: "disjunction" }).format(said);
+}
+
+/** From one local date to another, with the year: "January 12 – June 20, 2027". */
+export function formatDates(from: string, to: string, locale: string): string {
+  const format = dateFormat(locale, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const [first, last] = [from, to].map((date) => new Date(`${date}T12:00:00Z`)) as [Date, Date];
+  return spaced(format.formatRange(first, last));
+}
+
+/** Days of the week in the locale's words, however they're ordered: "Monday, Wednesday and Friday". Three or more in a row are "Monday – Thursday". */
+export function formatDays(days: readonly Weekday[], locale: string): string {
+  const runs: Weekday[][] = [];
+  WEEKDAYS.forEach((day, index) => {
+    if (!days.includes(day)) return;
+    if (index > 0 && days.includes(WEEKDAYS[index - 1]!)) runs.at(-1)!.push(day);
+    else runs.push([day]);
+  });
+  const names = runs.flatMap((run) => (run.length > 2 ? [`${weekdayName(run[0]!, locale)} – ${weekdayName(run.at(-1)!, locale)}`] : run.map((day) => weekdayName(day, locale))));
+  return listFormat(locale, { type: "conjunction" }).format(names);
+}
+
+/** The day's name in the locale: weekdayName("tue", "en-CA") gives "Tuesday", and with "short", "Tue". */
+export function weekdayName(day: Weekday, locale: string, style: "long" | "short" = "long"): string {
   // 1 January 2024 was a Monday.
-  return dateFormat(locale, { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + WEEKDAYS.indexOf(day))));
+  return dateFormat(locale, { weekday: style, timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + WEEKDAYS.indexOf(day)))).replace(/\.$/, "");
 }
 
 function describeDay(ranges: readonly TimeRange[], locale: string, t: Translate): string[] {
   if (ranges.length === 0) return [t("core.closed")];
   if (ranges.length === 1 && ranges[0]?.opens === 0 && ranges[0].closes === DAY) return [t("core.openAllDay")];
   return ranges.map((range) => `${formatTime(clock(range.opens), locale)} – ${formatTime(clock(range.closes), locale)}`);
-}
-
-// Formatters are slow to create and a Worker serves many requests, so each
-// locale and set of options gets one, kept for the life of the Worker.
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
-function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale} ${JSON.stringify(options)}`;
-  let format = formatters.get(key);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, options);
-    formatters.set(key, format);
-  }
-  return format;
 }
 
 /** The weekday of a local date: weekdayOf("2026-12-24") gives "thu". */

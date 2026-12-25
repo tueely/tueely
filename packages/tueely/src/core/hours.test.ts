@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   describeHours,
   formatDate,
+  formatDates,
   formatDayHours,
+  formatDays,
+  formatStarts,
   formatTime,
+  formatTimes,
   openingSpans,
   openStateAt,
   parseDayHours,
@@ -150,13 +154,13 @@ describe("describeHours", () => {
   const describe_ = (now: string, locale = "en-CA") => describeHours(week, { timeZone: ZONE, locale, t, now: at(now) });
 
   it("says whether it's open now and until when", () => {
-    expect(describe_("2026-12-22T12:00:00-05:00").status).toEqual({ open: true, label: "Open now", detail: "until 2:30 p.m." });
+    expect(describe_("2026-12-22T12:00:00-05:00").status).toEqual({ open: true, label: "Open now", detail: "until 2:30\u00a0p.m." });
   });
 
   it("says when it opens next: today, tomorrow or on a named day", () => {
-    expect(describe_("2026-12-22T15:00:00-05:00").status.detail).toBe("opens today at 5:00 p.m.");
-    expect(describe_("2026-12-21T10:00:00-05:00").status.detail).toBe("opens tomorrow at 11:30 a.m.");
-    expect(describe_("2026-12-27T22:00:00-05:00").status).toEqual({ open: false, label: "Closed now", detail: "opens Tuesday at 11:30 a.m." });
+    expect(describe_("2026-12-22T15:00:00-05:00").status.detail).toBe("opens today at 5:00\u00a0p.m.");
+    expect(describe_("2026-12-21T10:00:00-05:00").status.detail).toBe("opens tomorrow at 11:30\u00a0a.m.");
+    expect(describe_("2026-12-27T22:00:00-05:00").status).toEqual({ open: false, label: "Closed now", detail: "opens Tuesday at 11:30\u00a0a.m." });
   });
 
   it("lists the week from Monday, marking today", () => {
@@ -167,11 +171,11 @@ describe("describeHours", () => {
     expect(days[1]).toEqual({
       day: "tue",
       name: "Tuesday",
-      hours: "11:30 a.m. – 2:30 p.m., 5:00 p.m. – 10:00 p.m.",
-      lines: ["11:30 a.m. – 2:30 p.m.", "5:00 p.m. – 10:00 p.m."],
+      hours: "11:30\u00a0a.m. – 2:30\u00a0p.m., 5:00\u00a0p.m. – 10:00\u00a0p.m.",
+      lines: ["11:30\u00a0a.m. – 2:30\u00a0p.m.", "5:00\u00a0p.m. – 10:00\u00a0p.m."],
       isToday: true,
     });
-    expect(days[4]?.hours).toBe("11:30 a.m. – 2:30 p.m., 5:00 p.m. – 1:00 a.m.");
+    expect(days[4]?.hours).toBe("11:30\u00a0a.m. – 2:30\u00a0p.m., 5:00\u00a0p.m. – 1:00\u00a0a.m.");
   });
 
   it("writes all-day opening in words", () => {
@@ -182,9 +186,29 @@ describe("describeHours", () => {
   });
 
   it("uses the locale's own way of writing times and days", () => {
-    expect(formatTime("22:00", "fr-CA")).toBe("22 h 00");
+    expect(formatTime("22:00", "fr-CA")).toBe("22\u00a0h\u00a000");
     expect(weekdayName("tue", "fr-CA")).toBe("mardi");
+    expect(weekdayName("tue", "en-CA", "short")).toBe("Tue");
     expect(describe_("2026-12-22T12:00:00-05:00", "en-GB").status.detail).toBe("until 14:30");
+  });
+
+  it("says when something is on: its days, its times and its dates", () => {
+    // Locales differ in the spaces around the dash, and so do versions of the same one.
+    // A locale writes "p.m." after a space of its own.
+    const plain = (text: string) => text.replace(/\s/g, " ");
+    expect(formatDays(["wed", "mon"], "en-CA")).toBe("Monday and Wednesday");
+    expect(formatDays(["sat", "mon", "tue", "wed", "thu"], "en-CA")).toBe("Monday – Thursday and Saturday");
+    expect(formatDays(["sun", "sat"], "fr-CA")).toBe("samedi et dimanche");
+    expect(formatDays([], "en-CA")).toBe("");
+    expect([formatTimes("17:00", "18:30", "en-CA"), formatTimes("11:00", "13:00", "en-CA"), formatTimes("22:00", "01:00", "en-CA")].map(plain)).toEqual(["5:00 – 6:30 p.m.", "11:00 a.m. – 1:00 p.m.", "10:00 p.m. – 1:00 a.m."]);
+    expect([formatTimes("17:00", "", "en-CA"), formatTimes("", "18:00", "en-CA")]).toEqual(["5:00\u00a0p.m.", ""]);
+    // Several in a day: what they share is said once.
+    const starts = (times: readonly string[], locale = "en-CA") => plain(formatStarts(times, locale));
+    expect(starts(["16:00", "17:00", "19:00"])).toBe("4:00, 5:00 or 7:00 p.m.");
+    expect(starts(["09:00", "11:30", "12:00"])).toBe("9:00, 11:30 a.m. or 12:00 p.m.");
+    expect(starts(["17:00"])).toBe("5:00 p.m.");
+    expect(starts(["10:00", "17:30"], "en-GB")).toBe("10:00 or 17:30");
+    expect([formatDates("2027-01-12", "2027-06-20", "en-CA"), formatDates("2027-07-05", "2027-07-16", "en-CA"), formatDates("2027-07-05", "2027-07-05", "en-CA")].map(plain)).toEqual(["January 12 – June 20, 2027", "July 5 – 16, 2027", "July 5, 2027"]);
   });
 });
 
@@ -204,13 +228,13 @@ describe("special days", () => {
 
   it("close early, and say so", () => {
     const view = describeHours(week, { timeZone: ZONE, locale: "en-CA", t, now: at("2026-12-24T12:00:00-05:00"), special: christmas });
-    expect(view.status).toEqual({ open: true, label: "Open now", detail: "until 3:00 p.m.", note: "Christmas Eve" });
+    expect(view.status).toEqual({ open: true, label: "Open now", detail: "until 3:00\u00a0p.m.", note: "Christmas Eve" });
   });
 
   it("are listed for the coming four weeks, not the past", () => {
     const view = describeHours(week, { timeZone: ZONE, locale: "en-CA", t, now: at("2026-12-24T12:00:00-05:00"), special: [{ date: "2026-12-01", ranges: [], note: "" }, ...christmas, { date: "2027-02-01", ranges: [], note: "" }] });
     expect(view.changes).toEqual([
-      { date: "2026-12-24", name: "Thursday, December 24", hours: "11:30 a.m. – 3:00 p.m.", lines: ["11:30 a.m. – 3:00 p.m."], note: "Christmas Eve", isToday: true },
+      { date: "2026-12-24", name: "Thursday, December 24", hours: "11:30\u00a0a.m. – 3:00\u00a0p.m.", lines: ["11:30\u00a0a.m. – 3:00\u00a0p.m."], note: "Christmas Eve", isToday: true },
       { date: "2026-12-25", name: "Friday, December 25", hours: "Closed", lines: ["Closed"], note: "Christmas Day", isToday: false },
     ]);
   });

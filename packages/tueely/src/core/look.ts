@@ -1,7 +1,7 @@
 /**
  * How the site looks, as the owner sets it in the admin: a ready-made look,
- * a brand colour of their own, how round corners are, and the logo. It's
- * stored in the setting "core.look" and written into every page as values
+ * a brand colour of their own, how round corners are, the top of its pages,
+ * and the logo. It's stored in the setting "core.look" and written into every page as values
  * for the tokens in theme.css, so a change shows at once, with no new deploy.
  *
  * Everything here is plain functions of colours, so the admin can show a
@@ -142,6 +142,22 @@ export const LOOK_NAMES = Object.freeze(Object.keys(LOOKS)) as readonly LookName
 export type Corners = "square" | "soft" | "round";
 export const CORNERS: readonly Corners[] = Object.freeze(["square", "soft", "round"]);
 
+/**
+ * The top of a page such as the menu or the contact page: "painted" is a
+ * board in the brand colour with the page's name on it, like the sign at the
+ * top of the home page. "plain" is the name on the page itself.
+ */
+export type PageTops = "painted" | "plain";
+export const PAGE_TOPS: readonly PageTops[] = Object.freeze(["painted", "plain"]);
+
+/**
+ * How a logo goes on the brand colour: on a white tile, all in white, or just
+ * as it is. A logo is drawn for a white page, so the tile is always right. A
+ * drawing in one colour looks better in white.
+ */
+export type LogoStyle = "tile" | "white" | "plain";
+export const LOGO_STYLES: readonly LogoStyle[] = Object.freeze(["tile", "white", "plain"]);
+
 /** What the owner chose. Anything left out stays as the site's own CSS has it. */
 export interface Look {
   /** A ready-made look. */
@@ -149,8 +165,34 @@ export interface Look {
   /** A brand colour of their own, "#1f6feb": the other colours are worked out from it. Wins over `name`. */
   readonly brand?: string;
   readonly corners?: Corners;
+  /** Wins over the config's `pageTops`. */
+  readonly tops?: PageTops;
   /** The logo's address, such as "/media/abc.png". Wins over the config's. */
   readonly logo?: string;
+  readonly logoStyle?: LogoStyle;
+  /** The logo has the name in it, so the name isn't written beside it. */
+  readonly logoHasName?: boolean;
+}
+
+/** The site's logo, and how it's shown. */
+export interface Logo {
+  readonly src: string;
+  readonly style: LogoStyle;
+  readonly hasName: boolean;
+}
+
+/** The logo the owner uploaded, or else the config's. null for a site without one. */
+export function siteLogo(site: { readonly logo?: string; readonly logoStyle?: LogoStyle; readonly logoHasName?: boolean }, look: Look): Logo | null {
+  const src = look.logo ?? site.logo;
+  if (!src) return null;
+  // What the config says of its own logo isn't true of another.
+  const { logoStyle, logoHasName } = look.logo ? {} : site;
+  return { src, style: look.logoStyle ?? logoStyle ?? "tile", hasName: look.logoHasName ?? logoHasName ?? false };
+}
+
+/** What the owner chose for the top of every page, or else the config. */
+export function pageTops(site: { readonly pageTops?: PageTops }, look: Look): PageTops {
+  return look.tops ?? site.pageTops ?? "painted";
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -158,12 +200,15 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** Reads a stored look, keeping only the parts that make sense. */
 export function readLook(value: unknown): Look {
   if (typeof value !== "object" || value === null) return {};
-  const { name, brand, corners, logo } = value as Record<string, unknown>;
+  const { name, brand, corners, tops, logo, logoStyle, logoHasName } = value as Record<string, unknown>;
   return {
     ...(typeof name === "string" && name in LOOKS ? { name: name as LookName } : {}),
     ...(typeof brand === "string" && HEX.test(brand) ? { brand: brand.toLowerCase() } : {}),
     ...(CORNERS.includes(corners as Corners) ? { corners: corners as Corners } : {}),
+    ...(PAGE_TOPS.includes(tops as PageTops) ? { tops: tops as PageTops } : {}),
     ...(typeof logo === "string" && /^(\/(?!\/)|https:\/\/)[^\s"'<>]+$/.test(logo) ? { logo } : {}),
+    ...(LOGO_STYLES.includes(logoStyle as LogoStyle) ? { logoStyle: logoStyle as LogoStyle } : {}),
+    ...(typeof logoHasName === "boolean" ? { logoHasName } : {}),
   };
 }
 
@@ -213,6 +258,12 @@ function chartFrom(brand: string): string {
   return drawn;
 }
 
+/** What a button's colour goes towards under the mouse: darker, or lighter where its dark words would get hard to read. */
+function underMouse({ primary, primaryForeground }: Palette): "black" | "white" {
+  // 0.7 here comes out as dark as 88% does in CSS.
+  return contrast(primaryForeground, mix(primary, "#000000", 0.7)) >= 4.5 ? "black" : "white";
+}
+
 const RADII: Readonly<Record<Corners, { card: string; photo: string; control: string }>> = {
   square: { card: "0", photo: "0", control: "0" },
   soft: { card: "0.75rem", photo: "0.5rem", control: "0.5rem" },
@@ -226,6 +277,9 @@ function lookTokens(look: Look): Record<string, string> {
   if (palette) {
     for (const [name, value] of Object.entries(palette)) values[`--color-${kebab(name)}`] = value;
     values["--color-ring"] = palette.link;
+    // A site can give these two values of its own in its CSS, which would be left over from another colour.
+    values["--color-primary-hover"] = `color-mix(in oklab, var(--color-primary) 88%, ${underMouse(palette)})`;
+    values["--color-primary-soft"] = "color-mix(in oklab, var(--color-primary) 14%, var(--color-background))";
   }
   if (look.corners) {
     const radii = RADII[look.corners];
@@ -241,19 +295,24 @@ export function lookCss(look: Look): string {
 }
 
 /**
+ * The page's own colours, which a block or a card in theme.css goes back to:
+ * see on-card there. For a part of a page that's shown in other colours, so
+ * that what's in it goes back to those.
+ */
+export const PAGE_COLOURS: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(
+    ["background", "foreground", "card", "muted", "muted-foreground", "border", "primary", "primary-foreground", "primary-hover", "primary-soft", "ink", "ink-foreground", "link", "ring"].map((name) => [`--page-${name}`, `var(--color-${name})`]),
+  ),
+);
+
+/**
  * The same as a style object, to show a look on part of a page, such as a
  * preview. Inside it, tokens theme.css works out from the brand colour have
  * to be worked out again.
  */
 export function lookVariables(look: Look): Readonly<Record<string, string>> {
   const values = lookTokens(look);
-  if (!values["--color-primary"]) return values;
-  return {
-    ...values,
-    "--color-primary-hover": "color-mix(in oklab, var(--color-primary) 88%, black)",
-    "--color-primary-soft": "color-mix(in oklab, var(--color-primary) 14%, var(--color-background))",
-    "--color-card": "#ffffff",
-  };
+  return values["--color-primary"] ? { ...values, ...PAGE_COLOURS, "--color-card": "#ffffff" } : values;
 }
 
 /**

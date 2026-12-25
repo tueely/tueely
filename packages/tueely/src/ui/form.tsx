@@ -1,10 +1,11 @@
 // Form parts for the admin, checkout and booking pages, styled with the theme tokens.
-import type { ButtonHTMLAttributes, ComponentProps, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ComponentProps, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { useId } from "react";
 
 // Boxes to type in are never fully round, even when buttons are: a tall one would look like a pill.
+// They're white with dark letters on every block, the brand's and the dark one too.
 const control =
-  "w-full rounded-[min(var(--radius-control),0.875rem)] border border-border bg-card px-3.5 text-base text-foreground outline-none transition-colors sm:text-[0.9375rem] " +
+  "on-card w-full rounded-[min(var(--radius-control),0.875rem)] border border-border px-3.5 text-base outline-none transition-colors sm:text-[0.9375rem] " +
   "placeholder:text-muted-foreground/70 hover:border-muted-foreground/50 focus:border-ring focus:ring-3 focus:ring-ring/20 disabled:opacity-60 " +
   "aria-invalid:border-danger aria-invalid:focus:ring-danger/20";
 
@@ -71,6 +72,11 @@ export function Input({ className, type, ...props }: ComponentProps<"input">) {
   return <input type={type} {...props} className={`${control} h-11 ${type === "file" ? file : ""} ${className ?? ""}`} />;
 }
 
+/** Where someone attaches a document, or a photo of one. Its form needs `encType="multipart/form-data"`. */
+export function AttachmentInput(props: Omit<ComponentProps<"input">, "type" | "accept">) {
+  return <Input {...props} type="file" accept=".pdf,.doc,.docx,.odt,image/jpeg,image/png,image/webp,image/heic" />;
+}
+
 export function TextArea({ className, ...props }: ComponentProps<"textarea">) {
   return <textarea rows={4} {...props} className={`${control} py-2.5 leading-relaxed ${className ?? ""}`} />;
 }
@@ -116,18 +122,21 @@ export function Switch({ label, hint, className, ...props }: CheckboxProps) {
 
 /**
  *   primary    the one thing to do here, in the brand colour;
- *   ink        the same, on a block of the brand colour;
+ *   reverse    the same, on something in the brand colour: its two colours the other way round.
+ *              In a tone-brand section "primary" does this by itself;
+ *   ink        the same in the dark colour, where the brand's is too quiet, such as on a pale wash of it;
  *   secondary  something else to do here;
  *   outline    the same, on a block of colour: takes the colour of the text around it;
  *   ghost      quiet, for toolbars and rows, in the colour of the text around it;
  *   danger     something that can't be undone.
  */
-export type ButtonTone = "primary" | "secondary" | "danger" | "ghost" | "ink" | "outline";
+export type ButtonTone = "primary" | "reverse" | "secondary" | "danger" | "ghost" | "ink" | "outline";
 
 /** The classes of a button, for a link that looks like one. */
 export function buttonClass(tone: ButtonTone = "primary", size: "sm" | "md" | "lg" = "md"): string {
   const tones: Record<ButtonTone, string> = {
     primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
+    reverse: "bg-(--page-primary-foreground) text-(--page-primary) hover:bg-(--page-primary-foreground)/88",
     ink: "bg-ink text-ink-foreground hover:bg-ink/88",
     secondary: "border border-border bg-card text-foreground hover:border-muted-foreground/50 hover:bg-muted",
     outline: "border border-current bg-transparent hover:bg-current/8",
@@ -143,6 +152,7 @@ export function buttonClass(tone: ButtonTone = "primary", size: "sm" | "md" | "l
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  readonly ref?: Ref<HTMLButtonElement>;
   readonly tone?: ButtonTone;
   readonly size?: "sm" | "md" | "lg";
 }

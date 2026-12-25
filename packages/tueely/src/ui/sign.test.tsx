@@ -14,6 +14,15 @@ describe("signWidth", () => {
   });
 });
 
+describe("lettering", () => {
+  it("has Bayon's own apostrophe, close to the letters beside it, and is read out as it's written", () => {
+    const html = renderToStaticMarkup(<Sign text="Nonna’s" />);
+    expect(html).toContain('<span class="sr-only">Nonna’s</span>');
+    expect(html).toContain("Nonna&#x27;s");
+    expect(signWidth("Nonna's")).toBeLessThan(signWidth("Nonna’s"));
+  });
+});
+
 describe("signLines", () => {
   it("keeps a short name on one line of a wide screen, and stacks it on a phone", () => {
     expect(signLines("Sunday Oven", { max: 1 })).toEqual(["Sunday Oven"]);
@@ -27,6 +36,14 @@ describe("signLines", () => {
     expect(Math.max(...lines.map(signWidth))).toBe(signWidth("The Old Harbour"));
   });
 
+  it("breaks where the letters cover the most of the board there is", () => {
+    const name = "Blue Stairs Night School";
+    expect(signLines(name, { max: 3, tallest: 1 })).toEqual(["Blue Stairs", "Night", "School"]);
+    // With half the height, three lines would have to shrink. Two fill the width.
+    expect(signLines(name, { max: 3, tallest: 0.55 })).toEqual(["Blue Stairs", "Night School"]);
+    expect(signLines("Harbour Day School", { max: 3, tallest: 0.55 })).toEqual(["Harbour", "Day School"]);
+  });
+
   it("copes with one word, and with a whole sentence", () => {
     expect(signLines("Supercalifragilistic")).toEqual(["Supercalifragilistic"]);
     expect(signLines("one two three four five six seven eight nine ten eleven twelve thirteen")).toHaveLength(1);
@@ -38,5 +55,20 @@ describe("Sign", () => {
     const html = renderToStaticMarkup(<Sign text="Sunday Oven" />);
     expect(html).toContain('<span class="sr-only">Sunday Oven</span>');
     expect(html.match(/aria-hidden="true"/g)).toHaveLength(2);
+  });
+
+  it("is drawn once more for a low window, where the lines break elsewhere", () => {
+    const boards = (html: string) => [...html.matchAll(/class="sign-box ([^"]*)"/g)].map((match) => match[1]!.trim());
+    const lines = { phone: 3, wide: 3 };
+    expect(boards(renderToStaticMarkup(<Sign text="Blue Stairs Night School" lines={lines} tallest={1} low={0.55} />))).toEqual(["flex low-window:hidden", "hidden low-window:flex"]);
+    expect(boards(renderToStaticMarkup(<Sign text="Oven" lines={lines} tallest={1} low={0.55} />))).toEqual(["flex"]);
+  });
+
+  it("says how tall it is, with more room between the lines where accents stand on accents", () => {
+    const numbers = (text: string) => ["least", "gap", "tall"].map((name) => Number(new RegExp(`--sign-${name}:([\\d.]+)`).exec(renderToStaticMarkup(<Sign text={text} lines={{ phone: 2, wide: 2 }} tallest={1} />))![1]));
+    // One line: 0.86 of its letters' size, which is 1 / 1.754 of the width.
+    expect(numbers("Oven")).toEqual([1.754, 0.26, 0.49]);
+    expect(numbers("Phở Bắc")[1]).toBe(0.38);
+    expect(numbers("Café Père")[1]).toBe(0.26);
   });
 });

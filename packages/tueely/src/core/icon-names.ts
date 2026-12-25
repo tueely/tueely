@@ -4,6 +4,7 @@ export type IconName =
   | "orders"
   | "till"
   | "delivery"
+  | "parcel"
   | "chart"
   | "catalog"
   | "menu"
@@ -19,6 +20,7 @@ export type IconName =
   | "briefcase"
   | "gift"
   | "service"
+  | "class"
   | "person"
   | "people"
   | "clock"
@@ -29,4 +31,9 @@ export type IconName =
   | "question"
   | "globe"
   | "tag"
-  | "store";
+  | "store"
+  | "mail"
+  | "form"
+  | "share"
+  | "heart"
+  | "channels";

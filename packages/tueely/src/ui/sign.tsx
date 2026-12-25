@@ -45,6 +45,12 @@ const CLOSER: Readonly<Record<string, string>> = {
 };
 const KERNING = new Map(Object.entries(CLOSER).flatMap(([first, pairs]) => pairs.split(" ").map((pair) => [first + pair[0], Number(pair.slice(1))] as const)));
 
+/**
+ * The text as it's painted: with Bayon's own apostrophe, which is straight
+ * and has the letters beside it pulled close. At this size it shows: NONNA'S.
+ */
+export const lettering = (text: string): string => text.replaceAll("’", "'");
+
 /** How wide the text sets, in ems of Bayon. */
 export function signWidth(text: string): number {
   let width = 0;
@@ -59,21 +65,50 @@ export function signWidth(text: string): number {
   return width / 1000;
 }
 
+// How tall a sign is: its capitals, what's between the lines, and a little
+// over and under them, all as shares of the letters' size. The same numbers
+// are in theme.css.
+const CAPITALS = 0.7;
+const AROUND = 0.16;
+const GAP = 0.26;
+/** With one accent on top of another, as in Vietnamese, letters stand taller. */
+const GAP_FOR_ACCENTS = 0.38;
+
+/** Each line's width in ems, as it's set: every line fills the board, but none is more than half again as big as the smallest. */
+function lineWidths(widths: readonly number[]): number[] {
+  const widest = Math.max(...widths);
+  return widths.map((width) => Math.max(width, widest / 1.5));
+}
+
+const gapFor = (lines: readonly string[]) => (lines.slice(1).some((line) => /\p{M}{2}/u.test(line.normalize("NFD"))) ? GAP_FOR_ACCENTS : GAP);
+
+/** How tall the lines stand on a board as wide as 1. */
+function heightOf(ems: readonly number[], gap: number): number {
+  const around = (AROUND / 2) * (1 / ems[0]! + 1 / ems.at(-1)!);
+  return ems.reduce((sum, em) => sum + CAPITALS / em, ((ems.length - 1) * gap) / Math.min(...ems) + around);
+}
+
+/** How much more of the board another line has to cover to be worth it. */
+const WORTH = 1.05;
+
 /**
- * The text in one to `max` lines, broken between words so the letters come
- * out as big as they can without the sign standing taller than `tallest`
- * times its width.
+ * The text in one to `max` lines, broken between words so the letters cover
+ * as much as they can of a board that's `tallest` times as tall as it's wide.
  */
 export function signLines(text: string, { max = 3, tallest = 0.4 }: { max?: number; tallest?: number } = {}): string[] {
   const words = text.trim().split(/\s+/);
   let best = [words.join(" ")];
-  let bestSize = 0;
+  let most = 0;
   const tryLines = (from: number, left: number, lines: string[]) => {
     if (left === 1 || from >= words.length) {
       const all = from < words.length ? [...lines, words.slice(from).join(" ")] : lines;
-      const size = Math.min(1 / Math.max(...all.map(signWidth)), tallest / (all.length * 0.86));
-      if (size > bestSize + 1e-6) {
-        bestSize = size;
+      const widths = all.map(signWidth);
+      const ems = lineWidths(widths);
+      // One that's too tall is drawn smaller.
+      const scale = Math.min(1, tallest / heightOf(ems, gapFor(all)));
+      const covered = scale ** 2 * ems.reduce((sum, em, index) => sum + widths[index]! / em ** 2, 0);
+      if (covered > most * (all.length > best.length ? WORTH : 1 + 1e-6)) {
+        most = covered;
         best = all;
       }
       return;
@@ -89,8 +124,10 @@ export interface SignProps {
   readonly text: string;
   /** The most lines it may take, on a phone and on wider screens. Default 3 and 1. */
   readonly lines?: { readonly phone?: number; readonly wide?: number };
-  /** How tall it may stand on a wide screen, as a share of its width. Default 0.42. */
+  /** How tall it may stand on a wide screen, as a share of its width. Default 0.42. For a height, such as what's left of the window, set --sign-most in `className`. */
   readonly tallest?: number;
+  /** The same where there's less height: on a tablet, and in a laptop's low window. The lines can break elsewhere there. */
+  readonly low?: number;
   /** Raise the lines into place when the page opens. */
   readonly raise?: boolean;
   readonly className?: string;
@@ -100,30 +137,38 @@ export interface SignProps {
  * The sign itself. It's decoration to a screen reader: put the same words in
  * a heading, or use it inside one, where the plain text is read once.
  */
-export function Sign({ text, lines, tallest = 0.42, raise = false, className }: SignProps) {
-  const phone = signLines(text, { max: lines?.phone ?? 3, tallest: 1.1 });
-  const wide = signLines(text, { max: lines?.wide ?? 1, tallest });
-  const same = phone.join("\n") === wide.join("\n");
+export function Sign({ text, lines, tallest = 0.42, low, raise = false, className }: SignProps) {
+  const painted = lettering(text);
+  const phone = signLines(painted, { max: lines?.phone ?? 3, tallest: 1.1 });
+  const wide = signLines(painted, { max: lines?.wide ?? 1, tallest });
+  const short = low ? signLines(painted, { max: lines?.wide ?? 1, tallest: low }) : wide;
+  const isSame = (a: readonly string[], b: readonly string[]) => a.join("\n") === b.join("\n");
+  const hidden = isSame(short, wide) ? "" : "low-window:hidden";
   return (
     <span className={`block ${className ?? ""}`}>
       <span className="sr-only">{text}</span>
-      <SignBoard lines={wide} raise={raise} className={same ? "block" : "hidden sm:block"} />
-      {same ? null : <SignBoard lines={phone} raise={raise} className="block sm:hidden" />}
+      <SignBoard lines={wide} raise={raise} className={`${isSame(phone, wide) ? "flex" : "hidden sm:flex"} ${hidden}`} />
+      {isSame(phone, wide) ? null : <SignBoard lines={phone} raise={raise} className="flex sm:hidden" />}
+      {hidden ? <SignBoard lines={short} raise={raise} className="hidden low-window:flex" /> : null}
     </span>
   );
 }
 
-/** Each line's width as --sign-em: every line fills the board, but none is more than half again as big as the smallest. */
-function lineSizes(widths: readonly number[]): string[] {
-  const widest = Math.max(...widths);
-  return widths.map((width) => Math.max(width, widest / 1.5).toFixed(3));
+const lineSizes = (widths: readonly number[]): string[] => lineWidths(widths).map((em) => em.toFixed(3));
+
+/** What theme.css has to know of the lines together. */
+function boardSizes(lines: readonly string[], sizes: readonly string[]): Readonly<Record<`--sign-${"least" | "gap" | "tall"}`, string>> {
+  const ems = sizes.map(Number);
+  const gap = gapFor(lines);
+  return { "--sign-least": Math.min(...ems).toFixed(3), "--sign-gap": String(gap), "--sign-tall": heightOf(ems, gap).toFixed(3) };
 }
 
 /**
  * Measures the lines once they're showing in the site's typeface, and sets
  * them again when they're off by more than a hair. In Bayon they never are.
  */
-function useTrueSizes(text: string) {
+function useTrueSizes(texts: readonly string[]) {
+  const text = texts.join("\n");
   const board = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const box = board.current;
@@ -137,11 +182,10 @@ function useTrueSizes(text: string) {
         return range.getBoundingClientRect().width / Number.parseFloat(getComputedStyle(line).fontSize) / ratio;
       });
       if (!widths.every((width) => width > 0)) return;
-      lineSizes(widths).forEach((size, index) => {
-        const line = lines[index]!;
-        const now = Number(line.style.getPropertyValue("--sign-em"));
-        if (Math.abs(Number(size) / now - 1) > 0.015) line.style.setProperty("--sign-em", size);
-      });
+      const sizes = lineSizes(widths);
+      if (!sizes.some((size, index) => Math.abs(Number(size) / Number(lines[index]!.style.getPropertyValue("--sign-em")) - 1) > 0.015)) return;
+      sizes.forEach((size, index) => lines[index]!.style.setProperty("--sign-em", size));
+      for (const [name, value] of Object.entries(boardSizes(text.split("\n"), sizes))) box.style.setProperty(name, value);
     };
     // The board for the other screen size has no width until the window changes to it.
     const observer = new ResizeObserver(() => {
@@ -157,12 +201,11 @@ function useTrueSizes(text: string) {
 
 function SignBoard({ lines, raise, className }: { lines: readonly string[]; raise: boolean; className: string }) {
   const sizes = lineSizes(lines.map(signWidth));
-  const board = useTrueSizes(lines.join("\n"));
+  const board = useTrueSizes(lines);
   return (
-    <span ref={board} aria-hidden="true" className={`sign-box ${className}`}>
+    <span ref={board} aria-hidden="true" className={`sign-box ${className}`} style={boardSizes(lines, sizes) as CSSProperties}>
       {lines.map((line, index) => (
-        // The line's own box hides it while it rises, and has room for accents over and under the letters.
-        <span key={index} className="sign-line -mb-[0.18em] -mt-[0.3em] overflow-hidden pb-[0.18em] pt-[0.3em]" style={{ "--sign-em": sizes[index] } as CSSProperties}>
+        <span key={index} className="sign-line" style={{ "--sign-em": sizes[index] } as CSSProperties}>
           <span className={`block ${raise ? "tueely-raise" : ""}`} style={raise ? ({ "--raise-delay": `${index * 90}ms` } as CSSProperties) : undefined}>
             {line}
           </span>

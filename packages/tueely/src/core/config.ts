@@ -1,4 +1,5 @@
 // Client's tueely.config.ts export. resolveSite(config) turns it into a ResolvedSite.
+import { curlyApostrophes } from "./apostrophes.js";
 import { withBusiness, type BusinessDetails, type SocialLink } from "./business.js";
 import type { ContactInfo } from "./contact.js";
 import {
@@ -9,8 +10,12 @@ import {
   CORE_ROUTES,
   CORE_SETTINGS,
   CORE_VOCABULARY,
+  MAIL_ROUTE,
 } from "./core-module.js";
 import { parseOpeningHours, type OpeningHours, type WeeklyHours } from "./hours.js";
+import { LOGO_STYLES, PAGE_TOPS, type LogoStyle, type PageTops } from "./look.js";
+import { isEmailAddress, type MailConfig, type ModuleMail } from "./mail.js";
+import type { IconName } from "./icon-names.js";
 import type { AdminNavLink, ModuleDefinition, ModuleRoute, NavPlace, RouteArea, SettingDefinition } from "./module.js";
 import { ADJUSTABLE_ROLES, type AdjustableRole, type PermissionDefinition } from "./permissions.js";
 import type { PresetDefinition } from "./preset.js";
@@ -24,6 +29,12 @@ export interface SiteInfo {
   readonly description?: string;
   /** Path or URL of the logo, e.g. "/logo.svg" (files in the client's public/ folder). */
   readonly logo?: string;
+  /** How it goes on the brand colour, as at the top of the home page: on a white "tile" (the default), all in "white", or "plain", just as it is. */
+  readonly logoStyle?: LogoStyle;
+  /** The logo has the business's name in it, so the name isn't written beside it. */
+  readonly logoHasName?: boolean;
+  /** The top of the menu, the contact page and the like: "painted" in the brand colour with the page's name on it like a sign (the default), or "plain". The owner can choose too. */
+  readonly pageTops?: PageTops;
   /** Path or URL of the small picture in the browser's tab and on a home screen: square, best as SVG. Default: the logo. */
   readonly icon?: string;
   /** Picture shown when a link to the site is shared, e.g. "/og.jpg". 1200 × 630 pixels suits every app. */
@@ -97,6 +108,12 @@ export interface SiteConfig {
    * be a path or a full URL.
    */
   readonly redirects?: Readonly<Record<string, string>>;
+  /**
+   * Turns on email: a notice to the business when something comes in, and
+   * automatic replies the owner can switch on. Off by default. Needs a mail
+   * service too: see docs/EMAIL.md in tueely/tueely.
+   */
+  readonly mail?: MailConfig;
 }
 
 export function defineConfig(config: SiteConfig): SiteConfig {
@@ -129,6 +146,11 @@ export interface ResolvedAdminLink extends AdminNavLink {
   readonly href: string;
 }
 
+/** An email, with the module that sends it. */
+export interface ResolvedMail extends ModuleMail {
+  readonly module: string;
+}
+
 /** A setting, with the module that defines it. */
 export interface ResolvedSetting extends SettingDefinition {
   /** The module that defines it, or "core". */
@@ -147,8 +169,12 @@ export interface ResolvedSite {
   readonly nav: readonly NavLink[];
   /** What visitors come to do, most important first: order, book. From the enabled modules. */
   readonly actions: readonly NavLink[];
+  /** The same from only these modules, such as those with something to show already. */
+  actionsOf(moduleNames: readonly string[]): readonly NavLink[];
   /** The schema.org type of the business: the site's, else the preset's, else "LocalBusiness". */
   readonly businessType: string;
+  /** The preset's name, such as "restaurant". null without one. */
+  readonly preset: string | null;
   /** The site's opening hours, checked and parsed. null when the config has none. */
   readonly openingHours: WeeklyHours | null;
   /** The paths /sitemap.xml lists, after the site's `sitemap` function. */
@@ -163,6 +189,10 @@ export interface ResolvedSite {
   readonly settings: ReadonlyMap<string, ResolvedSetting>;
   /** The admin's links: core's and the enabled modules'. Empty without the admin. */
   readonly adminNav: readonly ResolvedAdminLink[];
+  /** Where the site's email comes from, or null when the site config doesn't turn email on. */
+  readonly mail: MailConfig | null;
+  /** Every email the enabled modules can send, by key, in module order. */
+  readonly mails: ReadonlyMap<string, ResolvedMail>;
   /** Whether a module is enabled. `core` always is. */
   has(moduleName: string): boolean;
   /** Wording for a key, after module, preset and site layers. */
@@ -217,7 +247,7 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     }
   }
 
-  const modules = sortByRequires(byName);
+  const modules = sortByRequires(byName).map((mod) => withIcon(mod, config.preset?.icons?.[mod.name]));
   const admin = resolveAdmin(config.admin);
 
   const settings = new Map<string, ResolvedSetting>();
@@ -258,8 +288,9 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
   for (const { module: mod, routes: own } of sources) {
     for (const route of own) {
       const area = route.area ?? "site";
-      // Staff pages exist only on a site with the admin.
+      // Staff pages exist only on a site with the admin, and the Email page only on one that sends email.
       if (!admin && (area === "admin" || area === "staff")) continue;
+      if (!config.mail && route.id === MAIL_ROUTE) continue;
       const resolvedPath = trimSlashes(paths[route.id] ?? route.path);
       // The page reads its parameters by name: a new path must keep them all.
       if (pathParams(resolvedPath) !== pathParams(route.path)) {
@@ -298,12 +329,17 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     (mod.nav ?? []).filter((link) => routeById.has(link.route)).map((link) => ({ href: href(link.route), label: t(link.label), ...(link.place === "footer" ? { place: link.place } : {}) })),
   );
 
-  const offered = modules.flatMap(({ action }) => (action && routeById.has(action.route) ? [action] : []));
-  const doing = offered.filter((action) => action.standIn === undefined);
-  const actions: NavLink[] = (doing.length > 0 ? doing : [...offered].sort((a, b) => (a.standIn ?? 0) - (b.standIn ?? 0))).map((action) => ({ href: href(action.route), label: t(action.label) }));
+  const actionsOf = (names: readonly string[]): NavLink[] => {
+    const offered = modules.flatMap(({ name, action }) => (action && names.includes(name) && routeById.has(action.route) ? [action] : []));
+    const doing = offered.filter((action) => action.standIn === undefined);
+    return (doing.length > 0 ? doing : [...offered].sort((a, b) => (a.standIn ?? 0) - (b.standIn ?? 0))).map((action) => ({ href: href(action.route), label: t(action.label) }));
+  };
 
-  const site = { locale: "en-CA", currency: "CAD", timezone: "America/Toronto", ...config.site };
-  checkSiteInfo(site);
+  const given = { locale: "en-CA", currency: "CAD", timezone: "America/Toronto", ...config.site };
+  checkSiteInfo(given);
+  // Its name stays as it's typed, because it may be registered like that.
+  const { tagline, description } = given;
+  const site = { ...given, ...(tagline ? { tagline: curlyApostrophes(tagline) } : {}), ...(description ? { description: curlyApostrophes(description) } : {}) };
 
   const defaultSitemap = [
     "/",
@@ -317,6 +353,7 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
   }
 
   const redirects = resolveRedirects(config.redirects ?? {}, routes);
+  if (config.mail && !isEmailAddress(config.mail.from)) throw new Error(`mail.from must be one email address, like "noreply@example.com", not "${config.mail.from}".`);
 
   // Each set of changes is worked out once, then kept until a few newer ones have come.
   const variants = new Map<string, ResolvedSite>();
@@ -341,8 +378,10 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     modules,
     routes,
     nav: config.nav ? config.nav(defaultNav) : defaultNav,
-    actions,
+    actions: actionsOf(modules.map((mod) => mod.name)),
+    actionsOf,
     businessType: site.businessType ?? config.preset?.businessType ?? "LocalBusiness",
+    preset: config.preset?.name ?? null,
     openingHours: site.hours ? parseOpeningHours(site.hours) : null,
     sitemapPaths,
     admin,
@@ -350,6 +389,8 @@ function resolve(config: SiteConfig, off: ReadonlySet<string>, whole: ResolvedSi
     permissions,
     settings,
     adminNav,
+    mail: config.mail ?? null,
+    mails: new Map(modules.flatMap((mod) => (mod.mails ?? []).map((mail) => [mail.key, { ...mail, module: mod.name }]))),
     has: (name: string) => name === "core" || byName.has(name),
     t,
     href,
@@ -433,6 +474,12 @@ function checkSiteInfo(site: ResolvedSiteInfo): void {
   if (site.businessType !== undefined && !/^[A-Z][A-Za-z]+$/.test(site.businessType)) {
     throw new Error(`site.businessType must be a schema.org type such as "Restaurant", "Bakery" or "Store", not "${site.businessType}".`);
   }
+  if (site.logoStyle !== undefined && !LOGO_STYLES.includes(site.logoStyle)) {
+    throw new Error(`site.logoStyle must be one of ${LOGO_STYLES.map((style) => `"${style}"`).join(", ")}, not "${site.logoStyle}".`);
+  }
+  if (site.pageTops !== undefined && !PAGE_TOPS.includes(site.pageTops)) {
+    throw new Error(`site.pageTops must be "painted" or "plain", not "${site.pageTops}".`);
+  }
   if (site.themeColor !== undefined && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(site.themeColor)) {
     throw new Error(`site.themeColor must be a colour like "#1d3f9a", not "${site.themeColor}".`);
   }
@@ -454,6 +501,11 @@ function pathParams(path: string): string {
 
 function trimSlashes(path: string): string {
   return path.replace(/^\/+|\/+$/g, "");
+}
+
+/** A module with another icon, wherever its own would show. */
+function withIcon(mod: ModuleDefinition, icon: IconName | undefined): ModuleDefinition {
+  return icon ? { ...mod, icon, adminNav: (mod.adminNav ?? []).map((link) => (link.icon === mod.icon ? { ...link, icon } : link)) } : mod;
 }
 
 function sortByRequires(byName: ReadonlyMap<string, ModuleDefinition>): ModuleDefinition[] {

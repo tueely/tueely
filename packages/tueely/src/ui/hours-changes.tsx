@@ -18,7 +18,7 @@ export function HoursChanges({ hours, title, className }: HoursChangesProps) {
           <li key={day.date} className="flex justify-between gap-x-6">
             <span>
               <span className={day.isToday ? "font-bold" : "font-semibold"}>{day.name}</span>
-              {day.note ? <span className="block text-sm opacity-80">{day.note}</span> : null}
+              {day.note ? <span className="block text-sm">{day.note}</span> : null}
             </span>
             <span className={`type-figures shrink-0 ${day.isToday ? "font-bold" : ""}`}>{day.hours}</span>
           </li>

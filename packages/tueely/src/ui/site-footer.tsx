@@ -7,6 +7,7 @@ import { IconArrowUpRight } from "./icons.js";
 import { HoursLines } from "./hours-table.js";
 import { OpenStatus } from "./open-status.js";
 import { Sign } from "./sign.js";
+import { EmailText } from "./unbroken.js";
 
 export interface SiteFooterProps {
   readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description" | "timezone">;
@@ -103,8 +104,8 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
                     </a>
                   ) : null}
                   {contact.email ? (
-                    <a href={contact.email.href} className={`w-fit break-all ${LINK}`}>
-                      {contact.email.text}
+                    <a href={contact.email.href} className={`w-fit wrap-anywhere ${LINK}`}>
+                      <EmailText>{contact.email.text}</EmailText>
                     </a>
                   ) : null}
                 </address>
@@ -119,7 +120,8 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
               {nav.length > 0 ? (
                 <nav aria-label={words.explore} className={`col-span-2 ${short ? "" : "sm:col-span-1"} ${short ? "lg:col-span-1" : ""}`}>
                   <p className={HEADING}>{words.explore}</p>
-                  <ul className={`text-[0.9375rem] ${short ? "columns-2 gap-x-10 sm:columns-3 [&>li]:mb-2.5" : many ? "columns-2 gap-x-8 [&>li]:mb-2.5 [&>li]:break-inside-avoid" : "grid gap-2.5"}`}>
+                  {/* The space under each is its own: Safari would put a margin's rest at the top of the next column. */}
+                  <ul className={`text-[0.9375rem] ${short ? "columns-2 gap-x-10 sm:columns-3 [&>li]:break-inside-avoid [&>li]:pb-2.5" : many ? "columns-2 gap-x-8 [&>li]:break-inside-avoid [&>li]:pb-2.5" : "grid gap-2.5"}`}>
                     {nav.map((entry) => (
                       <li key={entry.href}>
                         <Link to={entry.href} className={`inline-block ${LINK}`}>

@@ -30,6 +30,18 @@ const restaurant = definePreset({
   settings: { "catalog.showSoldOut": false },
 });
 
+describe("resolveSite: the logo", () => {
+  it("explains a way to show it that there isn't", () => {
+    expect(() => resolveSite({ site: { name: "Test", logo: "/logo.svg", logoStyle: "neon" as never }, modules: [] })).toThrow('site.logoStyle must be one of "tile", "white", "plain", not "neon".');
+  });
+});
+
+describe("resolveSite: the top of the pages", () => {
+  it("explains one there isn't", () => {
+    expect(() => resolveSite({ site: { name: "Test", pageTops: "striped" as never }, modules: [] })).toThrow('site.pageTops must be "painted" or "plain", not "striped".');
+  });
+});
+
 describe("resolveSite: modules", () => {
   it("sorts modules so each comes after what it requires", () => {
     const site = resolveSite(defineConfig({ site: { name: "Test" }, modules: [delivery, ordering, catalog] }));
@@ -113,6 +125,15 @@ describe("resolveSite: what people come to do", () => {
 
   it("falls back to stand-ins, lowest number first", () => {
     expect(labels(module("services", 3), module("contact", 2))).toEqual(["Go to contact", "Go to services"]);
+  });
+
+  it("says what's left to do with only some of the modules", () => {
+    const site = resolveSite({ site: { name: "Test" }, modules: [module("orders"), module("contact", 2), module("giving")] });
+    const from = (...names: string[]) => site.actionsOf(names).map((action) => action.label);
+    expect(from("giving", "orders")).toEqual(["Go to orders", "Go to giving"]);
+    expect(from("contact", "giving")).toEqual(["Go to giving"]);
+    expect(from("contact")).toEqual(["Go to contact"]);
+    expect(from()).toEqual([]);
   });
 });
 
@@ -209,7 +230,7 @@ describe("resolveSite: site details", () => {
     expect(plain.t("core.openNow")).toBe("Open now");
     expect(plain.t("core.until", { time: "10:00 p.m." })).toBe("until 10:00 p.m.");
     const site = resolveSite({ site: { name: "T" }, modules: [], vocabulary: { "core.openNow": "We're open" } });
-    expect(site.t("core.openNow")).toBe("We're open");
+    expect(site.t("core.openNow")).toBe("We’re open");
   });
 
   it("takes the business type from the site, then the preset, else LocalBusiness", () => {
@@ -284,9 +305,9 @@ describe("resolveSite: admin", () => {
     expect(site.admin).toMatchObject({ path: "admin", signIn: ["google", "code"], codeRole: "manager" });
     expect(site.href("core.admin")).toBe("/admin");
     expect(site.href("ordering.board")).toBe("/admin/orders");
-    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.business", "core.features", "ordering.board"]);
+    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.pictures", "core.business", "core.features", "ordering.board"]);
     // Day to day first, then the website, then what's managed now and then.
-    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
+    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/pictures", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
   });
 
   it("keeps private, staff and api pages out of the sitemap", () => {

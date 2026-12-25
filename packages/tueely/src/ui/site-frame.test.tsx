@@ -33,12 +33,30 @@ describe("SiteHeader", () => {
   it("scrolls away with the page, and has its tagline, unless a site says otherwise", () => {
     expect(render("/")).not.toMatch(/<header[^>]*(sticky|data-sticky-header)/);
     const html = render("/", { sticky: true, tagline: false });
-    expect(html).toMatch(/<header data-sticky-header="" class="[^"]*sticky top-0/);
+    expect(html).toMatch(/<header data-sticky-header=""[^>]* class="[^"]*sticky top-0/);
     expect(html).not.toContain("Since 1999");
   });
 
   it("names the site in the logo when the logo stands alone", () => {
     expect(bar(render("/menu", { logoOnly: true }))).toMatch(/<img src="\/logo.svg" alt="Demo Kitchen"/);
+  });
+
+  it("shows the logo over the brand colour the way the site says", () => {
+    /** The logo, with its tile when it has one. */
+    const logo = (html: string) => /<a [^>]*href="\/"[^>]*>(.*?\/logo\.svg"[^>]*>)/.exec(bar(html))![1];
+    const at = (logoStyle?: "tile" | "white" | "plain") => logo(render("/", { tone: "brand", site: { ...site, ...(logoStyle ? { logoStyle } : {}) } }));
+    expect(at()).toContain("bg-white");
+    expect(at("tile")).toBe(at());
+    expect(at("white")).toContain("invert");
+    expect(at("plain")).not.toMatch(/bg-white|invert/);
+    // On the page's own colour it's as it was drawn.
+    expect(logo(render("/", { site: { ...site, logoStyle: "white" } }))).not.toMatch(/bg-white|invert/);
+  });
+
+  it("leaves the name to a logo that has it", () => {
+    const html = bar(render("/menu", { site: { ...site, logoHasName: true } }));
+    expect(html).toContain('<img src="/logo.svg" alt="Demo Kitchen"');
+    expect(html).not.toContain(">Demo Kitchen<");
   });
 
   it("marks the page you're on, and Home only on the home page", () => {
@@ -68,6 +86,15 @@ describe("SiteHeader", () => {
     const html = bar(render("/", { actions: [{ href: "/order", label: "Order online" }, { href: "/book", label: "Book a table" }] }));
     expect(html).toContain('href="/order"');
     expect(html).toContain('href="/book"');
+  });
+
+  it("says a thing once: a link that's a button already isn't in the menus too", () => {
+    const links = [...nav, { href: "/book", label: "Book a table" }, { href: "/shop", label: "Shop" }];
+    const html = render("/", { nav: links, actions: [{ href: "/order", label: "Order online" }, { href: "/book", label: "Book a table" }] });
+    const [inBar, onPhone] = html.split('id="site-menu"') as [string, string];
+    for (const part of [inBar, onPhone]) expect(part.match(/Book a table/g)).toHaveLength(1);
+    // One with other words says something else.
+    expect(bar(render("/", { nav: links, actions: [{ href: "/shop", label: "Buy a gift card" }] }))).toContain(">Shop<");
   });
 });
 

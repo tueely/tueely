@@ -96,6 +96,13 @@ describe("pageMetaTags", () => {
 });
 
 describe("businessStructuredData", () => {
+  it("gives a phone number written the local way its country's code", () => {
+    const phone = (written: string) => businessStructuredData(site({ locale: "en-CA", contact: { phone: written } }), "https://demo.example").telephone;
+    expect(phone("(416) 555-0123")).toBe("+14165550123");
+    expect(phone("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+    expect(phone("Ask at the bar")).toBe("Ask at the bar");
+  });
+
   it("describes the business as schema.org sees it", () => {
     const data = businessStructuredData(
       site({

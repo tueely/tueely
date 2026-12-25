@@ -7,6 +7,8 @@ import { buttonClass, IconButton } from "./form.js";
 import { IconMapPin, IconMenu, IconPhone } from "./icons.js";
 import { Dropdown, Sheet } from "./menus.js";
 import { OpenStatus } from "./open-status.js";
+import { SiteLink } from "./site-link.js";
+import { SiteLogo } from "./site-logo.js";
 
 export interface SiteHeaderWords {
   readonly main: string;
@@ -18,9 +20,9 @@ export interface SiteHeaderWords {
 const WORDS: SiteHeaderWords = { main: "Main", menu: "Menu", close: "Close", more: "More" };
 
 export interface SiteHeaderProps {
-  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "logo">;
+  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "logo" | "logoStyle" | "logoHasName">;
   readonly nav: readonly NavLinkData[];
-  /** What people come to do: the first is a solid button, the second an outlined one. From getSiteData's actions. */
+  /** What people come to do: the first is a solid button, the second an outlined one. From getSiteData's actions. A link in `nav` that one of them repeats is left out. */
   readonly actions?: readonly NavLinkData[];
   /** Extra content on the right, such as a basket button or a phone number. */
   readonly children?: ReactNode;
@@ -32,7 +34,7 @@ export interface SiteHeaderProps {
   readonly tone?: "plain" | "brand";
   /** The most links in the bar. The rest go under "More", and so does one there's no room for. Default 5. */
   readonly shown?: number;
-  /** Leave the name out, for a logo that has it. */
+  /** Leave the name out, for a logo that has it. Default: what the site says, in logoHasName. */
   readonly logoOnly?: boolean;
   /** The site's tagline under its name, when it has one. Default true. */
   readonly tagline?: boolean;
@@ -51,24 +53,27 @@ const STATUS_LINE = {
   group: "max-sm:has-[[data-open-status]]:contents max-sm:[&_[data-open-status]]:order-last max-sm:[&_[data-open-status]]:basis-full",
 };
 
-export function SiteHeader({ site, nav, actions = [], children, words = WORDS, status, contact, tone = "plain", shown = 5, logoOnly = false, tagline = true, sticky = false }: SiteHeaderProps) {
-  const links = nav.filter((link) => link.place !== "footer");
+export function SiteHeader({ site, nav, actions = [], children, words = WORDS, status, contact, tone = "plain", shown = 5, logoOnly = site.logoHasName, tagline = true, sticky = false }: SiteHeaderProps) {
   const [main, second] = actions;
+  const repeated = (link: NavLinkData) => [main, second].some((action) => action?.href === link.href && action.label === link.label);
+  const links = nav.filter((link) => link.place !== "footer" && !repeated(link));
+  const isInBar = second ? nav.some((link) => link.href === second.href && link.label === second.label) : false;
   const brand = tone === "brand";
   return (
     <header
       // Its height at each width is --header-height in theme.css, for what goes under it.
       {...(sticky ? { "data-sticky-header": "" } : {})}
+      data-tone={tone}
       className={`z-40 ${sticky ? "sticky top-0" : "relative"} ${brand ? "bg-primary text-primary-foreground" : "border-b border-border bg-background/95 text-foreground backdrop-blur-sm"}`}
     >
       <div className={`site-width flex items-center justify-between gap-4 lg:gap-8 ${sticky ? `h-16 lg:h-20 ${STATUS_LINE.sticky}` : "min-h-16 py-2.5 lg:min-h-20"} ${STATUS_LINE.bar}`}>
         {/* A long name takes a second line before it takes the links' room. */}
         <Link to="/" className="flex min-w-0 items-center gap-3 lg:max-w-1/3 lg:shrink-0">
-          {site.logo ? <img src={site.logo} alt={logoOnly ? site.name : ""} className="h-9 w-auto max-w-44 shrink-0 object-contain lg:h-11" /> : null}
+          {site.logo ? <SiteLogo src={site.logo} alt={logoOnly ? site.name : ""} {...(site.logoStyle ? { style: site.logoStyle } : {})} onBrand={brand} className={`h-9 lg:h-11 ${logoOnly ? "max-w-56 lg:max-w-72" : "max-w-44"}`} /> : null}
           {logoOnly && site.logo ? null : (
             <span className="min-w-0">
               <span className={`display-xs line-clamp-2 pt-[0.1em] sm:text-[calc(1.625rem*var(--display-scale))] ${site.name.length > 30 ? "max-sm:text-[calc(1.0625rem*var(--display-scale))]" : ""}`}>{site.name}</span>
-              {tagline && site.tagline ? <span className="mt-0.5 line-clamp-2 text-[0.8125rem] font-medium leading-snug opacity-75">{site.tagline}</span> : null}
+              {tagline && site.tagline ? <span className={`mt-0.5 line-clamp-2 text-[0.8125rem] font-medium leading-snug ${brand ? "" : "text-muted-foreground"}`}>{site.tagline}</span> : null}
             </span>
           )}
         </Link>
@@ -78,14 +83,15 @@ export function SiteHeader({ site, nav, actions = [], children, words = WORDS, s
         <div className={`flex shrink-0 items-center gap-1.5 sm:gap-2 ${STATUS_LINE.group}`}>
           {children}
           {second ? (
-            <Link to={second.href} className={`${buttonClass("outline")} hidden! xl:inline-flex!`}>
+            // It waits for more room, unless it has the place of its own link.
+            <SiteLink href={second.href} className={`${buttonClass("outline")} hidden! ${isInBar ? "lg:inline-flex!" : "xl:inline-flex!"}`}>
               {second.label}
-            </Link>
+            </SiteLink>
           ) : null}
           {main ? (
-            <Link to={main.href} className={`${buttonClass(brand ? "ink" : "primary")} hidden! sm:inline-flex!`}>
+            <SiteLink href={main.href} className={`${buttonClass(brand ? "reverse" : "primary")} hidden! sm:inline-flex!`}>
               {main.label}
-            </Link>
+            </SiteLink>
           ) : null}
           {links.length > 0 ? (
             <IconButton aria-label={words.menu} popoverTarget="site-menu" className="-mr-2.5 lg:hidden!">
@@ -103,9 +109,9 @@ export function SiteHeader({ site, nav, actions = [], children, words = WORDS, s
           actions.length > 0 ? (
             <div className="grid gap-2.5">
               {actions.slice(0, 2).map((action, index) => (
-                <Link key={action.href} to={action.href} className={buttonClass(index === 0 ? "primary" : "secondary", "lg")}>
+                <SiteLink key={action.href} href={action.href} className={buttonClass(index === 0 ? "primary" : "secondary", "lg")}>
                   {action.label}
-                </Link>
+                </SiteLink>
               ))}
             </div>
           ) : undefined
@@ -178,7 +184,7 @@ function BarLinks({ links, shown, words, brand }: { readonly links: readonly Nav
               end={link.href === "/"}
               prefetch="intent"
               className={({ isActive }) =>
-                `type-label block whitespace-nowrap rounded-control px-3 py-2 text-[0.9375rem] leading-6 transition-colors ${isActive ? (brand ? "bg-primary-foreground/10" : "bg-muted") : brand ? "hover:bg-primary-foreground/10" : "hover:bg-muted"}`
+                `type-label block whitespace-nowrap rounded-control px-3 py-2 text-[0.9375rem] leading-6 transition-colors ${isActive ? (brand ? "bg-(--page-primary-tint)" : "bg-muted") : brand ? "hover:bg-(--page-primary-tint)" : "hover:bg-muted"}`
               }
             >
               {link.label}

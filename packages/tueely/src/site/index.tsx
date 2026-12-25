@@ -79,7 +79,7 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         actions={actions}
         status={hours?.status ?? null}
         contact={contact}
-        tone={page.header}
+        tone={page.header === "plain" ? "plain" : "brand"}
         tagline={false}
         sticky
         words={{ main: words["core.nav.main"], menu: words["core.nav.menu"], close: words["core.nav.close"], more: words["core.nav.more"] }}
