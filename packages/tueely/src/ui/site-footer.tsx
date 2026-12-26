@@ -1,8 +1,8 @@
 // The footer: where to find the business, when it's open, every page, and
-// the sign once more, cut off by the bottom of the page.
+// the sign once more, standing on the end of the page.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { ContactView, HoursView, NavLink, ResolvedSiteInfo } from "../core/index.js";
+import { dateFormat, type ContactView, type HoursView, type NavLink, type ResolvedSiteInfo } from "../core/index.js";
 import { IconArrowUpRight } from "./icons.js";
 import { HoursLines } from "./hours-table.js";
 import { OpenStatus } from "./open-status.js";
@@ -10,7 +10,7 @@ import { Sign } from "./sign.js";
 import { EmailText } from "./unbroken.js";
 
 export interface SiteFooterProps {
-  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description" | "timezone">;
+  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description"> & Partial<Pick<ResolvedSiteInfo, "timezone">>;
   /** Whatever the site wants above the copyright line. */
   readonly children?: ReactNode;
   /**
@@ -30,10 +30,8 @@ export interface SiteFooterProps {
   readonly sign?: boolean;
 }
 
-// Year in the site's timezone, so server and browser agree around New Year.
-function year(site: SiteFooterProps["site"]) {
-  return new Intl.DateTimeFormat("en", { timeZone: site.timezone, year: "numeric" }).format(new Date());
-}
+/** The year where the business is, so the server and the browser agree around New Year. */
+const year = ({ timezone }: SiteFooterProps["site"]): string => dateFormat("en", { year: "numeric", ...(timezone ? { timeZone: timezone } : {}) }).format(new Date());
 
 const LINK = "tap-box underline-offset-4 hover:underline";
 const HEADING = "type-label mb-4 text-sm text-ink-foreground/70";

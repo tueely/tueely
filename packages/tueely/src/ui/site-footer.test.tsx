@@ -19,4 +19,8 @@ describe("SiteFooter", () => {
     const { site: tokyo } = resolveSite({ site: { name: "Demo", timezone: "Asia/Tokyo" }, modules: [] });
     expect(renderToStaticMarkup(<SiteFooter site={tokyo} />)).toContain("© 2027 Demo");
   });
+
+  it("does without a time zone, for a site that gives it no more than its name", () => {
+    expect(renderToStaticMarkup(<SiteFooter site={{ name: "Demo", tagline: "", description: "" }} />)).toMatch(/© \d{4} Demo/);
+  });
 });
