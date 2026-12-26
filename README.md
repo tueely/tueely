@@ -1,4 +1,4 @@
-# tueely &mdash; Tueely's SMB & Restaurant NPM Package
+# Tueely's SMB & Restaurant NPM Package
 
 `tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs). It gives a business a finished website, with its menu or catalogue, online ordering, delivery, bookings, events, a blog, a till and an admin to run it all. It runs on Cloudflare Workers, with one D1 database per business.
 
