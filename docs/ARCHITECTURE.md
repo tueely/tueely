@@ -194,6 +194,7 @@ A business's details are part of its config, under `site`: `description`, `url`,
 | A page's title, description and link preview | the page's `meta` export | `getPageMeta(context, request, { title })` in its loader |
 | A notice at the top of every page ("Closed for Christmas Day") | `<Announcement>` | `getSiteData(...).announcement`, set on the admin's settings page |
 | `/robots.txt` and `/sitemap.xml` | `createTueelyHandler` | the config's pages, and pages modules list from the database, such as each product's; the config's `sitemap` function adds a site's own |
+| Whether search engines may show the site | `createTueelyHandler`, in a header of every page | the setting `core.showInSearch`: yes, unless the config or the owner says no |
 | Old addresses sent on to new ones | `createTueelyHandler` | the config's `redirects` |
 | The picture in the browser's tab | the package's root layout | the logo the owner uploaded, else the config's `icon`, else its `logo` |
 | The app on a home screen, for staff at the till | `createTueelyHandler`, with the admin on | the site's name, `themeColor` and `icon` or `logo`; shortcuts to the staff's pages |

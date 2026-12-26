@@ -428,6 +428,16 @@ The site is now at `https://my-site.<your subdomain>.workers.dev`. For your own 
 
 Cloudflare creates the DNS record and the certificate on the next deploy.
 
+### Before it's ready
+
+Search engines find a site by themselves, ready or not. To put one online for somebody to look at first, or a copy of a site that's somewhere else, ask them to leave it out:
+
+```ts
+settings: { "core.showInSearch": false },
+```
+
+Every page then says so to Google and the others. Anyone with the address still gets in, and a link sent in a chat still comes with its picture. The first page of the admin keeps **Let search engines show the site** on its list until the owner switches it on under Settings, or that line is taken out.
+
 ## 5. Add the secrets
 
 The admin stays locked until its secrets are set. Set each one with Wrangler, which asks for the value:

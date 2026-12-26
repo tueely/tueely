@@ -167,6 +167,10 @@ describe("sitemap.xml and robots.txt", () => {
   it("lets every crawler in and points to the sitemap", () => {
     expect(robotsTxt("https://demo.example")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n");
   });
+
+  it("lets them in, but points them nowhere, on a site they shouldn't show", () => {
+    expect(robotsTxt("https://demo.example", false)).toBe("User-agent: *\nAllow: /\n");
+  });
 });
 
 describe("webManifest", () => {

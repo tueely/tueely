@@ -165,9 +165,13 @@ export function sitemapXml(origin: string, paths: readonly string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
-/** robots.txt that lets every crawler in and points to the sitemap. */
-export function robotsTxt(origin: string): string {
-  return `User-agent: *\nAllow: /\n\nSitemap: ${absoluteUrl(origin, "/sitemap.xml")}\n`;
+/**
+ * robots.txt that lets every crawler in and points to the sitemap. A site that
+ * isn't to be shown in search engines lets them in too, without pointing them
+ * anywhere: its pages ask to be left out, and who can't open them can't read that.
+ */
+export function robotsTxt(origin: string, isShown = true): string {
+  return `User-agent: *\nAllow: /\n${isShown ? `\nSitemap: ${absoluteUrl(origin, "/sitemap.xml")}\n` : ""}`;
 }
 
 const SCHEMA_DAYS = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" } as const;

@@ -105,7 +105,7 @@ This covers pages and the home page, posts, forms, events, services, jobs, flyer
 | Business details | The name, what it says under it, phone, email, address, and links such as Instagram. The header, footer, contact page and search engines all follow. |
 | Hours | The week's opening hours, and special days: a holiday closed, Christmas Eve until 3 p.m. The config's hours are the starting point. |
 | Features | Switch parts of the site on and off. Their pages and links go at once and nothing is deleted. [More](FEATURES.md#switching-a-feature-off) |
-| Settings | Every module's settings with a label: tax, delivery fees, how far ahead people can book, how posts and services are listed, the announcement at the top of the site. Each is checked before it's saved. |
+| Settings | Every module's settings with a label: tax, delivery fees, how far ahead people can book, how posts and services are listed, the announcement at the top of the site, whether search engines may show it. Each is checked before it's saved. |
 | Pictures | A picture of any page to post or print, and the [short addresses](PICTURES.md#short-addresses) to put on them |
 | Email | Where notices go, which ones to get, and the automatic replies in the owner's words. On a site that [sends email](EMAIL.md). |
 | Team | Who can sign in, their role, PINs, and what each role may do |

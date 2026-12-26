@@ -1,5 +1,6 @@
 import { Outlet } from "react-router";
 import { describe, expect, it } from "vitest";
+import type { SiteConfig } from "../core/index.js";
 import { renderPage, rows, signedIn, testContext, testDatabase } from "../testing/index.js";
 import { fullRows } from "./charts.js";
 import { listPages, type AdminLink } from "./data.js";
@@ -108,8 +109,8 @@ describe("a day's opening hours", () => {
 describe("the admin's frame", () => {
   const { db } = testDatabase();
   /** The admin's home page, inside a site's own root layout. */
-  async function open(rootData: object) {
-    const owner = await signedIn({ site: { name: "Demo Kitchen", timezone: "America/Toronto" }, modules: [] }, db, { id: "ada", name: "Ada Bell", role: "owner" });
+  async function open(rootData: object, more: Partial<SiteConfig> = {}) {
+    const owner = await signedIn({ site: { name: "Demo Kitchen", timezone: "America/Toronto" }, modules: [], ...more }, db, { id: "ada", name: "Ada Bell", role: "owner" });
     const routes = [
       {
         id: "root",
@@ -135,6 +136,14 @@ describe("the admin's frame", () => {
     expect(html).not.toContain('href="/admin/look"');
     expect(html).toContain('href="/admin/features"');
     expect(html).toContain("1 of 3 done");
+  });
+
+  it("keeps on its list that search engines don't show the site yet, and says nothing of it on one they do", async () => {
+    const step = "Let search engines show the site";
+    expect(await open({ look: "" })).not.toContain(step);
+    const html = await open({ look: "" }, { settings: { "core.showInSearch": false } });
+    expect(html).toContain(step);
+    expect(html).toContain("1 of 5 done");
   });
 });
 

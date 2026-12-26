@@ -79,6 +79,13 @@ export const CORE_SETTINGS: Readonly<Record<string, SettingDefinition>> = {
     section: "core.setting.website",
     input: { kind: "text", maxLength: 280 },
   },
+  "core.showInSearch": {
+    default: true,
+    description: "Whether Google and other search engines may show the site. With false every page asks them not to: for a site that isn't ready yet, or a copy to show somebody.",
+    label: "core.setting.showInSearch",
+    hint: "core.setting.showInSearchHint",
+    section: "core.setting.website",
+  },
   "core.hours": {
     default: null,
     description: "The weekly hours, as the owner set them in the admin. null keeps the hours in the site config.",
@@ -298,6 +305,7 @@ export const CORE_VOCABULARY = {
   "core.setup.hours": "Set your opening hours",
   "core.setup.look": "Add your logo and colours",
   "core.setup.team": "Add the people who work with you",
+  "core.setup.showInSearch": "Let search engines show the site",
 
   // Photos, in every form that takes one
   "core.photo.upload": "Choose a photo, or drop one here",
@@ -599,6 +607,8 @@ export const CORE_VOCABULARY = {
   "core.setting.website": "Website",
   "core.setting.announcement": "Announcement",
   "core.setting.announcementHint": "A short notice across the top of every page. Leave it empty to show nothing.",
+  "core.setting.showInSearch": "Show the site in search engines",
+  "core.setting.showInSearchHint": "Switched off, every page asks Google and the others to leave it out. That's for a site that isn't ready yet, or a copy to show somebody.",
   "core.setting.invalid": "That isn't a value this setting takes.",
   "core.setting.number": "Enter a whole number.",
   "core.setting.money": "Enter an amount, like 4.50.",

@@ -144,7 +144,10 @@ async function setupSteps(context: Readonly<RouterContextProvider>, staff: Staff
     { label: "core.setup.look", route: "core.look", permission: "core.look", done: async () => Boolean(site.site.logo) || Object.keys(readLook(await settings.get("core.look"))).length > 0 },
     { label: "core.setup.team", route: "core.team", permission: "core.team", done: async () => (await listTeam(tueely)).length > 0 },
   ];
-  const steps = [...own, ...site.modules.flatMap((mod) => mod.setup ?? [])].filter((step) => staff.permissions.has(step.permission));
+  // The last thing before a site is there for everyone, on one that began out of sight. It's gone once it's done.
+  const isHidden = (await settings.get("core.showInSearch")) === false;
+  const last = isHidden ? [{ label: "core.setup.showInSearch", route: "core.settings", permission: "core.settings", done: async () => false }] : [];
+  const steps = [...own, ...site.modules.flatMap((mod) => mod.setup ?? []), ...last].filter((step) => staff.permissions.has(step.permission));
   return Promise.all(
     steps.map(async (step) => ({
       label: site.t(step.label),

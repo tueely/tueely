@@ -54,6 +54,8 @@ const NEW_SETTINGS: Readonly<Record<string, unknown>> = {
   // Nothing the owner chose yet: the buttons on the home page are what the features offer, and there's no help button.
   "website.buttons": [],
   "website.help": {},
+  // Every site was there for search engines to show.
+  "core.showInSearch": true,
   // Read only on a site whose config turns email on.
   "core.mail": {},
   // Only the pages of features that are new as well have the button.
