@@ -4,19 +4,21 @@ import type { ReactNode } from "react";
 import { Form, Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { siteOrigin } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { JsonLd } from "../../../ui/index.js";
+import { Button, IconSearch, Input, JsonLd, PageHeader } from "../../../ui/index.js";
 import { AddToCart, CartBar } from "../../ordering/ui.js";
 import { ItemCard } from "../item-card.js";
 import { orderingExtras } from "../ordering-extras.js";
+import { SectionTabs } from "../section-tabs.js";
 import { catalogStructuredData, catalogTags, filterCatalog, listCatalog, searchCatalog, tagLabel, type CatalogItem } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const { db, site, settings } = getTueely(context);
-  const [showSoldOut, showPrices, sectionNav, searchOn] = await Promise.all([
+  const [showSoldOut, showPrices, sectionNav, searchOn, layout] = await Promise.all([
     settings.get<boolean>("catalog.showSoldOut"),
     settings.get<boolean>("catalog.showPrices"),
     settings.get<boolean>("catalog.sectionNav"),
     settings.get<boolean>("catalog.search"),
+    settings.get<string>("catalog.layout"),
   ]);
   const categories = await listCatalog(db, { includeSoldOut: showSoldOut ?? true });
 
@@ -42,6 +44,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     showPrices: showPrices ?? true,
     sectionNav: sectionNav ?? false,
     searchOn: searchOn ?? false,
+    layout: layout === "list" ? ("row" as const) : ("card" as const),
     words: {
       title: site.t("catalog.title"),
       intro: site.t("catalog.intro"),
@@ -81,14 +84,16 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?
 
 export default function CatalogPage() {
   const data = useLoaderData<typeof loader>();
-  const { words, categories, tags, tag, sectionNav, showPrices, currency, locale, structuredData, ordering } = data;
+  const { words, categories, tags, tag, sectionNav, showPrices, currency, locale, structuredData, ordering, layout } = data;
   const tagWords = new Map(tags.map((entry) => [entry.value, entry.label]));
   // Section ids follow the order on the page, so they're unique whatever the categories are called.
   const sectionId = (index: number) => `section-${index + 1}`;
+  const list = layout === "row" ? "grid gap-x-14 lg:grid-cols-2 [&>li:first-child]:border-t lg:[&>li:nth-child(2)]:border-t" : "grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-8";
   const card = (item: CatalogItem) => (
     <ItemCard
       key={item.id}
       item={item}
+      layout={layout}
       words={words}
       tagWords={tagWords}
       currency={currency}
@@ -103,6 +108,7 @@ export default function CatalogPage() {
             currency={currency}
             locale={locale}
             paused={ordering.paused}
+            look="plus"
           />
         ) : null
       }
@@ -110,49 +116,43 @@ export default function CatalogPage() {
   );
 
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12">
+    <main className="pb-[clamp(4rem,8vw,8rem)]">
       <JsonLd data={structuredData} />
-      <header className="max-w-2xl">
-        <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">{words.title}</h1>
-        <p className="mt-3 text-lg text-muted-foreground">{words.intro}</p>
-      </header>
-
-      {data.searchOn ? (
-        <Form method="get" role="search" className="mt-8 flex max-w-xl gap-2">
-          <label className="sr-only" htmlFor="catalog-search">
-            {words.search}
-          </label>
-          <input
-            id="catalog-search"
-            type="search"
-            name="q"
-            defaultValue={data.query}
-            placeholder={words.searchPlaceholder}
-            className="w-full rounded-lg border border-border bg-card px-4 py-2 text-foreground shadow-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-          />
-          <button type="submit" className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
-            {words.search}
-          </button>
-        </Form>
-      ) : null}
+      <PageHeader title={words.title} intro={words.intro}>
+        {data.searchOn ? (
+          <Form method="get" role="search" className="flex max-w-md gap-2">
+            <label className="sr-only" htmlFor="catalog-search">
+              {words.search}
+            </label>
+            <Input id="catalog-search" type="search" name="q" defaultValue={data.query} placeholder={words.searchPlaceholder} />
+            <Button aria-label={words.search}>
+              <IconSearch />
+            </Button>
+          </Form>
+        ) : null}
+      </PageHeader>
 
       {data.results ? (
-        <section className="mt-10" aria-labelledby="search-title">
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="search-title" className="font-display text-2xl font-semibold text-foreground">
+        <section className="site-width" aria-labelledby="search-title">
+          <div className="mb-8 flex flex-wrap items-baseline justify-between gap-3 border-t border-border pt-8">
+            <h2 id="search-title" className="display-sm">
               {data.results.length > 0 ? words.searchResults : words.searchNone}
             </h2>
-            <Link to={{ search: "" }} className="text-sm text-primary underline-offset-4 hover:underline">
+            <Link to={{ search: "" }} className="tap-box font-semibold underline underline-offset-4">
               {words.clearSearch}
             </Link>
           </div>
-          <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{data.results.map(card)}</ul>
+          <ul className={list}>{data.results.map(card)}</ul>
         </section>
       ) : (
         <>
+          {sectionNav && categories.length > 1 ? (
+            <SectionTabs label={words.categories} tabs={categories.map((category, index) => ({ id: sectionId(index), label: category.name ?? words.other }))} />
+          ) : null}
+
           {tags.length > 0 ? (
-            <nav aria-label={words.filter} className="mt-8">
-              <ul className="flex flex-wrap gap-2">
+            <nav aria-label={words.filter} className={`site-width ${sectionNav ? "pt-6" : ""}`}>
+              <ul className="flex flex-wrap items-center gap-2">
                 <li>
                   <TagLink tag={null} active={tag === null}>
                     {words.all}
@@ -169,37 +169,26 @@ export default function CatalogPage() {
             </nav>
           ) : null}
 
-          {sectionNav && categories.length > 1 ? (
-            <nav aria-label={words.categories} className="sticky top-0 z-10 -mx-6 mt-8 border-b border-border bg-background/95 px-6 backdrop-blur">
-              <ul className="flex gap-6 overflow-x-auto py-3 text-sm font-medium">
-                {categories.map((category, index) => (
-                  <li key={category.id ?? "other"} className="shrink-0">
-                    <a href={`#${sectionId(index)}`} className="text-muted-foreground transition-colors hover:text-primary">
-                      {category.name ?? words.other}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          ) : null}
-
-          {categories.length === 0 ? <p className="mt-12 text-muted-foreground">{words.empty}</p> : null}
+          {categories.length === 0 ? <p className="site-width pt-8 text-lg text-muted-foreground">{words.empty}</p> : null}
 
           {categories.map((category, index) => {
             const categoryHref = category.id ? data.categoryHrefs[category.id] : undefined;
+            const name = category.name ?? words.other;
             return (
-              <section key={category.id ?? "other"} id={sectionId(index)} className="mt-14 scroll-mt-20" aria-labelledby={`${sectionId(index)}-title`}>
-                <h2 id={`${sectionId(index)}-title`} className="font-display text-2xl font-semibold text-foreground">
-                  {categoryHref ? (
-                    <Link to={categoryHref} className="hover:text-primary">
-                      {category.name ?? words.other}
-                    </Link>
-                  ) : (
-                    (category.name ?? words.other)
-                  )}
-                </h2>
-                {category.description ? <p className="mt-1 text-muted-foreground">{category.description}</p> : null}
-                <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{category.items.map(card)}</ul>
+              <section key={category.id ?? "other"} id={sectionId(index)} className="site-width scroll-mt-4 pt-14 lg:pt-20" aria-labelledby={`${sectionId(index)}-title`}>
+                <div className="mb-6 flex flex-wrap items-end justify-between gap-x-10 gap-y-2 lg:mb-8">
+                  <h2 id={`${sectionId(index)}-title`} className="display-md">
+                    {categoryHref ? (
+                      <Link to={categoryHref} className="decoration-primary decoration-[0.12em] underline-offset-[0.14em] hover:underline">
+                        {name}
+                      </Link>
+                    ) : (
+                      name
+                    )}
+                  </h2>
+                  {category.description ? <p className="max-w-md text-muted-foreground">{category.description}</p> : null}
+                </div>
+                <ul className={list}>{category.items.map(card)}</ul>
               </section>
             );
           })}
@@ -218,9 +207,7 @@ function TagLink({ tag, active, children }: { tag: string | null; active: boolea
       to={{ search: tag ? `?tag=${encodeURIComponent(tag)}` : "" }}
       preventScrollReset
       aria-current={active ? "page" : undefined}
-      className={`inline-block rounded-full border px-4 py-1.5 text-sm font-medium transition-colors ${
-        active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:border-primary"
-      }`}
+      className={`block rounded-control border px-3.5 py-1.5 text-sm font-semibold transition-colors ${active ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-foreground hover:text-foreground"}`}
     >
       {children}
     </Link>

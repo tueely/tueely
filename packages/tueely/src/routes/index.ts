@@ -1,7 +1,8 @@
 // import { tueelyRoutes } from "tueely/routes"
 // Build time only: used in a client's app/routes.ts.
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { resolveSite, type ResolvedRoute, type SiteConfig } from "../core/index.js";
+import { NOT_FOUND_FILE, resolveSite, SITE_PAGE_FILE, SITE_PAGE_IN_FRAME_FILE, type ResolvedRoute, type SiteConfig } from "../core/index.js";
 import { assertExists, packageRoot } from "../node/package-root.js";
 
 /** The same shape as React Router's route() and index() entries. */
@@ -14,17 +15,22 @@ export interface TueelyRouteEntry {
 }
 
 /**
- * Every page the site's enabled modules add, ready to spread into
- * app/routes.ts:
+ * Every page the site's enabled modules add, for app/routes.ts:
  *
- *   export default [
- *     index("routes/home.tsx"),
- *     ...tueelyRoutes(config),
- *   ] satisfies RouteConfig;
+ *   export default tueelyRoutes(config) satisfies RouteConfig;
  *
- * Paths come out renamed by the preset and site (catalog → menu). With the
- * admin on, its pages come as one entry: the admin's frame, with every
- * admin page inside it.
+ * A site's own pages go before it, and win when both have the same address:
+ *
+ *   export default [route("press", "routes/press.tsx"), ...tueelyRoutes(config)] satisfies RouteConfig;
+ *
+ * Paths come out renamed by the preset and site (catalog → menu). The pages
+ * visitors see come as one entry, "core.page", with every page inside it.
+ * With the admin on, its pages come the same way, in its own frame.
+ *
+ * On a site whose app/root.tsx passes on the package's ErrorBoundary, a
+ * mistake or a missing page shows between the site's header and footer. A site
+ * with an ErrorBoundary of its own gets all of them, and an address nothing is
+ * at is left to it too.
  */
 export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { root?: string } = {}): TueelyRouteEntry[] {
   const site = resolveSite(config);
@@ -33,10 +39,22 @@ export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { roo
       resolve(packageRoot(route.module.package, root), route.file),
       `The page for route "${route.id}" isn't built. If tueely is linked to a local checkout, run pnpm build in it.`,
     );
+  const core = (id: string, file: string) => fileOf({ id, file, module: { name: "core", package: "tueely" } });
+  const entry = (route: ResolvedRoute): TueelyRouteEntry =>
+    route.resolvedPath === "" ? { id: route.id, index: true, file: fileOf(route) } : { id: route.id, path: route.resolvedPath, file: fileOf(route) };
 
-  const entries: TueelyRouteEntry[] = site.routes
-    .filter((route) => route.area !== "admin")
-    .map((route) => ({ id: route.id, path: route.resolvedPath, file: fileOf(route) }));
+  const inFrame = showsPackageErrors(root);
+  const pages = site.routes.filter((route) => route.area === "site").map(entry);
+
+  const entries: TueelyRouteEntry[] = [
+    // Endpoints and full-screen staff pages stand on their own.
+    ...site.routes.filter((route) => route.area === "api" || route.area === "staff").map(entry),
+    {
+      id: "core.page",
+      file: core("core.page", inFrame ? SITE_PAGE_IN_FRAME_FILE : SITE_PAGE_FILE),
+      children: inFrame ? [...pages, { id: "core.notFound", path: "*", file: core("core.notFound", NOT_FOUND_FILE) }] : pages,
+    },
+  ];
 
   if (site.admin) {
     const base = site.admin.path;
@@ -50,9 +68,17 @@ export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { roo
     entries.push({
       id: "core.adminLayout",
       path: base,
-      file: fileOf({ id: "core.adminLayout", file: site.admin.layoutFile, module: { name: "core", package: "tueely" } }),
+      file: core("core.adminLayout", site.admin.layoutFile),
       children,
     });
   }
   return entries;
+}
+
+/** Whether the site's root layout passes on the package's error page: `export { ErrorBoundary } from "tueely/site"`. */
+function showsPackageErrors(root: string): boolean {
+  const file = ["root.tsx", "root.jsx", "root.ts", "root.js"].map((name) => resolve(root, "app", name)).find(existsSync);
+  if (!file) return false;
+  const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  return /\bexport\s*\{[^}]*\bErrorBoundary\b(?!\s+as\b)[^}]*\}\s*from\s*["']tueely\/site["']/.test(code);
 }

@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/plum.css
+ * Purple on white, with aubergine for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #22142a;
+  --color-muted: #f5f0f7;
+  --color-muted-foreground: #665a6d;
+  --color-primary: #7a2e8e;
+  --color-primary-foreground: #ffffff;
+  --color-link: #7a2e8e;
+  --color-accent: #ecd9f2;
+  --color-accent-foreground: #561f65;
+  --color-ink: #2d1638;
+  --color-ink-foreground: #fbf1ff;
+  --color-border: #e3d9e7;
+  --color-chart: #7a2e8e;
+  --color-ring: #7a2e8e;
+}

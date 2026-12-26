@@ -1,8 +1,10 @@
 // Opening hours: the usual week, and dates that differ from it.
+import { useState } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import {
   addDays,
   formatDate,
+  formatTime,
   isLocalDate,
   localDate,
   parseDayHours,
@@ -12,8 +14,9 @@ import {
   type OpeningHours,
 } from "../../core/index.js";
 import { formText, getSiteHours, getTueely, logActivity, requireStaff, weekAsText, type StoredSpecialDay } from "../../server/index.js";
-import { Button, Field, Input } from "../../ui/index.js";
-import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, adminTable } from "../index.js";
+import { Button, Field, IconCopy, Input } from "../../ui/index.js";
+import { HoursField, readDayTimes } from "../hours-field.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection } from "../parts.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "core.hours");
@@ -28,7 +31,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     fromConfig: hours.fromConfig,
     hasConfigHours: site.openingHours !== null,
     week: WEEKDAYS.map((day) => ({ day, name: weekdayName(day, locale), hours: weekAsText(hours.week)[day] ?? "closed" })),
-    special: stored.map((entry) => ({ ...entry, name: formatDate(entry.date, locale) })),
+    special: stored.map((entry) => ({ ...entry, name: formatDate(entry.date, locale), shown: dayText(entry.hours, locale, site.t("core.closed")) })),
     words: {
       title: site.t("core.admin.hours"),
       about: site.t("core.admin.hoursAbout"),
@@ -38,14 +41,22 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       special: site.t("core.hours.special"),
       specialHint: site.t("core.hours.specialHint"),
       date: site.t("core.hours.date"),
-      hours: site.t("core.hours.dayHours"),
       note: site.t("core.hours.note"),
       notePlaceholder: site.t("core.hours.notePlaceholder"),
+      copy: site.t("core.hours.copy"),
       save: site.t("core.admin.save"),
       add: site.t("core.admin.add"),
       remove: site.t("core.admin.remove"),
       saved: site.t("core.admin.saved"),
-      none: site.t("core.admin.none"),
+      none: site.t("core.hours.noChanges"),
+    },
+    times: {
+      open: site.t("core.hours.open"),
+      closed: site.t("core.closed"),
+      from: site.t("core.hours.from"),
+      to: site.t("core.hours.to"),
+      addTime: site.t("core.hours.addTime"),
+      removeTime: site.t("core.hours.removeTime"),
     },
   };
 }
@@ -99,6 +110,14 @@ export async function action({ context, request }: ActionFunctionArgs) {
   return { ok: false as const, message: site.t("core.admin.error") };
 }
 
+/** A day's hours as people read them: "11:00 a.m. – 3:00 p.m.". */
+function dayText(text: string, locale: string, closed: string): string {
+  const ranges = parseDayHours(text, "");
+  if (ranges.length === 0) return closed;
+  const time = (minutes: number) => formatTime(`${Math.floor((minutes % 1440) / 60)}:${String(minutes % 60).padStart(2, "0")}`, locale);
+  return ranges.map((range) => `${time(range.opens)} – ${time(range.closes)}`).join(", ");
+}
+
 /** The special days saved, from yesterday on: older ones are dropped when the list is next saved. */
 async function upcoming(tueely: ReturnType<typeof getTueely>, today: string): Promise<StoredSpecialDay[]> {
   const stored = (await tueely.settings.get<StoredSpecialDay[]>("core.specialHours")) ?? [];
@@ -106,26 +125,46 @@ async function upcoming(tueely: ReturnType<typeof getTueely>, today: string): Pr
 }
 
 export default function HoursPage() {
-  const { today, fromConfig, hasConfigHours, week, special, words } = useLoaderData<typeof loader>();
+  const data = useLoaderData<typeof loader>();
+  const { today, fromConfig, hasConfigHours, special, words, times } = data;
   const result = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
+  const saved = Object.fromEntries(data.week.map((day) => [day.day, readDayTimes(day.hours)]));
+  const [week, setWeek] = useState(saved);
+  const [change, setChange] = useState(readDayTimes("closed"));
 
   return (
-    <AdminPage title={words.title} description={words.about}>
+    <AdminPage title={words.title} description={words.about} narrow>
       <ActionNotice result={result} saved={words.saved} />
 
       <AdminSection title={words.week} description={words.weekHint}>
-        <Form method="post" className="flex flex-col gap-3">
+        <Form method="post" key={JSON.stringify(saved)}>
           <input type="hidden" name="intent" value="week" />
-          {week.map((day) => (
-            <Field key={day.day} label={day.name}>
-              {(ids) => <Input {...ids} name={day.day} defaultValue={day.hours} maxLength={100} className="max-w-md font-mono" />}
-            </Field>
-          ))}
-          <div className="flex flex-wrap gap-2">
+          <ul>
+            {data.week.map((day) => {
+              const value = week[day.day] ?? readDayTimes(day.hours);
+              return (
+                <li key={day.day} className="border-t border-border py-2.5">
+                  <HoursField name={day.day} label={day.name} value={value} onChange={(next) => setWeek((all) => ({ ...all, [day.day]: next }))} words={times}>
+                    <Button
+                      type="button"
+                      tone="ghost"
+                      className="hidden! px-3! sm:inline-flex!"
+                      aria-label={`${words.copy}: ${day.name}`}
+                      title={words.copy}
+                      onClick={() => setWeek(Object.fromEntries(data.week.map((entry) => [entry.day, value])))}
+                    >
+                      <IconCopy className="size-4" />
+                    </Button>
+                  </HoursField>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-5">
             <Button disabled={busy}>{words.save}</Button>
             {!fromConfig && hasConfigHours ? (
-              <Button tone="ghost" name="intent" value="reset" disabled={busy}>
+              <Button tone="ghost" name="intent" value="reset" formNoValidate disabled={busy}>
                 {words.fromConfig}
               </Button>
             ) : null}
@@ -135,35 +174,33 @@ export default function HoursPage() {
 
       <AdminSection title={words.special} description={words.specialHint}>
         {special.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{words.none}</p>
+          <p className="text-[0.9375rem] text-muted-foreground">{words.none}</p>
         ) : (
-          <table className={adminTable.table}>
-            <tbody>
-              {special.map((entry) => (
-                <tr key={entry.date} className={adminTable.row}>
-                  <td className={adminTable.cell}>{entry.name}</td>
-                  <td className={`${adminTable.cell} font-mono`}>{entry.hours}</td>
-                  <td className={adminTable.cell}>{entry.note}</td>
-                  <td className={`${adminTable.cell} text-right`}>
-                    <Form method="post">
-                      <input type="hidden" name="intent" value="removeSpecial" />
-                      <input type="hidden" name="date" value={entry.date} />
-                      <Button size="sm" tone="ghost" disabled={busy}>
-                        {words.remove}
-                      </Button>
-                    </Form>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul>
+            {special.map((entry) => (
+              <li key={entry.date} className="flex items-start justify-between gap-4 border-t border-border py-3 first:border-t-0">
+                <span className="text-[0.9375rem]">
+                  <span className="font-semibold">{entry.name}</span>
+                  {entry.note ? <span className="text-muted-foreground">, {entry.note}</span> : null}
+                  <span className="type-figures block">{entry.shown}</span>
+                </span>
+                <ActionButton tone="ghost" fields={{ intent: "removeSpecial", date: entry.date }}>
+                  {words.remove}
+                </ActionButton>
+              </li>
+            ))}
+          </ul>
         )}
-        <Form method="post" className="mt-4 grid gap-3 sm:grid-cols-[auto_1fr_1fr_auto] sm:items-end">
+        <Form method="post" className="mt-5 grid gap-4 rounded-[min(var(--radius-card),0.875rem)] bg-muted p-4 sm:p-5">
           <input type="hidden" name="intent" value="special" />
-          <Field label={words.date}>{(ids) => <Input {...ids} type="date" name="date" min={today} required />}</Field>
-          <Field label={words.hours}>{(ids) => <Input {...ids} name="hours" placeholder="closed" maxLength={100} className="font-mono" />}</Field>
-          <Field label={words.note}>{(ids) => <Input {...ids} name="note" placeholder={words.notePlaceholder} maxLength={80} />}</Field>
-          <Button disabled={busy}>{words.add}</Button>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={words.date}>{(ids) => <Input {...ids} type="date" name="date" min={today} required />}</Field>
+            <Field label={words.note}>{(ids) => <Input {...ids} name="note" placeholder={words.notePlaceholder} maxLength={80} />}</Field>
+          </div>
+          <HoursField name="hours" label={words.special} hideLabel value={change} onChange={setChange} words={times} />
+          <Button tone="ink" className="w-fit" disabled={busy}>
+            {words.add}
+          </Button>
         </Form>
       </AdminSection>
     </AdminPage>

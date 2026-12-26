@@ -1,6 +1,7 @@
 // The gallery page: every visible photo, in the staff's order.
 import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
+import { PageHeader } from "../../../ui/index.js";
 import { listPhotos } from "../server.js";
 import { PhotoGrid } from "../ui.js";
 
@@ -28,10 +29,11 @@ export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?
 export default function GalleryPage() {
   const data = useLoaderData<typeof loader>();
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12">
-      <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground">{data.title}</h1>
-      <p className="mt-3 text-lg text-muted-foreground">{data.intro}</p>
-      {data.photos.length === 0 ? <p className="mt-10 text-muted-foreground">{data.empty}</p> : <PhotoGrid photos={data.photos} words={data.words} className="mt-8" />}
+    <main className="pb-[clamp(4rem,8vw,8rem)]">
+      <PageHeader title={data.title} intro={data.intro} />
+      <div className="site-width">
+        {data.photos.length === 0 ? <p className="text-lg text-muted-foreground">{data.empty}</p> : <PhotoGrid photos={data.photos} words={data.words} />}
+      </div>
     </main>
   );
 }

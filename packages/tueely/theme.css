@@ -1,20 +1,28 @@
 /*
- * tueely/theme.css: the package's design tokens.
+ * tueely/theme.css: the package's design tokens, and the few styles built on them.
  *
- * A client's app/app.css imports this after Tailwind, then its own tokens:
+ * A site imports it after Tailwind, then a ready-made look, then its own changes:
  *
  *   @import "tailwindcss";
  *   @import "tueely/theme.css";
- *   @import "../theme/tokens.css";
+ *   @import "tueely/themes/marigold.css";
+ *
+ *   @theme {
+ *     --color-primary: #1f6feb;
+ *   }
  *
  * Every package page and component is styled only with these tokens
- * (bg-background, text-primary, rounded-card, font-display, ...). A client
+ * (bg-background, text-primary, rounded-card, display-lg, ...). A site
  * changes the look of every package page by giving the same variables new
- * values in its own @theme block. Token names are a public API: renaming
- * or removing one is a breaking change.
+ * values in its own @theme block, or the owner does it in the admin, on the
+ * Look page. Token names are a public API: renaming or removing one is a
+ * breaking change.
+ *
+ * The values here are deliberately plain. The look clients get is
+ * themes/marigold.css, with Tueely's own typefaces.
  */
 
-@theme {
+@theme static {
   /* Page */
   --color-background: #fbfaf7;
   --color-foreground: #1c1a17;
@@ -23,13 +31,24 @@
   --color-muted: #f1eee8;
   --color-muted-foreground: #6b655c;
 
-  /* Brand colour: links, buttons, the active nav item */
+  /* Brand colour: the sign, buttons, the active nav item */
   --color-primary: #1f5c4a;
   --color-primary-foreground: #ffffff;
+  /* The same colour under the pointer, and as a faint wash. Follow the brand colour. */
+  --color-primary-hover: color-mix(in oklab, var(--color-primary) 88%, black);
+  --color-primary-soft: color-mix(in oklab, var(--color-primary) 14%, var(--color-background));
+  /* Links in text. A pale brand colour can't be read as text, so those looks set a darker one. */
+  --color-link: var(--color-primary);
+  /* The ring around whatever the keyboard is on. */
+  --color-ring: var(--color-primary);
 
   /* A second colour for highlights and badges */
   --color-accent: #e0a23a;
   --color-accent-foreground: #1c1a17;
+
+  /* Dark blocks: the footer, the visit section, the admin's sidebar */
+  --color-ink: var(--color-foreground);
+  --color-ink-foreground: var(--color-background);
 
   /* Cards and lines */
   --color-card: #ffffff;
@@ -41,12 +60,31 @@
   --color-success: #1d7a46;
   --color-success-foreground: #ffffff;
 
+  /* Bars and lines in the admin's charts. Kept apart from the brand colour, which may be too pale to read. */
+  --color-chart: #b4690e;
+
   /* Type */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: ui-serif, Georgia, "Times New Roman", serif;
 
+  /*
+   * How headings are set. Display typefaces differ far more than text ones,
+   * so changing --font-display usually means changing some of these too.
+   */
+  --display-case: none; /* uppercase, or none */
+  --display-weight: 600;
+  --display-stretch: 100%;
+  --display-tracking: -0.02em;
+  --display-leading: 1.05;
+  /* Heading sizes, all at once. Narrow typefaces want more, wide ones less. */
+  --display-scale: 0.7;
+  /* How wide the typeface sets next to Bayon, so the sign still fits its line: 1 is as wide. */
+  --display-ratio: 1.45;
+
   /* Corners */
   --radius-card: 0.75rem;
+  --radius-photo: 0.75rem;
+  --radius-control: 0.5rem;
 }
 
 /* Page defaults, from the tokens above. A client can override any of it. */
@@ -56,6 +94,419 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    text-size-adjust: 100%;
+  }
+
+  /*
+   * A header that stays at the top (SiteHeader's `sticky`) covers part of the
+   * page. What else stays at the top goes under it, with
+   * top-[var(--header-height,0px)] or top-clear, and what's scrolled to stops
+   * clear of it. A site with a header of its own sets the same two.
+   */
+  html:has([data-sticky-header]) {
+    --header-height: 4rem;
+    scroll-padding-block: calc(var(--header-height) + 1rem) 2rem;
+
+    @media (width >= 64rem) {
+      --header-height: 5rem;
+    }
+
+    /* On a phone, "Open now" in the header has a line of its own. */
+    @media (width < 40rem) {
+      &:has([data-sticky-header] > :first-child [data-open-status]) {
+        --header-height: 5.5rem;
+      }
+    }
+  }
+
+  ::selection {
+    background-color: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  /* The bar of sections glides to one. Only while it's being used: a new page has to open at its top, not slide there. */
+  @media (prefers-reduced-motion: no-preference) {
+    html:has([data-section-tabs]:is(:hover, :focus-within)) {
+      scroll-behavior: smooth;
+    }
+  }
+}
+
+/* The page's width and side margins, the same for every section. */
+@utility site-width {
+  width: 100%;
+  max-width: 88rem;
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+/* For something that stays in view beside a long column: clear of a header that stays too. */
+@utility top-clear {
+  top: calc(var(--header-height, 0px) + 2rem);
+}
+
+/* The space above and below a section. */
+@utility section-pad {
+  padding-block: clamp(3.25rem, 2.25rem + 3.6vw, 5.5rem);
+}
+
+/* A dark block, and the colours that have to change to be seen on it. */
+@utility on-ink {
+  background-color: var(--color-ink);
+  color: var(--color-ink-foreground);
+  --color-ring: var(--color-ink-foreground);
+  --color-success: #5cc98c;
+}
+
+/* A text link that's easy to hit. It lies above its neighbours, because the
+   display typeface's letters take up more height than they show, and a
+   heading would catch a click meant for a link over it. On a touch screen a
+   finger can hit more than its one line, without anything moving. */
+@utility tap-box {
+  position: relative;
+
+  @media (pointer: coarse) {
+    &::after {
+      position: absolute;
+      inset: -0.5rem -0.375rem;
+      content: "";
+    }
+  }
+}
+
+/* Headings and signs: the display typeface, set the way the tokens say. */
+@utility type-display {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  font-synthesis: none;
+  letter-spacing: var(--display-tracking);
+  line-height: var(--display-leading);
+  text-transform: var(--display-case);
+  /* Not text-wrap, which would undo whitespace-nowrap and truncate beside it. */
+  text-wrap-style: balance;
+  overflow-wrap: break-word;
+}
+@utility display-xs {
+  @apply type-display;
+  font-size: calc(1.375rem * var(--display-scale));
+}
+@utility display-sm {
+  @apply type-display;
+  font-size: calc(1.875rem * var(--display-scale));
+}
+@utility display-md {
+  @apply type-display;
+  font-size: calc(clamp(2.125rem, 1.75rem + 1.6vw, 3rem) * var(--display-scale));
+}
+@utility display-lg {
+  @apply type-display;
+  font-size: calc(clamp(2.75rem, 2rem + 3.2vw, 4.75rem) * var(--display-scale));
+}
+@utility display-xl {
+  @apply type-display;
+  font-size: calc(clamp(3.5rem, 2.25rem + 5.4vw, 7rem) * var(--display-scale));
+}
+
+/* A small label in the text face set wide, for buttons and column heads. Needs a typeface with a width axis, else it's just semibold. */
+@utility type-label {
+  font-stretch: 112%;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+
+/* Figures in tables and prices, narrow and aligned. */
+@utility type-figures {
+  font-stretch: 88%;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A number set big: a day on a calendar tile, a step. In the text face, because a display face can draw 11 like II. */
+@utility type-number {
+  font-stretch: 75%;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: lining-nums;
+}
+
+/* A line of text fitted to the width of its box: see <Sign> in tueely/ui, which works out --sign-em. */
+@utility sign-box {
+  container-type: inline-size;
+}
+@utility sign-line {
+  @apply type-display;
+  display: block;
+  font-size: calc(100cqi / (var(--sign-em) * var(--display-ratio)));
+  line-height: 0.86;
+  text-wrap: nowrap;
+  white-space: nowrap;
+}
+
+/* A select box with an arrow in the colour of its text. */
+@utility select-arrow {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    right 1.1rem center,
+    right 0.8rem center;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+  padding-inline-end: 2.25rem;
+}
+
+/* A checkbox drawn as a switch, for things that apply at once: on or off. */
+@utility switch-box {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.625rem;
+  border-radius: 999px;
+  background-color: color-mix(in oklab, var(--color-muted-foreground) 55%, transparent);
+  cursor: pointer;
+  transition: background-color 150ms;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0.1875rem;
+    inset-inline-start: 0.1875rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 999px;
+    background-color: white;
+    transition: translate 150ms;
+  }
+  &:checked {
+    background-color: var(--color-success);
+  }
+  &:checked::before {
+    translate: 1.125rem 0;
+  }
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  @media (forced-colors: active) {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* The torn foot of a till receipt. */
+@utility receipt-edge {
+  mask: conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg) 50% / 0.875rem 100%;
+}
+
+/* A ticket: a half circle bitten out of the top and bottom edges where its stub tears off, --stub from the left. */
+@utility ticket-stub {
+  --notch: 0.7rem;
+  mask:
+    radial-gradient(circle at var(--stub, 7rem) 0, transparent var(--notch), black calc(var(--notch) + 0.5px)) top / 100% 51% no-repeat,
+    radial-gradient(circle at var(--stub, 7rem) 100%, transparent var(--notch), black calc(var(--notch) + 0.5px)) bottom / 100% 51% no-repeat;
+}
+
+/* Text written by the owner or a writer: posts, pages, job descriptions. See <Markdown> in tueely/ui. */
+@utility prose-text {
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+
+  & > * + * {
+    margin-top: 1.25em;
+  }
+  & h2 {
+    @apply display-md;
+    margin-top: 1.6em;
+    margin-bottom: 0.4em;
+  }
+  & h3 {
+    @apply display-sm;
+    margin-top: 1.7em;
+    margin-bottom: 0.4em;
+  }
+  & h4 {
+    font-weight: 700;
+    margin-top: 1.6em;
+  }
+  & :is(h2, h3, h4) + * {
+    margin-top: 0;
+  }
+  & a {
+    color: var(--color-link);
+    text-decoration: underline;
+    text-decoration-thickness: 0.08em;
+    text-underline-offset: 0.2em;
+  }
+  & a:hover {
+    text-decoration-thickness: 0.14em;
+  }
+  & strong {
+    font-weight: 700;
+  }
+  & ul {
+    list-style: disc;
+    padding-inline-start: 1.25em;
+  }
+  & ol {
+    list-style: decimal;
+    padding-inline-start: 1.4em;
+  }
+  & li + li {
+    margin-top: 0.4em;
+  }
+  & li::marker {
+    color: var(--color-muted-foreground);
+  }
+  & li > :is(ul, ol) {
+    margin-top: 0.4em;
+  }
+  & blockquote {
+    border-inline-start: 0.375rem solid var(--color-primary);
+    padding-inline-start: 1.25rem;
+    font-size: 1.2em;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  & figure {
+    margin-block: 2.25em;
+  }
+  & img {
+    width: 100%;
+    border-radius: var(--radius-photo);
+  }
+  & figcaption {
+    margin-top: 0.75em;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--color-muted-foreground);
+  }
+  & code {
+    border-radius: 0.25rem;
+    background-color: var(--color-muted);
+    padding: 0.1em 0.35em;
+    font-size: 0.9em;
+  }
+  & pre {
+    overflow-x: auto;
+    border-radius: var(--radius-card);
+    background-color: var(--color-ink);
+    color: var(--color-ink-foreground);
+    padding: 1.25rem;
+    font-size: 0.875rem;
+    line-height: 1.6;
+  }
+  & pre code {
+    background: none;
+    padding: 0;
+  }
+  & hr {
+    margin-block: 2.5em;
+    border-color: var(--color-border);
+  }
+  & table {
+    width: 100%;
+    font-size: 0.9375rem;
+  }
+  & :is(th, td) {
+    border-bottom: 1px solid var(--color-border);
+    padding: 0.6em 0.75em 0.6em 0;
+    text-align: start;
+    vertical-align: top;
+  }
+  & th {
+    font-weight: 600;
+  }
+}
+
+/* Panels that open over the page: the menu on a phone, the cart, dialogs. */
+@layer components {
+  .tueely-sheet::backdrop,
+  .tueely-dialog::backdrop {
+    background-color: color-mix(in oklab, var(--color-ink) 55%, transparent);
+  }
+
+  /* A few words over the page that go away by themselves. They only fade, so they're for everyone. */
+  .tueely-brief {
+    animation: tueely-brief 4s ease-out both;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tueely-sheet[open],
+    .tueely-sheet:popover-open {
+      animation: tueely-sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .tueely-dialog[open] {
+      animation: tueely-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    /* The one entrance on the site: the sign goes up when the home page opens. */
+    .tueely-raise {
+      animation: tueely-raise 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation-delay: var(--raise-delay, 0ms);
+    }
+    .tueely-pop {
+      animation: tueely-pop 260ms cubic-bezier(0.3, 1.6, 0.5, 1);
+    }
+    .tueely-settle {
+      animation: tueely-settle 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    /* The line across the top while the next page is on its way. A quick one never shows it. */
+    .tueely-loading {
+      transform-origin: left;
+      animation: tueely-loading 6s cubic-bezier(0.1, 0.7, 0.2, 1) 120ms both;
+    }
+  }
+}
+
+@keyframes tueely-sheet-in {
+  from {
+    transform: translateX(var(--sheet-from, 100%));
+  }
+}
+@keyframes tueely-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.985);
+  }
+}
+@keyframes tueely-brief {
+  from {
+    opacity: 0;
+  }
+  4%,
+  88% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@keyframes tueely-raise {
+  from {
+    transform: translateY(135%);
+  }
+}
+@keyframes tueely-pop {
+  from {
+    transform: scale(0.5);
+  }
+}
+@keyframes tueely-loading {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(0.94);
+  }
+}
+@keyframes tueely-settle {
+  from {
+    transform: scale(1.08);
   }
 }
 

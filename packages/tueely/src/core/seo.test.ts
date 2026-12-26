@@ -178,6 +178,11 @@ describe("webManifest", () => {
     });
   });
 
+  it("uses the site's icon over a wide logo", () => {
+    expect(webManifest(site({ logo: "/logo-wide.png", icon: "/icon.svg" })).icons).toEqual([{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }]);
+    expect(webManifest(site({ logo: "/logo-wide.png" })).icons).toEqual([{ src: "/logo-wide.png" }]);
+  });
+
   it("shortens a long name for under the icon, and leaves out what the config doesn't have", () => {
     const manifest = webManifest(site({ name: "Northern Lights Kitchen", description: undefined }));
     expect(manifest.short_name).toBe("Northern");

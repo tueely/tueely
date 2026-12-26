@@ -12,13 +12,15 @@ export function HoursChanges({ hours, title, className }: HoursChangesProps) {
   if (hours.changes.length === 0) return null;
   return (
     <div className={className}>
-      {title ? <p className="mb-1 text-sm font-semibold text-foreground">{title}</p> : null}
-      <ul className="text-sm">
+      {title ? <p className="mb-2 font-bold">{title}</p> : null}
+      <ul className="grid gap-2.5 text-[0.9375rem]">
         {hours.changes.map((day) => (
-          <li key={day.date} className={`py-0.5 ${day.isToday ? "font-semibold text-foreground" : ""}`}>
-            <span>{day.name}</span>
-            {day.note ? <span className="text-muted-foreground"> ({day.note})</span> : null}
-            <span>: {day.hours}</span>
+          <li key={day.date} className="flex justify-between gap-x-6">
+            <span>
+              <span className={day.isToday ? "font-bold" : "font-semibold"}>{day.name}</span>
+              {day.note ? <span className="block text-sm opacity-80">{day.note}</span> : null}
+            </span>
+            <span className={`type-figures shrink-0 ${day.isToday ? "font-bold" : ""}`}>{day.hours}</span>
           </li>
         ))}
       </ul>

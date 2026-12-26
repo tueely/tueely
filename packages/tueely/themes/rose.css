@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/rose.css
+ * Soft pink on white, with wine for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #2b1720;
+  --color-muted: #fbf1f3;
+  --color-muted-foreground: #70595f;
+  --color-primary: #f2a7b5;
+  --color-primary-foreground: #2b1720;
+  --color-link: #a02c4b;
+  --color-accent: #fbdde3;
+  --color-accent-foreground: #7a2239;
+  --color-ink: #3a1c29;
+  --color-ink-foreground: #fff0f3;
+  --color-border: #ecdadf;
+  --color-chart: #c2416a;
+  --color-ring: #a02c4b;
+}

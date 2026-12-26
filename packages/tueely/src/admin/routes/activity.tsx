@@ -1,67 +1,62 @@
-// The activity log: who changed what, newest first.
+// The activity log: who changed what, newest first, a day at a time.
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
+import { formatDate, localDate } from "../../core/index.js";
 import { getTueely, listActivity, requireStaff } from "../../server/index.js";
-import { AdminErrorBoundary, AdminPage, AdminSection, adminTable } from "../index.js";
+import { buttonClass, IconArrowRight } from "../../ui/index.js";
+import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState } from "../parts.js";
 
-const PAGE = 50;
+const PAGE = 60;
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "core.activity");
   const { site, db } = getTueely(context);
+  const { locale, timezone } = site.site;
   const before = Number(new URL(request.url).searchParams.get("before")) || undefined;
   const entries = await listActivity(db, { ...(before ? { before } : {}), limit: PAGE + 1 });
-  const formatter = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: timezone });
   const shown = entries.slice(0, PAGE);
+  const days: Array<{ date: string; name: string; entries: Array<{ id: number; time: string; actor: string; summary: string }> }> = [];
+  for (const entry of shown) {
+    const at = new Date(entry.createdAt);
+    const date = localDate(at, timezone);
+    if (days[days.length - 1]?.date !== date) days.push({ date, name: formatDate(date, locale), entries: [] });
+    days[days.length - 1]!.entries.push({ id: entry.id, time: clock.format(at), actor: entry.actor, summary: entry.summary });
+  }
   return {
-    entries: shown.map((entry) => ({ ...entry, when: formatter.format(new Date(entry.createdAt)) })),
+    days,
     older: entries.length > PAGE ? `?before=${shown[shown.length - 1]?.id}` : null,
-    words: {
-      title: site.t("core.admin.activity"),
-      about: site.t("core.admin.activityAbout"),
-      when: site.t("core.activity.when"),
-      who: site.t("core.activity.who"),
-      what: site.t("core.activity.what"),
-      older: site.t("core.activity.older"),
-      none: site.t("core.admin.none"),
-    },
+    words: { title: site.t("core.admin.activity"), about: site.t("core.admin.activityAbout"), older: site.t("core.activity.older"), none: site.t("core.activity.none") },
   };
 }
 
 export default function ActivityPage() {
-  const { entries, older, words } = useLoaderData<typeof loader>();
+  const { days, older, words } = useLoaderData<typeof loader>();
   return (
     <AdminPage title={words.title} description={words.about}>
-      <AdminSection>
-        {entries.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{words.none}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className={adminTable.table}>
-              <thead className={adminTable.head}>
-                <tr>
-                  <th className={adminTable.headCell}>{words.when}</th>
-                  <th className={adminTable.headCell}>{words.who}</th>
-                  <th className={adminTable.headCell}>{words.what}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry) => (
-                  <tr key={entry.id} className={adminTable.row}>
-                    <td className={`${adminTable.cell} whitespace-nowrap text-muted-foreground`}>{entry.when}</td>
-                    <td className={adminTable.cell}>{entry.actor}</td>
-                    <td className={adminTable.cell}>{entry.summary}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {older ? (
-          <Link to={older} className="mt-4 inline-block text-sm font-medium text-primary">
-            {words.older} →
-          </Link>
-        ) : null}
-      </AdminSection>
+      {days.length === 0 ? (
+        <AdminSection flush>
+          <EmptyState>{words.none}</EmptyState>
+        </AdminSection>
+      ) : null}
+      {days.map((day) => (
+        <AdminSection key={day.date} title={day.name} flush>
+          <ul>
+            {day.entries.map((entry) => (
+              <li key={entry.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 border-b border-border px-5 py-3 text-[0.9375rem] last:border-0 sm:grid-cols-[5.5rem_11rem_minmax(0,1fr)] sm:px-6">
+                <span className="type-figures text-muted-foreground">{entry.time}</span>
+                <span className="truncate font-semibold">{entry.actor}</span>
+                <span className="col-start-2 sm:col-start-3">{entry.summary}</span>
+              </li>
+            ))}
+          </ul>
+        </AdminSection>
+      ))}
+      {older ? (
+        <Link to={older} className={`${buttonClass("secondary")} w-fit`}>
+          {words.older}
+          <IconArrowRight className="size-4" />
+        </Link>
+      ) : null}
     </AdminPage>
   );
 }

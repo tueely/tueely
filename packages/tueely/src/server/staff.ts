@@ -231,7 +231,7 @@ export async function approveWithPin(tueely: TueelyServerContext, request: Reque
       found = { name: site.t("core.role.owner"), role: "owner", staffId: null };
     } else {
       const member = await db
-        .prepare("SELECT id, name, role FROM core_staff WHERE pin_hash = ? AND is_active = 1")
+        .prepare("SELECT id, name, COALESCE(level, role) AS role FROM core_staff WHERE pin_hash = ? AND is_active = 1")
         .bind(await pinHash(secrets.sessionSecret, typed))
         .first<{ id: string; name: string; role: StaffRole }>();
       if (member) found = { name: member.name, role: member.role, staffId: member.id };
@@ -369,7 +369,7 @@ async function readSession(tueely: TueelyServerContext, request: Request): Promi
   const row = await db
     .prepare(
       "SELECT s.id, s.staff_id, s.email, s.label, s.method, s.code_print, s.expires_at, s.last_seen_at, " +
-        "m.name AS member_name, m.email AS member_email, m.role AS member_role, m.is_active AS member_active " +
+        "m.name AS member_name, m.email AS member_email, COALESCE(m.level, m.role) AS member_role, m.is_active AS member_active " +
         "FROM core_sessions s LEFT JOIN core_staff m ON m.id = s.staff_id WHERE s.id = ?",
     )
     .bind(await sha256(token))

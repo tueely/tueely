@@ -1,9 +1,9 @@
 // Delivery: where deliveries start from, found on the map from an address,
 // and a test of what any address would cost.
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Button, Field, formatPrice, Input, Notice } from "../../../ui/index.js";
+import { Button, Field, formatPrice, IconMapPin, Input, MoreLink, Notice } from "../../../ui/index.js";
 import { deliveryFee, geocode, orderingConfig, problemText, quoteDelivery, readLocation } from "../server.js";
 
 const WORDS = [
@@ -15,6 +15,7 @@ const WORDS = [
   "ordering.deliveryPage.find",
   "ordering.deliveryPage.notSet",
   "ordering.deliveryPage.test",
+  "ordering.deliveryPage.testAbout",
   "ordering.deliveryPage.testButton",
   "ordering.deliveryPage.settings",
   "ordering.deliveryPage.off",
@@ -24,14 +25,13 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "ordering.delivery");
   const tueely = getTueely(context);
   const { site, settings } = tueely;
-  const [config, stored, switchedOn] = await Promise.all([orderingConfig(tueely), settings.get("ordering.storeLocation"), settings.get<boolean>("ordering.delivery")]);
+  const [stored, switchedOn] = await Promise.all([settings.get("ordering.storeLocation"), settings.get<boolean>("ordering.delivery")]);
   const location = readLocation(stored);
   return {
     words: wordsFor(site.t, WORDS),
-    current: location ? site.t("ordering.deliveryPage.current", { label: location.label || `${location.lat}, ${location.lng}` }) : null,
+    current: location ? location.label || `${location.lat}, ${location.lng}` : null,
     switchedOn: switchedOn === true,
     settingsHref: site.hasRoute("core.settings") ? site.href("core.settings") : null,
-    radius: config.deliveryRadiusKm,
   };
 }
 
@@ -73,37 +73,37 @@ export default function AdminDeliveryPage() {
   const busy = useNavigation().state !== "idle";
   const { words: w } = data;
   return (
-    <AdminPage title={w["ordering.admin.delivery"]} description={w["ordering.admin.deliveryAbout"]}>
-      {result ? <Notice tone={result.ok ? "success" : "danger"}>{result.message}</Notice> : null}
+    <AdminPage
+      title={w["ordering.admin.delivery"]}
+      description={w["ordering.admin.deliveryAbout"]}
+      actions={data.settingsHref ? <MoreLink href={data.settingsHref} label={w["ordering.deliveryPage.settings"]} className="text-sm!" /> : null}
+    >
       {!data.switchedOn ? <Notice>{w["ordering.deliveryPage.off"]}</Notice> : null}
-      <AdminSection title={w["ordering.deliveryPage.location"]} description={w["ordering.deliveryPage.locationHint"]}>
-        <p className="mb-4 text-sm">{data.current ?? w["ordering.deliveryPage.notSet"]}</p>
-        <Form method="post" className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <input type="hidden" name="intent" value="locate" />
-          <Field label={w["ordering.deliveryPage.address"]} className="flex-1">
-            {(ids) => <Input {...ids} name="address" required maxLength={200} autoComplete="street-address" />}
-          </Field>
-          <Button disabled={busy}>{w["ordering.deliveryPage.find"]}</Button>
-        </Form>
-      </AdminSection>
-      <AdminSection title={w["ordering.deliveryPage.test"]}>
-        <Form method="post" className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <input type="hidden" name="intent" value="test" />
-          <Field label={w["ordering.deliveryPage.address"]} className="flex-1">
-            {(ids) => <Input {...ids} name="address" required maxLength={200} />}
-          </Field>
-          <Button tone="secondary" disabled={busy}>
-            {w["ordering.deliveryPage.testButton"]}
-          </Button>
-        </Form>
-      </AdminSection>
-      {data.settingsHref ? (
-        <p className="text-sm text-muted-foreground">
-          <a href={data.settingsHref} className="text-primary underline-offset-4 hover:underline">
-            {w["ordering.deliveryPage.settings"]}
-          </a>
-        </p>
-      ) : null}
+      <ActionNotice result={result} saved="" />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <AdminSection title={w["ordering.deliveryPage.location"]} description={w["ordering.deliveryPage.locationHint"]}>
+          <p className={`mb-6 flex items-start gap-3 rounded-[0.625rem] px-4 py-3.5 text-[0.9375rem] font-semibold leading-snug ${data.current ? "bg-primary-soft" : "bg-muted text-muted-foreground"}`}>
+            <IconMapPin className="size-5 shrink-0" />
+            {data.current ?? w["ordering.deliveryPage.notSet"]}
+          </p>
+          <Form method="post" className="grid gap-4">
+            <input type="hidden" name="intent" value="locate" />
+            <Field label={w["ordering.deliveryPage.address"]}>{(ids) => <Input {...ids} name="address" required maxLength={200} autoComplete="street-address" />}</Field>
+            <Button disabled={busy} className="justify-self-start">
+              {w["ordering.deliveryPage.find"]}
+            </Button>
+          </Form>
+        </AdminSection>
+        <AdminSection title={w["ordering.deliveryPage.test"]} description={w["ordering.deliveryPage.testAbout"]}>
+          <Form method="post" className="grid gap-4">
+            <input type="hidden" name="intent" value="test" />
+            <Field label={w["ordering.deliveryPage.address"]}>{(ids) => <Input {...ids} name="address" required maxLength={200} autoComplete="off" />}</Field>
+            <Button tone="secondary" disabled={busy || data.current === null} className="justify-self-start">
+              {w["ordering.deliveryPage.testButton"]}
+            </Button>
+          </Form>
+        </AdminSection>
+      </div>
     </AdminPage>
   );
 }

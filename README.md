@@ -1,44 +1,67 @@
 # tueely &mdash; Tueely's SMB & Restaurant NPM Package
 
-`tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs). It gives a business its website, menu or catalogue, online ordering, delivery, bookings, a till and an admin. It runs on Cloudflare Workers, with one D1 database per business.
+`tueely` is Tueely's open-source npm package for restaurants and other small businesses (SMBs). It gives a business a finished website, with its menu or catalogue, online ordering, delivery, bookings, events, a blog, a till and an admin to run it all. It runs on Cloudflare Workers, with one D1 database per business.
+
+![The default website: the business's name painted across the top in the brand colour, over a photo of a pizza oven](docs/images/site.webp)
 
 **[Get started](docs/GETTING-STARTED.md)** · [npm](https://www.npmjs.com/package/tueely) · [Live demo](https://demo.tuee.ly) · [Changelog](packages/tueely/CHANGELOG.md)
 
-Everything is one npm package, `tueely`. Its features (the catalog, ordering, bookings and others) are modules inside it, not separate packages ([why](docs/ARCHITECTURE.md#one-package-many-modules)). A business's site installs it and adds its own config, theme and pages on top. It never copies or edits package code, so every site takes package fixes as a version bump.
+Everything is one npm package, `tueely`. Its features are modules inside it, not separate packages ([why](docs/ARCHITECTURE.md#one-package-many-modules)), and a site has the ones it lists. The design is in the package too. A business's site is a config, its colours, its logo and photos, and a few files that only import. It never copies or edits package code, so every site takes fixes and new features as a version bump.
 
 > **Pre-alpha.** Any 0.x minor release may change the API.
 
-## What's in the package
+## Features
+
+Each is a module. A site lists the ones it wants, and the owner can switch any of them off and on again in the admin. The pages, the menu, the home page and the admin are put together from what's on. [Every feature, with its options and tables](docs/FEATURES.md).
+
+| Import | What it gives a business |
+| --- | --- |
+| `tueely/website` | The home page, a page for visiting, questions and answers, and any page the owner writes |
+| `tueely/catalog` | What it sells: photos, prices, sales, choices such as a size, sold out, stock, barcodes, search |
+| `tueely/ordering` | A cart, checkout for pickup with Stripe or paying in person, the order board, history and sales, and optionally delivery and a till ([guide](docs/ORDERING.md)) |
+| `tueely/bookings` | Tables or appointments, with times from the opening hours, and a diary to confirm them |
+| `tueely/services` | What it does, with prices and how long each takes |
+| `tueely/events` | What's on, with sign-up until it's full |
+| `tueely/blog` | Posts from several writers, with review, scheduling and older versions ([guide](docs/BLOG.md)) |
+| `tueely/gallery` | Photos the owner uploads |
+| `tueely/reviews` | What customers say, read before it goes up |
+| `tueely/enquiries` | A contact form, and optionally one to ask for a price, with an inbox |
+| `tueely/loyalty` | A stamp card on a customer's phone |
+| `tueely/jobs` | Open jobs, and applications |
+| `tueely/newsletter` | A list of people who want news |
+| `tueely/insights` | How many people visit and what they look at, without cookies |
+
+Modules use generic names (catalog, not menu). A preset supplies each kind of business's words and addresses, so the same module is a restaurant's Menu at `/menu` and a shop's Products at `/products`.
+
+## The rest of the package
 
 | Import | What it is | Runs in |
 | --- | --- | --- |
 | `tueely` | `defineConfig`, `defineModule`, `definePreset`, `resolveSite`; opening hours, contact details, prices and search-engine helpers | Anywhere |
-| `tueely/server` | `createTueelyHandler` (the whole Worker, with `robots.txt`, `sitemap.xml` and redirects), `getTueely(context)` for loaders, `getSiteData` and `getPageMeta` for layouts and pages, settings, staff sign-in | Worker |
-| `tueely/ui` | `SiteHeader`, `SiteFooter`, `Price`, `OpenStatus`, `HoursTable`, `ContactDetails`, `Announcement`, `JsonLd`, form fields | Browser and Worker |
-| `tueely/admin`, `tueely/admin/server` | The admin's page frame and sections, for a module's or a site's own admin pages | Browser and Worker (`/server`: Worker) |
-| `tueely/routes` | `tueelyRoutes(config)`: the enabled modules' pages, for `app/routes.ts` | Build |
+| `tueely/site` | The default root layout: the page's `<html>`, header, footer, cart and error pages, for `app/root.tsx`. Its loader is in `/server`, and `app/entry.server.tsx` in `/entry-server` | Browser and Worker |
+| `tueely/routes` | `tueelyRoutes(config)`: every page of the features listed, for `app/routes.ts` | Build |
+| `tueely/server` | `createTueelyHandler` (the whole Worker, with `robots.txt`, `sitemap.xml` and redirects), `getTueely(context)` for loaders, `getPageMeta` for pages, settings, staff sign-in | Worker |
+| `tueely/presets` | `restaurant()`, `retail()`, `appointments()`: words, addresses and defaults for a kind of business | Anywhere |
+| `tueely/features` | `listFeatures()` and `createModules()`, for anything that offers a choice of features | Anywhere |
+| `tueely/ui` | The components the package's pages are made of, for a page of a site's own | Browser and Worker |
+| `tueely/admin`, `tueely/admin/server` | The admin's page frame, panels and charts, for a module's or a site's own admin pages | Browser and Worker (`/server`: Worker) |
 | `tueely/vite` | `tueely()` Vite plugin | Build |
-| `tueely/catalog` | The catalog module: items, categories, prices, sales, choices such as a size, sold-out, stock, barcodes, search, a page per item | Anywhere |
-| `tueely/catalog/server`, `/ui` | `listCatalog`, `listFeaturedItems`, `searchCatalog`, tag filters, structured data, and `ItemCard`, for a site's own pages | Worker (`/ui`: browser and Worker) |
-| `tueely/ordering` | Online ordering: cart, checkout with Stripe or pay in person, the order board, order history and sales, and options for delivery and a till ([guide](docs/ORDERING.md)) | Anywhere |
-| `tueely/bookings` | Table or appointment requests, with times from the opening hours, and an inbox to confirm them | Anywhere |
-| `tueely/enquiries` | A contact form, and optionally a quote form (catering, a big order), with an inbox | Anywhere |
-| `tueely/gallery` | Photos the owner uploads, on a gallery page and anywhere on the site's own pages | Anywhere |
-| `tueely/presets` | `restaurant()`, `retail()`: words, URLs and defaults for a kind of business | Anywhere |
-| `tueely/theme.css` | Design tokens every package page is styled with | CSS |
-| `npx tueely` | `tueely migrations` copies module migrations into a site; more commands to come | Your machine |
+| `tueely/theme.css` | The design tokens and styles every page is drawn with | CSS |
+| `tueely/themes/*.css` | Ready-made looks: `marigold`, `harbour`, `orchard`, `brick`, `plum`, `rose`, `coal` ([guide](docs/WEBSITE.md)). Each brings the typefaces in `tueely/fonts.css` | CSS |
+| `npx tueely` | `tueely migrations` copies module migrations into a site, and `tueely sample` writes a made-up business to fill a new one with | Your machine |
 
-Every module also has a `/server` entry with its queries, for a site's own pages and loaders (`tueely/bookings/server`). Some have a `/ui` entry with components: `AddToCart` and `CartBar` in `tueely/ordering/ui`, `PhotoGrid` and `Showcase` in `tueely/gallery/ui`.
-
-Modules use generic names (catalog, not menu). Presets supply each kind of business's words and URLs, so the same module is a restaurant's Menu at `/menu` and a shop's Products at `/products`.
+Every module also has a `/server` entry with its queries, for a site's own pages and loaders (`tueely/bookings/server`). Those with something to draw have a `/ui` entry: `FeaturedItems` in `tueely/catalog/ui`, `AddToCart` in `tueely/ordering/ui`, `PhotoGrid` in `tueely/gallery/ui`.
 
 ## A site, in short
 
 ```ts
-// tueely.config.ts
+// tueely.config.ts: which business it is, and what its site has
 import { defineConfig } from "tueely";
+import { blog } from "tueely/blog";
 import { catalog } from "tueely/catalog";
+import { ordering } from "tueely/ordering";
 import { restaurant } from "tueely/presets";
+import { website } from "tueely/website";
 
 export default defineConfig({
   site: {
@@ -50,19 +73,39 @@ export default defineConfig({
     hours: { mon: "closed", tue: "08:00-16:00", sat: "09:00-14:00" },
   },
   preset: restaurant(),
-  modules: [catalog()],
+  modules: [catalog(), ordering(), blog(), website()],
+  admin: true, // the admin at /admin, for the owner and staff
+  settings: { "catalog.layout": "list" }, // the menu as a list, until the owner chooses otherwise
 });
 ```
 
+```css
+/* theme.css: how it looks */
+@import "tailwindcss";
+@import "tueely/theme.css";
+@import "tueely/themes/harbour.css";
+
+@theme {
+  --color-primary: #0f766e;
+}
+```
+
+The rest only imports from the package, and is the same in every site:
+
 ```ts
+// app/root.tsx
+import "../theme.css";
+export { default, ErrorBoundary, Layout, meta } from "tueely/site";
+export { loader } from "tueely/site/server";
+
 // app/routes.ts
-export default [index("routes/home.tsx"), ...tueelyRoutes(config)] satisfies RouteConfig;
+export default tueelyRoutes(config);
 
 // workers/app.ts
 export default createTueelyHandler({ config, build: () => import("virtual:react-router/server-build") });
 ```
 
-With `admin: true`, the site also gets an admin for the owner and staff, at `/admin` ([how sign-in works](docs/ADMIN.md)).
+![The admin's home page: what needs an answer, today's sales, and a chart of the last two weeks](docs/images/admin.webp)
 
 [Getting started](docs/GETTING-STARTED.md) has every file a site needs, and the steps from an empty folder to a live site: its D1 database and tables, the admin's secrets, and deploying. See one running at [demo.tuee.ly](https://demo.tuee.ly).
 
@@ -79,20 +122,24 @@ pnpm changeset                  # describe your change for the changelog (needed
 
 | Folder | What's in it |
 | --- | --- |
-| `packages/tueely/src/core` | Config, modules, presets, wording. No React, no Node, no Cloudflare. |
+| `packages/tueely/src/core` | Config, modules, presets, wording, roles, the look. No React, no Node, no Cloudflare. |
 | `packages/tueely/src/server` | The Worker handler, request context, D1, settings, staff sign-in |
 | `packages/tueely/src/ui` | Shared components |
-| `packages/tueely/src/admin` | The admin's frame, sign-in and its own pages: team, hours, settings, activity |
+| `packages/tueely/src/site` | The default root layout: header, footer, cart and error pages |
+| `packages/tueely/src/admin` | The admin's frame, sign-in and its own pages: home, look, business details, features, team, hours, settings, activity |
 | `packages/tueely/src/modules/<name>` | One folder per module: definition, queries, pages |
-| `packages/tueely/src/presets` | Restaurant, retail |
+| `packages/tueely/src/presets` | Restaurant, retail, appointments |
+| `packages/tueely/src/features` | The list of every feature, for choosing them by name |
+| `packages/tueely/src/samples` | The made-up businesses `tueely sample` writes |
 | `packages/tueely/src/routes`, `vite`, `cli`, `node` | Build-time and command-line code |
 | `packages/tueely/src/testing` | Helpers for the package's tests. Not published. |
 | `packages/tueely/migrations/<module>` | Numbered SQL per module |
-| `scripts/` | `check-boundaries`, `new-module`, `approve-staged` |
-| `docs/` | [Getting started](docs/GETTING-STARTED.md), [how it fits together](docs/ARCHITECTURE.md), [the admin and sign-in](docs/ADMIN.md), [ordering](docs/ORDERING.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
+| `packages/tueely/theme.css`, `themes`, `fonts` | The design tokens, the ready-made looks, and the typefaces |
+| `scripts/` | `check-boundaries`, `new-module`, `approve-staged`, `bayon-accents` |
+| `docs/` | [Getting started](docs/GETTING-STARTED.md), [the features](docs/FEATURES.md), [the website and its look](docs/WEBSITE.md), [the blog](docs/BLOG.md), [the admin and sign-in](docs/ADMIN.md), [ordering](docs/ORDERING.md), [how it fits together](docs/ARCHITECTURE.md), [migrations and upgrades](docs/MIGRATIONS.md), [how releases work](docs/RELEASING.md) |
 
 ## Licence
 
 [MPL-2.0](LICENSE). If you change a file of the package and distribute it, you share that file's source. Your own files (a site's config, pages, theme or a private module) can use any licence.
 
-The Tueely name and logo aren't covered by the licence.
+The typefaces and icons in the package have licences of their own, listed in [THIRD-PARTY-NOTICES.md](packages/tueely/THIRD-PARTY-NOTICES.md). The Tueely name and logo aren't covered by the licence.

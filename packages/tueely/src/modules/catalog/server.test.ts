@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "../../server/index.js";
 import { testDatabase } from "../../testing/index.js";
-import { listCatalog, listFeaturedItems } from "./server.js";
+import { listCatalog, listFeaturedItems, nextPosition } from "./server.js";
 
 let db: Database;
 let sqlite: DatabaseSync;
@@ -67,5 +67,20 @@ describe("listFeaturedItems", () => {
   it("lists visible featured items, not ones in a hidden category", async () => {
     expect((await listFeaturedItems(db)).map((i) => i.id)).toEqual(["curry", "tea"]);
     expect((await listFeaturedItems(db, { limit: 1 })).map((i) => i.id)).toEqual(["curry"]);
+  });
+});
+
+describe("nextPosition", () => {
+  const places = async () => [await nextPosition(db, { category: "mains" }), await nextPosition(db, { category: null }), await nextPosition(db, "categories")];
+
+  it("puts something new after the last in its list", async () => {
+    expect(await places()).toEqual([4, 2, 4]);
+  });
+
+  it("leaves a list nobody has arranged in the order of its names", async () => {
+    sqlite.exec("UPDATE catalog_items SET position = 0; UPDATE catalog_categories SET position = 0;");
+    expect(await places()).toEqual([0, 0, 0]);
+    sqlite.exec("DELETE FROM catalog_items; DELETE FROM catalog_categories;");
+    expect(await places()).toEqual([0, 0, 0]);
   });
 });

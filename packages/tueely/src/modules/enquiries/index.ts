@@ -34,18 +34,25 @@ export function enquiries(options: EnquiriesOptions = {}) {
   };
   return defineModule({
     name: "enquiries",
+    title: "enquiries.admin.title",
+    about: options.quotes ? "enquiries.aboutQuotes" : "enquiries.about",
+    icon: "message",
     package: "tueely",
     options,
     settings,
     permissions: { "enquiries.manage": { label: "enquiries.permission.manage", roles: ["manager", "staff"] } },
     routes,
     nav,
+    action: { route: "enquiries.contact", label: "enquiries.action", standIn: 2 },
     adminNav: [
       {
         route: "enquiries.inbox",
         label: "enquiries.admin.title",
         description: "enquiries.admin.about",
         permission: "enquiries.manage",
+        group: "day",
+        icon: "message",
+        countLabel: "enquiries.admin.toAnswer",
         count: async (db: Database) => (await db.prepare("SELECT COUNT(*) AS count FROM enquiries_messages WHERE status = 'new'").first<{ count: number }>())?.count ?? 0,
       },
     ],
@@ -55,7 +62,12 @@ export function enquiries(options: EnquiriesOptions = {}) {
 }
 
 export const ENQUIRIES_VOCABULARY = {
+  "enquiries.about": "A contact form on your website. Every message waits in one place until someone answers it.",
+  "enquiries.aboutQuotes": "A contact form, and one to ask for a price. Every message waits in one place until someone answers it.",
+  "enquiries.option.quotes": "Asking for a price",
+  "enquiries.option.quotesAbout": "A second form, for catering, a big order or a job, with the date and how many.",
   "enquiries.contact.title": "Contact",
+  "enquiries.action": "Get in touch",
   "enquiries.contact.intro": "Send us a message and we'll get back to you.",
   "enquiries.quote.title": "Get a quote",
   "enquiries.quote.intro": "Tell us what you need and when, and we'll get back to you with a price.",
@@ -70,10 +82,12 @@ export const ENQUIRIES_VOCABULARY = {
   "enquiries.send": "Send",
   "enquiries.sending": "Sending…",
   "enquiries.sent": "Thanks, {name}. We've got your message and we'll get back to you soon.",
+  "enquiries.sentTitle": "Message sent",
   "enquiries.thanks": "Thanks. We've got your message and we'll get back to you soon.",
   "enquiries.sendAnother": "Send another",
   "enquiries.closed": "We're not taking messages on the website right now. Please call or email us.",
   "enquiries.findUs": "Find us",
+  "enquiries.aboutLine": "About: {subject}",
 
   "enquiries.problem.name": "Please enter your name.",
   "enquiries.problem.reach": "Please leave a phone number or an email so we can reply.",
@@ -88,6 +102,7 @@ export const ENQUIRIES_VOCABULARY = {
   "enquiries.admin.title": "Messages",
   "enquiries.admin.about": "Messages and requests for a quote from the website.",
   "enquiries.admin.intro": "Messages from the website. Reply by phone or email, then mark them here. Nothing is sent automatically.",
+  "enquiries.admin.toAnswer": "Messages to answer",
   "enquiries.admin.view.new": "To answer",
   "enquiries.admin.view.replied": "Replied",
   "enquiries.admin.view.all": "All",

@@ -10,6 +10,8 @@ export { catalogStructuredData, itemStructuredData } from "./structured-data.js"
 export type { CatalogStructuredDataOptions } from "./structured-data.js";
 export { catalogTags, filterCatalog, tagLabel } from "./tags.js";
 export { listOptionGroups, priceChoices } from "./options.js";
+export { orderingExtras } from "./ordering-extras.js";
+export type { OrderingExtras } from "./ordering-extras.js";
 export type { ChosenOption, Option, OptionGroup, PricedChoice } from "./options.js";
 export { matchesSearch, searchTerms } from "./search.js";
 export {
@@ -28,6 +30,7 @@ export {
   getItemForAdmin,
   listCategoriesForAdmin,
   listItemsForAdmin,
+  nextPosition,
   saveCategory,
   saveItem,
   setItemFlags,

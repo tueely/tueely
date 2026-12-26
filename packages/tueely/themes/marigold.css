@@ -1,0 +1,26 @@
+/*
+ * tueely/themes/marigold.css
+ * Tueely's own look, and the one every site starts with: marigold on white, with bark brown for the dark parts.
+ * Set in Tueely's own typefaces, Bayon and Archivo.
+ *
+ * Import it after tueely/theme.css. Anything a site sets after it wins.
+ */
+
+@import "../fonts.css";
+
+@theme static {
+  --color-background: #ffffff;
+  --color-foreground: #2b1f0b;
+  --color-muted: #f4f1e8;
+  --color-muted-foreground: #6a6255;
+  --color-primary: #f4a52a;
+  --color-primary-foreground: #2b1f0b;
+  --color-link: #8a5203;
+  --color-accent: #fbdca4;
+  --color-accent-foreground: #4a3209;
+  --color-ink: #33240c;
+  --color-ink-foreground: #fff8ea;
+  --color-border: #e2dccd;
+  --color-chart: #b4690e;
+  --color-ring: #8a5203;
+}

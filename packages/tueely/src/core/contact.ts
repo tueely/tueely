@@ -43,8 +43,8 @@ export function formatAddress(address: Address): string {
 }
 
 /** A Google Maps search for the address, which opens the Maps app on phones. */
-export function mapSearchUrl(address: Address): string {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(formatAddress(address))}`;
+export function mapSearchUrl(address: Address | string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(typeof address === "string" ? address : formatAddress(address))}`;
 }
 
 /** A link that dials the number: "+1 (416) 555-0123" gives "tel:+14165550123". */

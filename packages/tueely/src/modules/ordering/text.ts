@@ -1,5 +1,5 @@
 // Problems and amounts in the site's words, for loaders and actions.
-import { formatTime, type ResolvedSite } from "../../core/index.js";
+import { addDays, formatTime, localDate, type ResolvedSite } from "../../core/index.js";
 import { formatPrice } from "../../ui/index.js";
 import type { Problem } from "./orders.js";
 
@@ -22,12 +22,33 @@ export function problemText(site: ResolvedSite, problem: Problem): string {
 export function whenText(site: ResolvedSite, instant: number | string, now = Date.now()): string {
   const { locale, timezone } = site.site;
   const at = typeof instant === "string" ? Date.parse(instant) : instant;
-  const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
   const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(at);
-  const date = day.format(at);
-  if (date === day.format(now)) return `${site.t("ordering.checkout.today")} ${time}`;
-  if (date === day.format(now + 86_400_000)) return `${site.t("ordering.checkout.tomorrow")} ${time}`;
+  const date = localDate(at, timezone);
+  const today = localDate(now, timezone);
+  if (date === today) return `${site.t("ordering.checkout.today")} ${time}`;
+  if (date === addDays(today, 1)) return `${site.t("ordering.checkout.tomorrow")} ${time}`;
   return new Intl.DateTimeFormat(locale, { timeZone: timezone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(at);
+}
+
+/** The same moment after "around": "6:45 pm" today, "9:00 am tomorrow", "Fri 24 Dec, 12:30 pm". */
+export function aroundText(site: ResolvedSite, instant: number | string, now = Date.now()): string {
+  const { locale, timezone } = site.site;
+  const at = typeof instant === "string" ? Date.parse(instant) : instant;
+  const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(at);
+  const date = localDate(at, timezone);
+  const today = localDate(now, timezone);
+  if (date === today) return time;
+  if (date === addDays(today, 1)) return site.t("ordering.order.tomorrowAt", { time });
+  return whenText(site, at, now);
+}
+
+/** When an order is due, for the kitchen: "Due 6:30 p.m.", "For 7:15 p.m." when a time was asked for, and "Tomorrow 12:00 p.m.". */
+export function dueText(site: ResolvedSite, order: { readonly promisedAt: string; readonly scheduledFor: string | null }, now = Date.now()): string {
+  const { locale, timezone } = site.site;
+  const at = Date.parse(order.promisedAt);
+  if (localDate(at, timezone) !== localDate(now, timezone)) return whenText(site, at, now);
+  const time = new Intl.DateTimeFormat(locale, { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(at);
+  return site.t(order.scheduledFor ? "ordering.board.for" : "ordering.board.due", { time });
 }
 
 /** How the customer chose to pay. Paying in person reads differently for a delivery. */

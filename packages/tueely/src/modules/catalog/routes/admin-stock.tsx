@@ -1,9 +1,10 @@
 // Stock: what's running low, deliveries in, counts and write-offs, and
 // every recent change to a count.
-import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { AdminErrorBoundary, AdminPage, AdminSection, adminTable, wordsFor } from "../../../admin/index.js";
+import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, adminTable, EmptyState, Figures, wordsFor } from "../../../admin/index.js";
+import type { DashboardFigure } from "../../../core/index.js";
 import { formInteger, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Button, Field, formatPrice, Input, Notice, Select } from "../../../ui/index.js";
+import { Button, buttonClass, Field, formatPrice, Input, Select } from "../../../ui/index.js";
 import { formOptional, formText } from "../admin-form.js";
 import { adjustStock, listItemsForAdmin, listLowStock, listMovements, stockSummary } from "../server.js";
 
@@ -13,6 +14,9 @@ const WORDS = [
   "catalog.stock.low",
   "catalog.stock.lowNone",
   "catalog.stock.adjust",
+  "catalog.stock.adjustAbout",
+  "catalog.stock.start",
+  "catalog.stock.recentNone",
   "catalog.stock.item",
   "catalog.stock.kind",
   "catalog.stock.received",
@@ -28,9 +32,7 @@ const WORDS = [
   "catalog.stock.after",
   "catalog.stock.reason",
   "catalog.stock.none",
-  "catalog.field.bin",
-  "core.activity.when",
-  "core.activity.who",
+  "catalog.stock.who",
   "core.admin.saved",
   "core.admin.optional",
 ] as const;
@@ -42,13 +44,16 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const [summary, low, movements, items] = await Promise.all([stockSummary(db), listLowStock(db), listMovements(db, { limit: 60 }), listItemsForAdmin(db)]);
   const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const canSeeCosts = staff.permissions.has("catalog.costs");
+  const number = new Intl.NumberFormat(locale);
+  const withoutCost = summary.withoutCost === 0 ? null : summary.withoutCost === 1 ? site.t("catalog.stock.withoutCostOne") : site.t("catalog.stock.withoutCost", { count: summary.withoutCost });
+  const figures: DashboardFigure[] = [
+    { label: site.t("catalog.stock.items"), value: number.format(summary.items) },
+    { label: site.t("catalog.stock.units"), value: number.format(summary.units) },
+    ...(canSeeCosts ? [{ label: site.t("catalog.stock.worth"), value: formatPrice(summary.costMinor, currency, locale), ...(withoutCost ? { note: withoutCost } : {}) }] : []),
+  ];
   return {
-    summary: site.t("catalog.stock.summary", {
-      items: summary.items,
-      units: summary.units,
-      value: canSeeCosts ? formatPrice(summary.costMinor, currency, locale) : "—",
-    }),
-    withoutCost: !canSeeCosts || summary.withoutCost === 0 ? null : summary.withoutCost === 1 ? site.t("catalog.stock.withoutCostOne") : site.t("catalog.stock.withoutCost", { count: summary.withoutCost }),
+    figures,
+    catalog: staff.permissions.has("catalog.edit") ? site.href("catalog.admin") : null,
     low,
     counted: items.filter((item) => item.stockCount !== null).map((item) => ({ id: item.id, name: item.name, stock: item.stockCount })),
     movements: movements.map((movement) => ({
@@ -80,24 +85,38 @@ export async function action({ context, request }: ActionFunctionArgs) {
 }
 
 export default function AdminStockPage() {
-  const { summary, withoutCost, low, counted, movements, words: w } = useLoaderData<typeof loader>();
+  const { figures, catalog, low, counted, movements, words: w } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const busy = useNavigation().state !== "idle";
 
+  if (counted.length === 0) {
+    return (
+      <AdminPage title={w["catalog.admin.stock"]} description={w["catalog.admin.stockAbout"]}>
+        <AdminSection flush>
+          <EmptyState
+            action={
+              catalog ? (
+                <Link to={catalog} className={buttonClass()}>
+                  {w["catalog.stock.start"]}
+                </Link>
+              ) : null
+            }
+          >
+            {w["catalog.stock.none"]}
+          </EmptyState>
+        </AdminSection>
+      </AdminPage>
+    );
+  }
   return (
     <AdminPage title={w["catalog.admin.stock"]} description={w["catalog.admin.stockAbout"]}>
-      {result ? <Notice tone={result.ok ? "success" : "danger"}>{result.message}</Notice> : null}
-      <AdminSection>
-        <p className="text-sm text-foreground">{summary}</p>
-        {withoutCost ? <p className="mt-1 text-xs text-muted-foreground">{withoutCost}</p> : null}
-      </AdminSection>
-
-      {counted.length === 0 ? (
-        <Notice>{w["catalog.stock.none"]}</Notice>
-      ) : (
-        <AdminSection title={w["catalog.stock.adjust"]}>
-          <Form method="post" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_2fr_auto] lg:items-end">
-            <Field label={w["catalog.stock.item"]}>
+      <ActionNotice result={result} saved={w["core.admin.saved"]} />
+      <Figures figures={figures} />
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <AdminSection title={w["catalog.stock.adjust"]} description={w["catalog.stock.adjustAbout"]}>
+          {/* A new key after each change empties the form for the next one. */}
+          <Form key={movements[0]?.id ?? 0} method="post" className="grid gap-5 sm:grid-cols-2">
+            <Field label={w["catalog.stock.item"]} className="sm:col-span-2">
               {(ids) => (
                 <Select {...ids} name="itemId" required>
                   {counted.map((item) => (
@@ -118,72 +137,79 @@ export default function AdminStockPage() {
               )}
             </Field>
             <Field label={w["catalog.stock.quantity"]}>{(ids) => <Input {...ids} name="quantity" type="number" min={0} required />}</Field>
-            <Field label={`${w["catalog.stock.note"]} (${w["core.admin.optional"]})`}>{(ids) => <Input {...ids} name="note" maxLength={200} />}</Field>
-            <Button disabled={busy}>{w["catalog.stock.save"]}</Button>
+            <Field label={`${w["catalog.stock.note"]} (${w["core.admin.optional"]})`} className="sm:col-span-2">
+              {(ids) => <Input {...ids} name="note" maxLength={200} />}
+            </Field>
+            <Button disabled={busy} className="justify-self-start">
+              {w["catalog.stock.save"]}
+            </Button>
           </Form>
         </AdminSection>
-      )}
 
-      <AdminSection title={w["catalog.stock.low"]}>
-        {low.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{w["catalog.stock.lowNone"]}</p>
+        <AdminSection flush title={w["catalog.stock.low"]}>
+          {low.length === 0 ? (
+            <EmptyState>{w["catalog.stock.lowNone"]}</EmptyState>
+          ) : (
+            <table className={adminTable.table}>
+              <thead className={adminTable.head}>
+                <tr>
+                  <th className={adminTable.headCell}>{w["catalog.stock.item"]}</th>
+                  <th className={`${adminTable.headCell} text-right`}>{w["catalog.stock.inStock"]}</th>
+                  <th className={`${adminTable.headCell} text-right`}>{w["catalog.stock.warnAt"]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {low.map((item) => (
+                  <tr key={item.id} className={adminTable.row}>
+                    <td className={adminTable.cell}>
+                      <span className="font-semibold">{item.name}</span>
+                      {item.binLocation ? <span className="block text-sm text-muted-foreground">{item.binLocation}</span> : null}
+                    </td>
+                    <td className={`${adminTable.cell} type-figures text-right font-semibold ${item.stockCount <= 0 ? "text-danger" : ""}`}>{item.stockCount}</td>
+                    <td className={`${adminTable.cell} type-figures text-right text-muted-foreground`}>{item.lowStockAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </AdminSection>
+      </div>
+
+      <AdminSection flush title={w["catalog.stock.recent"]}>
+        {movements.length === 0 ? (
+          <EmptyState>{w["catalog.stock.recentNone"]}</EmptyState>
         ) : (
           <table className={adminTable.table}>
             <thead className={adminTable.head}>
               <tr>
                 <th className={adminTable.headCell}>{w["catalog.stock.item"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.inStock"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.warnAt"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.field.bin"]}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {low.map((item) => (
-                <tr key={item.id} className={adminTable.row}>
-                  <td className={adminTable.cell}>{item.name}</td>
-                  <td className={`${adminTable.cell} font-medium ${item.stockCount <= 0 ? "text-danger" : ""}`}>{item.stockCount}</td>
-                  <td className={adminTable.cell}>{item.lowStockAt}</td>
-                  <td className={adminTable.cell}>{item.binLocation}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </AdminSection>
-
-      <AdminSection title={w["catalog.stock.recent"]}>
-        <div className="overflow-x-auto">
-          <table className={adminTable.table}>
-            <thead className={adminTable.head}>
-              <tr>
-                <th className={adminTable.headCell}>{w["core.activity.when"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.item"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.change"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.after"]}</th>
-                <th className={adminTable.headCell}>{w["catalog.stock.reason"]}</th>
-                <th className={adminTable.headCell}>{w["core.activity.who"]}</th>
+                <th className={`${adminTable.headCell} text-right`}>{w["catalog.stock.change"]}</th>
+                <th className={`${adminTable.headCell} text-right`}>{w["catalog.stock.after"]}</th>
+                <th className={`${adminTable.headCell} hidden sm:table-cell`}>{w["catalog.stock.reason"]}</th>
+                <th className={`${adminTable.headCell} hidden lg:table-cell`}>{w["catalog.stock.who"]}</th>
               </tr>
             </thead>
             <tbody>
               {movements.map((movement) => (
                 <tr key={movement.id} className={adminTable.row}>
-                  <td className={`${adminTable.cell} whitespace-nowrap text-muted-foreground`}>{movement.when}</td>
-                  <td className={adminTable.cell}>{movement.itemName}</td>
-                  <td className={`${adminTable.cell} font-medium ${movement.change < 0 ? "text-danger" : "text-success"}`}>
-                    {movement.change > 0 ? `+${movement.change}` : movement.change}
-                  </td>
-                  <td className={adminTable.cell}>{movement.stockAfter}</td>
                   <td className={adminTable.cell}>
-                    {movement.reason}
-                    {movement.ref ? <span className="text-muted-foreground"> · {movement.ref}</span> : null}
-                    {movement.note ? <div className="text-xs text-muted-foreground">{movement.note}</div> : null}
+                    <span className="font-semibold">{movement.itemName}</span>
+                    <span className="block text-sm text-muted-foreground">{movement.when}</span>
+                    <span className="block text-sm text-muted-foreground sm:hidden">{movement.reason}</span>
                   </td>
-                  <td className={adminTable.cell}>{movement.actor}</td>
+                  <td className={`${adminTable.cell} type-figures text-right font-semibold ${movement.change < 0 ? "text-danger" : "text-success"}`}>{movement.change > 0 ? `+${movement.change}` : `−${Math.abs(movement.change)}`}</td>
+                  <td className={`${adminTable.cell} type-figures text-right`}>{movement.stockAfter}</td>
+                  <td className={`${adminTable.cell} hidden sm:table-cell`}>
+                    {movement.reason}
+                    {movement.ref ? <span className="type-figures ml-2 text-sm text-muted-foreground">{movement.ref}</span> : null}
+                    {movement.note ? <span className="block text-sm text-muted-foreground">{movement.note}</span> : null}
+                  </td>
+                  <td className={`${adminTable.cell} hidden lg:table-cell`}>{movement.actor}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        )}
       </AdminSection>
     </AdminPage>
   );

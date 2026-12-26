@@ -1,11 +1,11 @@
 // One category in the admin. /admin/catalog/category/new adds one.
-import { Form, redirect, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
-import { formInteger, getTueely, logActivity, readImageField, requireStaff } from "../../../server/index.js";
-import { Button, Checkbox, Field, ImageField, Input, Notice, TextArea } from "../../../ui/index.js";
+import { Form, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, PhotoField, SaveBar, UnsavedGuard, wordsFor } from "../../../admin/index.js";
+import { getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
+import { Field, Input, Switch, TextArea } from "../../../ui/index.js";
 import { formChecked, formOptional, formText } from "../admin-form.js";
 import type { CatalogOptions } from "../index.js";
-import { deleteCategory, listCategoriesForAdmin, saveCategory } from "../server.js";
+import { deleteCategory, listCategoriesForAdmin, nextPosition, saveCategory } from "../server.js";
 
 const WORDS = [
   "catalog.admin.title",
@@ -17,18 +17,13 @@ const WORDS = [
   "catalog.field.slug",
   "catalog.field.slugHint",
   "catalog.field.photo",
-  "catalog.field.photoUpload",
-  "catalog.field.photoUrl",
-  "catalog.field.photoRemove",
-  "catalog.field.photoHint",
-  "catalog.field.position",
-  "catalog.field.positionHint",
   "catalog.field.visible",
+  "catalog.field.group.site",
+  "catalog.field.group.hours",
   "catalog.field.taxable",
   "catalog.field.availableFrom",
   "catalog.field.availableUntil",
   "catalog.field.availableHint",
-  "core.admin.save",
   "core.admin.saved",
   "core.admin.delete",
   "core.admin.optional",
@@ -63,21 +58,23 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
     await logActivity(db, { actor: staff.name, module: "catalog", summary: site.t("catalog.activity.categoryDeleted", { name: category.name }) });
     throw redirect(site.href("catalog.admin"));
   }
-  const image = await readImageField(getTueely(context), form, "image", category?.imageUrl ?? null);
-  if (!image.ok) return { message: site.t(`catalog.admin.photo${image.problem === "type" ? "Type" : image.problem === "size" ? "Size" : "Url"}`) };
+  const tueely = getTueely(context);
+  const image = await readImageField(tueely, form, "image", category?.imageUrl ?? null);
+  if (!image.ok) return { ok: false as const, message: photoProblem(tueely, image.problem), field: "photo" };
   const name = formText(form, "name", 80);
   const result = await saveCategory(db, category?.id ?? null, {
     name,
     description: formOptional(form, "description", 1000),
     slug: pages ? formOptional(form, "slug", 80) : (category?.slug ?? null),
     imageUrl: image.url,
-    position: formInteger(form, "position") ?? 0,
+    // Its place is changed in the list. A new one goes last.
+    position: category?.position ?? (await nextPosition(db, "categories")),
     isVisible: formChecked(form, "isVisible"),
     isTaxable: site.has("ordering") ? formChecked(form, "isTaxable") : (category?.isTaxable ?? true),
     availableFrom: formOptional(form, "availableFrom", 5),
     availableUntil: formOptional(form, "availableUntil", 5),
   });
-  if (!result.ok) return { message: site.t(`catalog.admin.${result.problem}`) };
+  if (!result.ok) return { ok: false as const, message: site.t(result.problem === "invalid" ? "catalog.admin.badHours" : `catalog.admin.${result.problem}`), field: result.problem === "invalid" ? "hours" : null };
   await logActivity(db, { actor: staff.name, module: "catalog", summary: site.t("catalog.activity.category", { name }) });
   throw redirect(`${site.href("catalog.adminCategory", { id: result.id })}?saved=1`);
 }
@@ -85,68 +82,56 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
 export default function AdminCategoryPage() {
   const { category, pages, usesTax, saved, back, words: w } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const busy = useNavigation().state !== "idle";
   const optional = (label: string) => `${label} (${w["core.admin.optional"]})`;
+  const errorFor = (name: string) => (result && result.field === name ? { error: result.message } : {});
 
   return (
     <AdminPage title={category?.name ?? w["catalog.admin.addCategory"]} back={{ href: back, label: w["catalog.admin.title"] }}>
-      {result?.message ? <Notice tone="danger">{result.message}</Notice> : saved ? <Notice tone="success">{w["core.admin.saved"]}</Notice> : null}
-      <Form method="post" encType="multipart/form-data" className="flex flex-col gap-6">
-        <AdminSection>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={w["catalog.field.name"]} className="sm:col-span-2">
-              {(ids) => <Input {...ids} name="name" defaultValue={category?.name ?? ""} required maxLength={80} />}
-            </Field>
-            <Field label={optional(w["catalog.field.description"])} className="sm:col-span-2">
-              {(ids) => <TextArea {...ids} name="description" defaultValue={category?.description ?? ""} maxLength={1000} rows={2} />}
-            </Field>
-            {pages ? (
-              <Field label={optional(w["catalog.field.slug"])} hint={w["catalog.field.slugHint"]}>
-                {(ids) => <Input {...ids} name="slug" defaultValue={category?.slug ?? ""} maxLength={80} />}
+      <ActionNotice result={result ?? (saved ? { ok: true } : null)} saved={w["core.admin.saved"]} />
+      <UnsavedGuard form="category-form" />
+      <Form method="post" encType="multipart/form-data" id="category-form" key={category?.id ?? "new"} className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_21rem]">
+        <div className="grid min-w-0 gap-6">
+          <AdminSection>
+            <div className="grid gap-5">
+              <Field label={w["catalog.field.name"]}>{(ids) => <Input {...ids} name="name" defaultValue={category?.name ?? ""} required maxLength={80} className="h-13! text-lg! font-semibold" />}</Field>
+              <Field label={optional(w["catalog.field.description"])}>
+                {(ids) => <TextArea {...ids} name="description" defaultValue={category?.description ?? ""} maxLength={1000} rows={3} />}
               </Field>
-            ) : null}
-            <Field label={w["catalog.field.position"]} hint={w["catalog.field.positionHint"]}>
-              {(ids) => <Input {...ids} name="position" type="number" defaultValue={category?.position ?? 0} />}
-            </Field>
-            <Field label={optional(w["catalog.field.availableFrom"])} hint={w["catalog.field.availableHint"]}>
-              {(ids) => <Input {...ids} name="availableFrom" type="time" defaultValue={category?.availableFrom ?? ""} />}
-            </Field>
-            <Field label={optional(w["catalog.field.availableUntil"])}>
-              {(ids) => <Input {...ids} name="availableUntil" type="time" defaultValue={category?.availableUntil ?? ""} />}
-            </Field>
-          </div>
-        </AdminSection>
-        <ImageField
-          name="image"
-          label={w["catalog.field.photo"]}
-          current={category?.imageUrl ?? null}
-          words={{ upload: w["catalog.field.photoUpload"], url: w["catalog.field.photoUrl"], remove: w["catalog.field.photoRemove"], hint: w["catalog.field.photoHint"] }}
-        />
-        <AdminSection>
-          <div className="flex flex-col gap-3">
-            <Checkbox name="isVisible" label={w["catalog.field.visible"]} defaultChecked={category?.isVisible ?? true} />
-            {usesTax ? <Checkbox name="isTaxable" label={w["catalog.field.taxable"]} defaultChecked={category?.isTaxable ?? true} /> : null}
-          </div>
-        </AdminSection>
-        <div>
-          <Button size="lg" disabled={busy}>
-            {w["core.admin.save"]}
-          </Button>
+              {pages ? (
+                <Field label={optional(w["catalog.field.slug"])} hint={w["catalog.field.slugHint"]}>
+                  {(ids) => <Input {...ids} name="slug" defaultValue={category?.slug ?? ""} maxLength={80} />}
+                </Field>
+              ) : null}
+            </div>
+          </AdminSection>
+          <AdminSection title={w["catalog.field.group.hours"]} description={w["catalog.field.availableHint"]}>
+            <div className="grid grid-cols-2 gap-4 sm:max-w-sm">
+              <Field label={w["catalog.field.availableFrom"]} {...errorFor("hours")}>
+                {(ids) => <Input {...ids} name="availableFrom" type="time" defaultValue={category?.availableFrom ?? ""} />}
+              </Field>
+              <Field label={w["catalog.field.availableUntil"]}>{(ids) => <Input {...ids} name="availableUntil" type="time" defaultValue={category?.availableUntil ?? ""} />}</Field>
+            </div>
+          </AdminSection>
+        </div>
+        <div className="grid min-w-0 gap-6">
+          <AdminSection>
+            <PhotoField name="image" label={w["catalog.field.photo"]} current={category?.imageUrl ?? null} {...errorFor("photo")} />
+          </AdminSection>
+          <AdminSection title={w["catalog.field.group.site"]}>
+            <div className="grid gap-5">
+              <Switch name="isVisible" value="1" label={w["catalog.field.visible"]} defaultChecked={category?.isVisible ?? true} />
+              {usesTax ? <Switch name="isTaxable" value="1" label={w["catalog.field.taxable"]} defaultChecked={category?.isTaxable ?? true} /> : null}
+            </div>
+          </AdminSection>
         </div>
       </Form>
-      {category ? (
-        <Form
-          method="post"
-          onSubmit={(event) => {
-            if (!confirm(w["catalog.admin.deleteCategoryConfirm"].replace("{name}", category.name))) event.preventDefault();
-          }}
-        >
-          <input type="hidden" name="intent" value="delete" />
-          <Button tone="danger" disabled={busy}>
+      <SaveBar form="category-form">
+        {category ? (
+          <ActionButton tone="ghost" size="md" className="text-danger" fields={{ intent: "delete" }} confirm={fillWords(w["catalog.admin.deleteCategoryConfirm"], { name: category.name })}>
             {w["core.admin.delete"]}
-          </Button>
-        </Form>
-      ) : null}
+          </ActionButton>
+        ) : null}
+      </SaveBar>
     </AdminPage>
   );
 }
