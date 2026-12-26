@@ -83,6 +83,17 @@ describe("sample content", () => {
     for (const code of codes) expect([...code].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10).toBe(0);
   });
 
+  // Every new site starts from this, so it has to suit whoever opens it.
+  it("serves no alcohol and no pork, and plays no music", () => {
+    const off = [
+      /\b(?:alcohol\w*|liquors?|liqueurs?|wines?|winer(?:y|ies)|beers?|brewer(?:y|ies)|ciders?|ales?|lagers?|cocktails?|negronis?|spritz|vermouth|prosecco|champagne|sangria|gin|rum|vodka|tequila|mezcal|whisk(?:e)?y|bourbon|brandy|limoncello|amaro|grappa|barolo|chianti|pinot|merlot|bartenders?|sommeliers?|corkage|pubs?)\b/gi,
+      /\b(?:pork|ham|bacon|prosciutto|pancetta|guanciale|salam[ei]|pepperoni|sausages?|chorizo|nduja|mortadella|lard|porchetta|carbonara|amatriciana)\b/gi,
+      /\b(?:music\w*|songs?|jazz|piano|guitars?|violins?|drums?|choirs?|concerts?|orchestras?|singers?|singing|karaoke|vinyl|acoustic|open mic)\b/gi,
+    ];
+    const written = moments.map((now) => sampleSql(everything, { now })).join("\n");
+    expect(off.flatMap((words) => written.match(words) ?? [])).toEqual([]);
+  });
+
   it("only writes to the tables of modules the site has", () => {
     const small = site(createModules(["catalog", "gallery"]));
     const { sqlite } = testDatabase("catalog", "gallery");

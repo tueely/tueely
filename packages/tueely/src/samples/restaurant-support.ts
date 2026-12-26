@@ -72,8 +72,8 @@ export function restaurantGiving(clock: SampleClock): SampleTable[] {
             "Last month we served 412 dinners. The food costs us about four dollars a plate, because farms and neighbours give us a lot of it. The cooks work for nothing.\n\n" +
             "What you give buys the rest: flour, oil, meat twice a month, and the gas for the small oven. We pay the rent and the lights ourselves, so none of it goes there.\n\n" +
             "At the end of each season we put up what came in and what we spent, by the door and in the [journal](to:blog.index).",
-          image_url: "/photos/friends.webp",
-          image_alt: "A long table of people eating and talking",
+          image_url: "/photos/shared-table.webp",
+          image_alt: "Hands and plates around a white table, with Welcome written on the cloth in five languages",
           amounts: [
             { id: "four", minor: 1600, text: "Dinner for four people who'd go without." },
             { id: "ten", minor: 4000, text: "Dinner for ten, with dessert." },
@@ -100,8 +100,8 @@ export function restaurantGiving(clock: SampleClock): SampleTable[] {
               id: "oven",
               title: "A second small oven",
               text: "The one we have bakes six trays an hour, and on a cold Monday there's a line out of the door. With two, nobody waits.",
-              photo: "/photos/flames.webp",
-              photoAlt: "A cook at the stove with flames rising from the pan",
+              photo: "/photos/fire.webp",
+              photoAlt: "A wood fire burning inside the brick oven",
               targetMinor: 480_000,
               raisedMinor: 312_500,
               endsOn: clock.day(66),

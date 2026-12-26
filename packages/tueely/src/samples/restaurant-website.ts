@@ -10,7 +10,7 @@ There are more chairs now. The rest is much the same.
 
 ## One fire, all day
 
-The oven is lit at six. At that hour it's fierce, so bread goes in first: country loaves and dark rye, out by seven. Through lunch and dinner it settles to where pizza likes it, ninety seconds from raw to blistered. After the last order we shut the door on a tray of beef and pork, and the stone does the rest overnight. That's tomorrow's ragù.
+The oven is lit at six. At that hour it's fierce, so bread goes in first: country loaves and dark rye, out by seven. Through lunch and dinner it settles to where pizza likes it, ninety seconds from raw to blistered. After the last order we shut the door on a tray of beef, and the stone does the rest overnight. That's tomorrow's ragù.
 
 ## Where it comes from
 
@@ -20,7 +20,7 @@ We buy from people we can phone. Flour from a mill that grinds it the week we us
 
 ## The room
 
-Half the tables are kept for people who walk in. Dogs are fine on the patio. High chairs are by the door, crayons are at the bar, and nobody minds if you stay for another coffee.`;
+Half the tables are kept for people who walk in. Dogs are fine on the patio. High chairs are by the door, crayons are at the counter, and nobody minds if you stay for another coffee.`;
 
 const PRIVACY = `This page says what we keep about you when you use this site, and why. It's short because we don't keep much.
 
@@ -46,7 +46,7 @@ const ACCESS = `We want everyone to be able to eat here. If something on this pa
 
 - The front door is level with the pavement, and opens at a push of the button on the right.
 - Every table in the main room can be reached in a wheelchair. The patio has one step, and we keep a ramp behind the door.
-- The accessible washroom is on the ground floor, past the bar.
+- The accessible washroom is on the ground floor, past the counter.
 - Large-print and plain-language menus are at the host stand.
 - It's quietest before noon and between three and five.
 - Assistance dogs are welcome everywhere, and get a bowl of water.`;
@@ -73,7 +73,7 @@ const PARTY_SECTIONS = [
     kind: "text",
     title: "One long table, or the whole place",
     text: "Birthdays, last days at work, a wedding that wanted to be a dinner. We've had all of them, and most of them came back.\n\nThe food is what we always cook, from the oven we always use, brought out as it's ready and passed around. You don't choose between chicken and fish.",
-    ...photo("friends", "A long table of people eating and talking"),
+    ...photo("supper", "People eating at a long wooden table by candlelight"),
     side: "right",
     links: [
       { label: "Tell us the date", href: "to:enquiries.quote" },
@@ -87,8 +87,8 @@ const PARTY_SECTIONS = [
     tone: "muted",
     items: [
       { ...photo("brunch-table", "A table covered with plates of waffles, fruit and pancakes"), title: "The long table", text: "Up to eighteen of you beside the oven, any day but Saturday. Shared plates, and the kitchen decides the order.", link: { label: "Book the table", href: "to:bookings.index" } },
-      { ...photo("evening", "The dining room at night, with a long bar and low lights"), title: "The whole room", text: "Sixty seated or ninety standing. Mondays all day, other days until four. The bar is yours, and so is the oven.", link: { label: "Ask for a price", href: "to:enquiries.quote" } },
-      { ...photo("wine", "Friends raising glasses of red wine outdoors"), title: "We come to you", text: "The small oven travels on a trailer. We bring it, the dough and two cooks, and leave the garden as we found it.", link: { label: "Ask for a price", href: "to:enquiries.quote" } },
+      { ...photo("evening", "The dining room at night, with a long counter and low lights"), title: "The whole room", text: "Sixty seated or ninety standing. Mondays all day, other days until four. The patio is yours, and so is the oven.", link: { label: "Ask for a price", href: "to:enquiries.quote" } },
+      { ...photo("baker", "A cook turning a pizza in a wood oven covered in gold tiles"), title: "We come to you", text: "The small oven travels on a trailer. We bring it, the dough and two cooks, and leave the garden as we found it.", link: { label: "Ask for a price", href: "to:enquiries.quote" } },
     ],
   },
   {
@@ -122,7 +122,7 @@ const STREET_SECTIONS = [
     kind: "text",
     title: "Not everything here is on the menu",
     text: "Some of what this place does isn't for sale. There's a table on Mondays, stories on Thursdays, and a board by the door for whatever the street is up to.\n\nWe've been on this corner long enough to owe it a few things.",
-    ...photo("plants", "Tables set for dinner by a wall of plants"),
+    ...photo("shared-table", "Hands and plates around a white table, with Welcome written on the cloth in five languages"),
     side: "right",
   },
   { id: "table", kind: "giving", title: "The free table" },
@@ -168,7 +168,7 @@ export function restaurantWebsite(_clock: SampleClock): SampleTable[] {
         { id: "person-odile", name: "Odile Marchetti", role: "Owner and baker", bio: "Learned bread from her grandmother and arithmetic from running a restaurant.", position: 1 },
         { id: "person-tomas", name: "Tomas Reyes-Lund", role: "Head chef", bio: "Can tell the oven's temperature by holding out a hand. Has the eyebrows to prove it.", position: 2 },
         { id: "person-wren", name: "Wren Adeyemi", role: "Front of house", bio: "Remembers your name, your table and what you didn't finish last time.", position: 3 },
-        { id: "person-kit", name: "Kit Halvorsen", role: "Bar", bio: "Put smoke in a cocktail once as a joke. It's been on the menu ever since.", position: 4 },
+        { id: "person-kit", name: "Kit Halvorsen", role: "Coffee and cold drinks", bio: "Put smoke in an iced tea once, as a joke. It's been on the menu ever since.", position: 4 },
       ],
     },
     {
