@@ -9,7 +9,8 @@ import * as telegramRoute from "./routes/telegram.js";
 import { addingAddress, connectedBot, connectTelegram, disconnect, dropSource, forwardingAddress, liveAddress, messageAddress, putOnSite, readFile, readMessage, receive, type TelegramMessage, type TelegramUpdate } from "./telegram.js";
 import { liveViews, postView } from "./views.js";
 
-const TOKEN = "123456789:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0";
+// Shaped like a bot's token, and put together here so that nobody, and no scanner, takes it for a real one.
+const TOKEN = `123456789:${"made-up-".repeat(4)}bot`;
 const config: SiteConfig = { site: { name: "Example Hall", url: "https://hall.example", timezone: "America/Toronto", locale: "en-CA", currency: "CAD" }, modules: [channels()], admin: true };
 const CHANNEL = { id: -1001234567890, type: "channel", title: "Evening class" };
 const GROUP = { id: -1009876543210, type: "supergroup", title: "Beginners" };
@@ -159,7 +160,7 @@ describe("connecting", () => {
     expect(asked.at(-1)).toMatchObject({ method: "setWebhook", body: { url: "https://hall.example/api/telegram", secret_token: await sha256(`tueely:telegram:${TOKEN}`), allowed_updates: ["message", "edited_message", "channel_post", "edited_channel_post", "my_chat_member"] } });
     expect(await connectedBot(tueely)).toEqual({ name: "example_hall_bot", address: "https://hall.example/api/telegram" });
     // Another bot, no bot, or the same one for a site that has moved: it has to be connected again.
-    expect(await connectedBot({ ...tueely, env: { TELEGRAM_BOT_TOKEN: TOKEN.replace("AAH", "BBH") } })).toBeNull();
+    expect(await connectedBot({ ...tueely, env: { TELEGRAM_BOT_TOKEN: TOKEN.replace("made-up", "another") } })).toBeNull();
     expect(await connectedBot({ ...tueely, env: {} })).toBeNull();
     expect(await connectedBot({ ...tueely, site: testContext({ ...config, site: { ...config.site, url: "https://new.example" } }).tueely.site })).toBeNull();
   });
