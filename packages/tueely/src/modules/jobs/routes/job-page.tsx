@@ -2,13 +2,14 @@
 import { useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { withoutLinks } from "../../../core/index.js";
 import { getPageMeta, getStaff, getTueely } from "../../../server/index.js";
-import { BackLink, JsonLd, Markdown, Notice } from "../../../ui/index.js";
+import { JsonLd, Markdown, Notice, PageHeader, PAGE_TOP } from "../../../ui/index.js";
 import { ApplyForm } from "../apply-form.js";
 import { applyWords, takeApplication } from "../page.js";
 import { getJob, isOpen, jobFacts, jobStructuredData } from "../server.js";
 
 export async function loader({ context, request, params }: LoaderFunctionArgs) {
-  const { db, site } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site } = tueely;
   const { t } = site;
   const job = await getJob(db, { slug: params.job ?? "" });
   // A draft shows to the people who can change it, so they can read it over first.
@@ -24,10 +25,12 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     facts: jobFacts(site, job),
     closed: open || preview ? null : t("jobs.closed"),
     back: { href: site.href("jobs.index"), label: t("jobs.back") },
-    apply: { title: t("jobs.apply.title"), words: applyWords(site) },
+    apply: { title: t("jobs.apply.title"), words: await applyWords(tueely) },
     structuredData: open ? jobStructuredData(site, job, request.url) : null,
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
@@ -42,19 +45,18 @@ export default function JobPage() {
   const { title, team, summary, body, facts, closed, back, apply, structuredData } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   return (
-    <main className="site-width pb-24 pt-8 lg:pb-32 lg:pt-12">
-      <BackLink {...back} />
-      <header className="mt-7 max-w-5xl">
-        <h1 className="display-xl">{title}</h1>
-        {team ? <p className="mt-3 text-lg font-bold">{team}</p> : null}
-        {summary ? <p className="mt-4 max-w-2xl text-xl leading-relaxed text-muted-foreground">{summary}</p> : null}
-      </header>
+    <main className="pb-24 lg:pb-32">
+      <PageHeader title={title} intro={summary} back={back}>
+        {team ? <p className="-mt-3 font-bold">{team}</p> : null}
+      </PageHeader>
       {closed ? (
-        <Notice tone="info" className="mt-8 max-w-2xl">
-          {closed}
-        </Notice>
+        <div className="site-width mb-10">
+          <Notice tone="info" className="max-w-2xl">
+            {closed}
+          </Notice>
+        </div>
       ) : null}
-      <div className="mt-12 grid items-start gap-x-16 gap-y-14 lg:mt-16 lg:grid-cols-[minmax(0,1fr)_27rem]">
+      <div className="site-width grid items-start gap-x-16 gap-y-14 lg:grid-cols-[minmax(0,1fr)_27rem]">
         <div>
           <dl className="mb-12 grid border-t-2 border-foreground">
             {facts.map((fact) => (
@@ -67,7 +69,7 @@ export default function JobPage() {
           <Markdown text={body} />
         </div>
         {closed ? null : (
-          <aside className={`rounded-card p-6 sm:p-8 lg:sticky lg:top-clear ${result?.ok ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+          <aside className={`rounded-card p-6 sm:p-8 lg:sticky lg:top-clear ${result?.ok ? "tone-brand" : "bg-muted"}`}>
             <ApplyForm words={apply.words} result={result} title={apply.title} />
           </aside>
         )}

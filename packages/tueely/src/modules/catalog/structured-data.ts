@@ -3,19 +3,8 @@
 import { absoluteUrl, minorToDecimal, type ResolvedSite, type StructuredData } from "../../core/index.js";
 import type { CatalogCategory, CatalogItem } from "./server.js";
 
-// schema.org's FoodEstablishment and every type under it.
-const FOOD_TYPES = new Set([
-  "FoodEstablishment",
-  "Bakery",
-  "BarOrPub",
-  "Brewery",
-  "CafeOrCoffeeShop",
-  "Distillery",
-  "FastFoodRestaurant",
-  "IceCreamShop",
-  "Restaurant",
-  "Winery",
-]);
+// The places that serve food, as schema.org names them.
+const FOOD_TYPES = new Set(["FoodEstablishment", "Bakery", "CafeOrCoffeeShop", "FastFoodRestaurant", "IceCreamShop", "Restaurant"]);
 
 // Tags that match one of schema.org's diets.
 const DIETS: Readonly<Record<string, string>> = {

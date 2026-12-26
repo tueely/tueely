@@ -1,12 +1,14 @@
 // One item in the admin: everything about it, and its choices. /admin/catalog/item/new adds one.
+import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, PhotoField, SaveBar, UnsavedGuard, wordsFor } from "../../../admin/index.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, JsonField, newRowId, PhotoField, RowsEditor, SaveBar, stay, UnsavedGuard, wordsFor } from "../../../admin/index.js";
 import { currencyDigits } from "../../../core/index.js";
-import { formInteger, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
-import { buttonClass, Field, IconChevronDown, IconExternalLink, Input, Select, Switch, TextArea } from "../../../ui/index.js";
+import { formInteger, getTueely, logActivity, photoProblem, readImageField, requireStaff, staffPicture } from "../../../server/index.js";
+import { Button, buttonClass, Field, formatPrice, IconChevronDown, IconExternalLink, IconPlus, Input, PictureButton, Select, Switch, TextArea } from "../../../ui/index.js";
 import { editorGroups, formChecked, formOptional, formText, optionalCount, optionalMoney, readOptionGroups, readTags } from "../admin-form.js";
 import type { CatalogOptions } from "../index.js";
 import { OptionGroupsEditor } from "../option-groups-editor.js";
+import { hasHalfSeller, MOST_SELLERS, readSellers, type Seller } from "../sellers.js";
 import { deleteItem, getItemForAdmin, listCategoriesForAdmin, nextPosition, saveItem, type AdminItem } from "../server.js";
 
 const WORDS = [
@@ -54,6 +56,11 @@ const WORDS = [
   "catalog.field.lowStockAtHint",
   "catalog.field.maxPerOrder",
   "catalog.field.bin",
+  "catalog.sellers.title",
+  "catalog.sellers.about",
+  "catalog.sellers.name",
+  "catalog.sellers.url",
+  "catalog.sellers.add",
   "catalog.options.title",
   "catalog.options.hint",
   "catalog.options.group",
@@ -82,12 +89,14 @@ async function load(context: LoaderFunctionArgs["context"], request: Request, id
 }
 
 export async function loader({ context, request, params }: LoaderFunctionArgs) {
-  const { site, db, options, found, canSeeCosts } = await load(context, request, params.id);
-  const { currency } = site.site;
+  const { staff, site, db, options, found, canSeeCosts } = await load(context, request, params.id);
+  const { currency, locale } = site.site;
   const digits = currencyDigits(currency);
   const amount = (minor: number | null | undefined) => (minor === null || minor === undefined ? "" : (minor / 10 ** digits).toFixed(digits));
   const categories = await listCategoriesForAdmin(db);
   const item = found?.item ?? null;
+  const menu = site.href("catalog.index");
+  const see = item?.slug && item.isVisible && site.hasRoute("catalog.item") ? site.href("catalog.item", { item: item.slug }) : null;
   return {
     isNew: !item,
     item: item ? { ...item, price: amount(item.priceMinor), wasPrice: amount(item.wasPriceMinor), cost: canSeeCosts ? amount(item.costMinor) : "" } : null,
@@ -99,7 +108,18 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     stockNow: item && item.stockCount !== null ? site.t("catalog.field.stockNow", { count: item.stockCount }) : null,
     saved: new URL(request.url).searchParams.get("saved") === "1",
     currency,
-    see: item?.slug && item.isVisible && site.hasRoute("catalog.item") ? site.href("catalog.item", { item: item.slug }) : null,
+    see,
+    // Without a page of its own, people find it on the menu.
+    picture:
+      item &&
+      (await staffPicture(context, request, staff, {
+        path: see ?? menu,
+        list: see ? menu : null,
+        title: item.name,
+        line: [item.brand, [formatPrice(item.priceMinor, currency, locale), item.unitLabel].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+        text: item.description,
+        photos: [item.imageUrl],
+      })),
     back: site.href("catalog.admin"),
     words: wordsFor(site.t, WORDS),
   };
@@ -140,6 +160,8 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
   if (maxPerOrder === undefined || maxPerOrder === 0) return problem("catalog.admin.badCount", "maxPerOrder");
   if (!tags) return problem("catalog.admin.badTags", "tags");
   if (!groups) return problem("catalog.admin.badChoices");
+  const sellers = formText(form, "sellers", 10_000);
+  if (options.pages && hasHalfSeller(sellers)) return problem("catalog.sellers.bad");
 
   const keep = (key: keyof AdminItem) => (found ? found.item[key] : null);
   const result = await saveItem(
@@ -170,6 +192,7 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
       lowStockAt: options.stock ? lowStockAt : (keep("lowStockAt") as number | null),
       maxPerOrder,
       binLocation: options.stock ? formOptional(form, "binLocation", 60) : (keep("binLocation") as string | null),
+      ...(options.pages ? { sellers: readSellers(sellers) } : {}),
     },
     groups,
     { actor: staff.name },
@@ -184,7 +207,7 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
 const MORE = ["maxPerOrder", "sku", "barcode", "slug", "tags"];
 
 export default function AdminItemPage() {
-  const { isNew, item, groups, categories, options, stockNow, canSeeCosts, saved, currency, see, back, words: w } = useLoaderData<typeof loader>();
+  const { isNew, item, groups, categories, options, stockNow, canSeeCosts, saved, currency, see, picture, back, words: w } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const optional = (label: string) => `${label} (${w["core.admin.optional"]})`;
   const errorFor = (name: string) => (result && result.field === name ? { error: result.message } : {});
@@ -195,11 +218,16 @@ export default function AdminItemPage() {
       title={isNew ? w["catalog.admin.addItem"] : (item?.name ?? w["catalog.admin.editItem"])}
       back={{ href: back, label: w["catalog.admin.title"] }}
       actions={
-        see ? (
-          <a href={see} className={buttonClass("secondary", "sm")}>
-            <IconExternalLink className="size-4" />
-            {w["catalog.admin.see"]}
-          </a>
+        item ? (
+          <>
+            {see ? (
+              <a href={see} className={buttonClass("secondary", "sm")}>
+                <IconExternalLink className="size-4" />
+                {w["catalog.admin.see"]}
+              </a>
+            ) : null}
+            <PictureButton picture={picture} tone="secondary" size="sm" />
+          </>
         ) : undefined
       }
     >
@@ -247,6 +275,8 @@ export default function AdminItemPage() {
               }}
             />
           </AdminSection>
+
+          {options.pages ? <SellersSection initial={item?.sellers ?? []} words={w} /> : null}
 
           <details key={result && result.field && MORE.includes(result.field) ? "open" : "closed"} open={Boolean(result?.field && MORE.includes(result.field))} className="group rounded-[min(var(--radius-card),1rem)] border border-border bg-card">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
@@ -337,6 +367,30 @@ export default function AdminItemPage() {
         ) : null}
       </SaveBar>
     </AdminPage>
+  );
+}
+
+/** Other shops that sell it. Only for sites where an item has a page to put them on. */
+function SellersSection({ initial, words: w }: { readonly initial: readonly Seller[]; readonly words: ReturnType<typeof useLoaderData<typeof loader>>["words"] }) {
+  const [sellers, setSellers] = useState<readonly Seller[]>(initial);
+  return (
+    <AdminSection title={w["catalog.sellers.title"]} description={w["catalog.sellers.about"]} flush>
+      <JsonField name="sellers" value={sellers} />
+      <RowsEditor rows={sellers} onChange={setSellers} name={(seller, index) => seller.name || `${index + 1}`}>
+        {(seller, change) => (
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <Input value={seller.name} onChange={(event) => change({ name: event.target.value })} onKeyDown={stay} maxLength={80} aria-label={w["catalog.sellers.name"]} placeholder={w["catalog.sellers.name"]} />
+            <Input value={seller.url} onChange={(event) => change({ url: event.target.value })} onKeyDown={stay} maxLength={500} inputMode="url" aria-label={w["catalog.sellers.url"]} placeholder={w["catalog.sellers.url"]} />
+          </div>
+        )}
+      </RowsEditor>
+      <div className={`p-4 sm:px-6 sm:py-5 ${sellers.length > 0 ? "border-t border-border" : ""}`}>
+        <Button type="button" tone="secondary" disabled={sellers.length >= MOST_SELLERS} onClick={() => setSellers([...sellers, { id: newRowId(), name: "", url: "" }])}>
+          <IconPlus className="size-4.5" />
+          {w["catalog.sellers.add"]}
+        </Button>
+      </div>
+    </AdminSection>
   );
 }
 

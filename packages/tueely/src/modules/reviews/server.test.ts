@@ -75,6 +75,34 @@ describe("reviews", () => {
   });
 });
 
+describe("kind words from a letter", () => {
+  it("go up without stars or a date, when staff add them that way", async () => {
+    const { id } = await add({ rating: "", saidOn: "" }, "shown");
+    const [review] = await listReviews(db);
+    expect(review).toMatchObject({ id, rating: null, saidOn: "" });
+    const view = reviewView(tueely.site, review!);
+    expect(view).toMatchObject({ rating: null, stars: "", date: "" });
+    // One that has a date comes before it.
+    await add({ name: "Bo", saidOn: "2019-05-01" }, "shown");
+    expect((await listReviews(db)).map(({ name }) => name)).toEqual(["Bo", "Ada"]);
+  });
+
+  it("don't come from the form on the site, which asks for both", async () => {
+    expect(await addReview(db, tueely.site, words({ rating: "" }))).toEqual({ ok: false, problem: "rating" });
+    expect(await add({ saidOn: "" })).toMatchObject({ saidOn: "2026-12-22" });
+  });
+});
+
+describe("a long one, where there's room for a few lines", () => {
+  const LONG = "We came on a Tuesday. The bread was warm, and nobody hurried us. We stayed until they put the chairs up, and then we stayed a little longer because it was raining.";
+
+  it("stops after a sentence and leads to the rest", async () => {
+    const review = await add({ text: LONG }, "shown");
+    expect(reviewView(tueely.site, review, { most: 80 })).toMatchObject({ text: "We came on a Tuesday. The bread was warm, and nobody hurried us.", more: { href: `/reviews#said-${review.id}`, label: "Read it all" } });
+    expect(reviewView(tueely.site, review)).toMatchObject({ text: LONG, more: null });
+  });
+});
+
 describe("the page", () => {
   const routes = [{ id: "reviews", path: "/reviews", loader: reviewsPage.loader, action: reviewsPage.action, Component: reviewsPage.default }];
   const send = (fields: Record<string, string> = {}, ip = "192.0.2.1") => {

@@ -2,9 +2,9 @@
 // the totals, and how it was paid, with any change.
 import { useEffect } from "react";
 import { useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { formatAddress, formatPhone, localeRegion } from "../../../core/index.js";
+import { dateFormat, formatAddress, formatPhone, localeRegion } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { buttonClass, formatPrice, IconReceipt, STAFF_PAGE } from "../../../ui/index.js";
+import { buttonClass, formatPrice, IconPrinter, STAFF_PAGE } from "../../../ui/index.js";
 import { getOrderByToken, listPayments, orderingConfig, receiptLabel } from "../server.js";
 
 // Printed on its own, without the site's header and footer.
@@ -18,12 +18,12 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const [payments, config] = await Promise.all([listPayments(db, order.id), orderingConfig(tueely)]);
   const { currency, locale, timezone } = site.site;
   const money = (minor: number) => formatPrice(minor, currency, locale);
-  const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
+  const when = dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const method = (name: string) => (name === "mobile" ? config.mobileMoneyName : site.t(`ordering.method.${name}`));
   const paidWith = (kind: string, how: string) => (kind === "refund" ? site.t("ordering.receipt.refunded", { method: how }) : how);
   const totals: Array<{ label: string; value: string; strong?: boolean }> = [{ label: site.t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
   if (order.discountMinor > 0) totals.push({ label: `${site.t("ordering.totals.discount")}${order.discountReason ? ` (${order.discountReason})` : ""}`, value: `−${money(order.discountMinor)}` });
-  if (order.deliveryMinor > 0) totals.push({ label: site.t("ordering.totals.delivery"), value: money(order.deliveryMinor) });
+  if (order.deliveryMinor > 0) totals.push({ label: site.t(order.shipping ? "ordering.totals.shipping" : "ordering.totals.delivery"), value: money(order.deliveryMinor) });
   if (order.taxMinor > 0) totals.push({ label: site.t(order.taxIncluded ? "ordering.totals.taxIncluded" : "ordering.totals.tax", { label: config.taxLabel }), value: money(order.taxMinor) });
   if (order.tipMinor > 0) totals.push({ label: site.t("ordering.totals.tip"), value: money(order.tipMinor) });
   totals.push({ label: site.t("ordering.totals.total"), value: money(order.totalMinor), strong: true });
@@ -136,7 +136,7 @@ export default function ReceiptPage() {
       </article>
       <div className="mt-8 text-center print:hidden">
         <button type="button" className={buttonClass("primary", "lg")} onClick={() => window.print()}>
-          <IconReceipt className="size-5" />
+          <IconPrinter className="size-5" />
           {data.words.print}
         </button>
       </div>

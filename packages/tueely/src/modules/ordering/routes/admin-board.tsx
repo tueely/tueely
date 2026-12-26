@@ -4,11 +4,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
-import { formatTime } from "../../../core/index.js";
+import { dateFormat, formatTime } from "../../../core/index.js";
 import { formInteger, formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Badge, Button, formatPrice, IconBell, IconReceipt, IconShoppingBag, IconTruck, MoreLink, Notice, Select, Switch } from "../../../ui/index.js";
+import { Badge, Button, buttonClass, formatPrice, IconBell, IconPackage, IconReceipt, IconShoppingBag, IconTruck, MoreLink, Notice, Select, Switch } from "../../../ui/index.js";
 import { partyText, todaysBookings } from "../../bookings/server.js";
-import { advanceOrder, dueText, listBoard, nextStatuses, orderingConfig, problemText, settleStalePaymentsLater, type OrderStatus } from "../server.js";
+import { addressText, advanceOrder, dueText, listBoard, nextStatuses, orderingConfig, problemText, settleStalePaymentsLater, sinceText, statusText, type OrderStatus } from "../server.js";
 
 const WORDS = [
   "ordering.admin.board",
@@ -32,8 +32,10 @@ const WORDS = [
   "ordering.board.pausedNow",
   "ordering.board.paid",
   "ordering.board.test",
+  "ordering.board.send",
   "ordering.fulfillment.pickup",
   "ordering.fulfillment.delivery",
+  "ordering.fulfillment.shipping",
   "ordering.fulfillment.counter",
   "ordering.action.accepted",
   "ordering.action.ready",
@@ -73,7 +75,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     paused: config.paused,
     busyMinutes: config.timing.busyMinutes,
     waiting: (waiting?.count ?? 0) > 0 ? site.t("ordering.board.waitingPayment", { count: waiting?.count ?? 0 }) : null,
-    updated: site.t("ordering.board.updated", { time: new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: site.site.timezone }).format(now) }),
+    updated: site.t("ordering.board.updated", { time: dateFormat(locale, { timeStyle: "short", timeZone: site.site.timezone }).format(now) }),
     newCount: orders.filter((order) => order.status === "new").length,
     newestNew: orders.filter((order) => order.status === "new").reduce((latest, order) => (order.createdAt > latest ? order.createdAt : latest), ""),
     orders: orders.map((order) => ({
@@ -85,13 +87,17 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       notes: order.notes,
       href: site.href("ordering.adminOrder", { id: order.id }),
       due: order.promisedAt ? dueText(site, { promisedAt: order.promisedAt, scheduledFor: order.scheduledFor }, now) : null,
+      // A parcel has no time to be ready by: how long it's been waiting says more.
+      ordered: order.promisedAt ? null : site.t("ordering.board.ordered", { time: sinceText(site, order.createdAt, now) }),
       late: order.promisedAt !== null && (order.status === "new" || order.status === "accepted") && Date.parse(order.promisedAt) < now,
-      next: nextStatuses(order.status, order.fulfillment),
+      // Sending a parcel asks who carries it, on the order's own page.
+      next: order.fulfillment === "shipping" && order.status === "accepted" ? [] : nextStatuses(order.status, order.fulfillment),
+      sendHref: order.fulfillment === "shipping" && order.status === "accepted" ? `${site.href("ordering.adminOrder", { id: order.id })}#send` : null,
       total: formatPrice(order.totalMinor, currency, locale),
       toPay: order.paidMinor === 0 && order.totalMinor > 0 && order.status !== "cancelled" ? site.t("ordering.board.toPay", { amount: formatPrice(order.totalMinor, currency, locale) }) : null,
       isTest: order.isTest,
-      address: order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : null,
-      statusText: site.t(`ordering.status.${order.status}`),
+      address: addressText(site, order),
+      statusText: statusText(site, order),
       lines: order.lines.map((line) => ({ id: line.id, quantity: line.quantity, name: line.name, options: line.options.map((option) => option.name).join(", "), notes: line.notes })),
     })),
   };
@@ -250,7 +256,7 @@ export default function AdminBoardPage() {
   );
 }
 
-const HOW = { pickup: IconShoppingBag, delivery: IconTruck, counter: IconReceipt } as const;
+const HOW = { pickup: IconShoppingBag, delivery: IconTruck, shipping: IconPackage, counter: IconReceipt } as const;
 
 /** One order as the kitchen reads it: its code and time across the top, what to make, and the button that moves it on. */
 function Ticket({ order, words: w }: { order: BoardOrder; words: Awaited<ReturnType<typeof loader>>["words"] }) {
@@ -267,7 +273,7 @@ function Ticket({ order, words: w }: { order: BoardOrder; words: Awaited<ReturnT
         </Link>
         <span className="text-right text-sm font-bold leading-tight">
           {order.late ? `${w["ordering.board.late"]}. ` : ""}
-          {order.due}
+          {order.due ?? order.ordered}
         </span>
       </header>
       <div className="grid gap-3.5 p-4">
@@ -300,6 +306,11 @@ function Ticket({ order, words: w }: { order: BoardOrder; words: Awaited<ReturnT
           <span className={`text-sm ${order.toPay ? "font-semibold text-danger" : "text-muted-foreground"}`}>{order.toPay ?? w["ordering.board.paid"]}</span>
         </p>
         {fetcher.data && !fetcher.data.ok ? <Notice tone="danger">{fetcher.data.message}</Notice> : null}
+        {order.sendHref ? (
+          <Link to={order.sendHref} className={`${buttonClass("secondary")} w-full`}>
+            {w["ordering.board.send"]}
+          </Link>
+        ) : null}
         {order.next.length > 0 ? (
           <div className="flex items-center gap-2">
             {order.next.map((to) => (
@@ -312,7 +323,7 @@ function Ticket({ order, words: w }: { order: BoardOrder; words: Awaited<ReturnT
                 </Button>
               </fetcher.Form>
             ))}
-            {order.status === "new" ? (
+            {order.status === "new" && order.due ? (
               <Select aria-label={w["ordering.board.delay"]} value={delay} onChange={(event) => setDelay(Number(event.target.value))} className="w-auto! shrink-0">
                 {DELAYS.map((minutes) => (
                   <option key={minutes} value={minutes}>

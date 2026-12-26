@@ -1,25 +1,33 @@
-// One page the owner writes: its words on the left, where it shows on the right.
+// One page the owner writes: its words and its sections on the left, where
+// it shows on the right.
+import { useEffect, useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, useSearchParams, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, MarkdownEditor, PhotoField, SaveBar, UnsavedGuard, useAdminWords, wordsUnder } from "../../../admin/index.js";
-import { formChecked, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EditingLock, fillWords, JsonField, MarkdownEditor, PhotoField, SaveBar, UnsavedGuard, useAdminWords, wordsUnder } from "../../../admin/index.js";
+import { editing, editingProblem, formChecked, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
 import { buttonClass, Field, IconExternalLink, Input, Switch, TextArea } from "../../../ui/index.js";
 import { WEBSITE_VOCABULARY } from "../index.js";
+import { SectionsEditor, type EditedSection } from "../section-editor.js";
+import { sectionSources } from "../section-sources.js";
+import { parseSections, readSections } from "../section.js";
 import { deletePage, getPage, PAGE_PLACES, savePage, type PagePlace, type WebsitePage } from "../server.js";
 
-const EMPTY: Omit<WebsitePage, "id" | "updatedAt"> = { slug: "", title: "", intro: "", body: "", imageUrl: null, imageAlt: "", place: "footer", showsPeople: false, isPublished: true };
+const EMPTY: Omit<WebsitePage, "id" | "updatedAt"> = { slug: "", title: "", intro: "", body: "", imageUrl: null, imageAlt: "", place: "footer", showsPeople: false, sections: [], isPublished: true };
 
 export async function loader({ context, request, params }: LoaderFunctionArgs) {
   await requireStaff(context, request, "website.edit");
   const { site, db } = getTueely(context);
   const isNew = params.id === "new";
-  const page = isNew ? EMPTY : await getPage(db, params.id ?? "");
+  const found = isNew ? null : await getPage(db, params.id ?? "");
+  const page = isNew ? EMPTY : found;
   if (!page) throw new Response(site.t("website.page.problem.notFound"), { status: 404 });
   return {
     page,
     id: isNew ? null : (params.id ?? null),
+    lock: found ? editing("website.page", found.id, found.updatedAt) : null,
     address: page.isPublished && page.slug ? site.href("website.page", { page: page.slug }) : null,
+    sources: await sectionSources(context),
     back: { href: site.href("website.adminPages"), label: site.t("website.admin.pages") },
-    words: { delete: site.t("core.admin.delete"), ...wordsUnder(site.t, WEBSITE_VOCABULARY, "website.admin.see", "website.page.") },
+    words: { delete: site.t("core.admin.delete"), ...wordsUnder(site.t, WEBSITE_VOCABULARY, "website.admin.see", "website.page.", "website.sections.heading", "website.sections.hint") },
   };
 }
 
@@ -38,6 +46,8 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
   }
 
   const before = id ? await getPage(db, id) : null;
+  const taken = before ? await editingProblem(tueely, form, editing("website.page", before.id, before.updatedAt)) : null;
+  if (taken) return { ok: false as const, problem: "taken" as const, message: taken };
   const image = await readImageField(tueely, form, "image", before?.imageUrl ?? null);
   if (!image.ok) return { ok: false as const, problem: "photo" as const, message: photoProblem(tueely, image.problem) };
   const place = formText(form, "place", 10);
@@ -55,6 +65,7 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
       imageAlt: formText(form, "imageAlt", 200),
       place: PAGE_PLACES.includes(place as PagePlace) ? (place as PagePlace) : "none",
       showsPeople: formChecked(form, "showsPeople"),
+      sections: readSections(parseSections(formText(form, "sections", 1_000_000))),
       isPublished: formChecked(form, "isPublished"),
     },
     reserved,
@@ -66,10 +77,14 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
 }
 
 export default function AdminPageEditor() {
-  const { page, id, address, back, words } = useLoaderData<typeof loader>();
+  const { page, id, lock, address, back, sources, words } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const word = useAdminWords();
   const [search] = useSearchParams();
+  const [sections, setSections] = useState<EditedSection[]>([...page.sections]);
+  // What's saved is tidied on the way: half a button goes. Start from that again.
+  const kept = JSON.stringify(page.sections);
+  useEffect(() => setSections(JSON.parse(kept) as EditedSection[]), [kept]);
   const problem = result && !result.ok ? result.problem : null;
   const errorFor = (name: string) => (problem === name && result && !result.ok ? { error: result.message } : {});
 
@@ -88,58 +103,66 @@ export default function AdminPageEditor() {
     >
       <ActionNotice result={result ?? (search.has("saved") ? { ok: true } : null)} saved={word("core.admin.saved")} />
       <UnsavedGuard form="page-form" />
-      <Form method="post" encType="multipart/form-data" id="page-form" key={id ?? "new"}>
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-          <AdminSection>
-            <div className="grid gap-5">
-              <Field label={words["website.page.title"]} {...errorFor("title")}>
-                {(ids) => <Input {...ids} name="title" defaultValue={page.title} required maxLength={120} className="h-13! text-lg! font-semibold" />}
-              </Field>
-              <Field label={words["website.page.intro"]} hint={words["website.page.introHint"]}>
-                {(ids) => <TextArea {...ids} name="intro" defaultValue={page.intro} maxLength={300} rows={2} />}
-              </Field>
-              <MarkdownEditor name="body" label={words["website.page.body"]} defaultValue={page.body} />
+      <EditingLock editing={lock} form="page-form">
+        <Form method="post" encType="multipart/form-data" id="page-form" key={id ?? "new"}>
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="grid min-w-0 gap-6">
+              <AdminSection>
+                <div className="grid gap-5">
+                  <Field label={words["website.page.title"]} {...errorFor("title")}>
+                    {(ids) => <Input {...ids} name="title" defaultValue={page.title} required maxLength={120} className="h-13! text-lg! font-semibold" />}
+                  </Field>
+                  <Field label={words["website.page.intro"]} hint={words["website.page.introHint"]}>
+                    {(ids) => <TextArea {...ids} name="intro" defaultValue={page.intro} maxLength={300} rows={2} />}
+                  </Field>
+                  <MarkdownEditor name="body" label={words["website.page.body"]} defaultValue={page.body} rows={page.sections.length > 0 && page.body.length < 400 ? 6 : 14} />
+                </div>
+              </AdminSection>
+              <AdminSection title={words["website.sections.heading"]} description={words["website.sections.hintPage"]} flush>
+                <JsonField name="sections" value={sections} />
+                <SectionsEditor sections={sections} onChange={setSections} sources={sources} />
+              </AdminSection>
             </div>
-          </AdminSection>
-          <div className="grid gap-6">
-            <AdminSection title={words["website.page.settings"]}>
-              <div className="grid gap-5">
-                <Switch name="isPublished" value="1" defaultChecked={page.isPublished} label={words["website.page.publish"]} />
-                <fieldset>
-                  <legend className="mb-2 text-sm font-semibold">{words["website.page.place"]}</legend>
-                  <div className="grid gap-2 text-[0.9375rem]">
-                    {PAGE_PLACES.map((place) => (
-                      <label key={place} className="tap-box flex cursor-pointer items-start gap-2.5 leading-snug">
-                        <input type="radio" name="place" value={place} defaultChecked={page.place === place} className="mt-0.5 size-4 shrink-0 accent-[var(--color-foreground)]" />
-                        {words[`website.page.place.${place}`]}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <Field label={words["website.page.slug"]} hint={words["website.page.slugHint"]} {...errorFor("slug")} {...errorFor("slugTaken")}>
-                  {(ids) => <Input {...ids} name="slug" defaultValue={page.slug} maxLength={80} placeholder="about" />}
-                </Field>
-                <Switch name="showsPeople" value="1" defaultChecked={page.showsPeople} label={words["website.page.showsPeople"]} />
-              </div>
-            </AdminSection>
-            <AdminSection>
-              <div className="grid gap-4">
-                <PhotoField name="image" label={words["website.page.photo"]} current={page.imageUrl} {...errorFor("photo")} />
-                <Field label={word("core.photo.alt")} hint={word("core.photo.altHint")}>
-                  {(ids) => <Input {...ids} name="imageAlt" defaultValue={page.imageAlt} maxLength={200} />}
-                </Field>
-              </div>
-            </AdminSection>
+            <div className="grid gap-6">
+              <AdminSection title={words["website.page.settings"]}>
+                <div className="grid gap-5">
+                  <Switch name="isPublished" value="1" defaultChecked={page.isPublished} label={words["website.page.publish"]} />
+                  <fieldset>
+                    <legend className="mb-2 text-sm font-semibold">{words["website.page.place"]}</legend>
+                    <div className="grid gap-2 text-[0.9375rem]">
+                      {PAGE_PLACES.map((place) => (
+                        <label key={place} className="tap-box flex cursor-pointer items-start gap-2.5 leading-snug">
+                          <input type="radio" name="place" value={place} defaultChecked={page.place === place} className="mt-0.5 size-4 shrink-0 accent-[var(--color-foreground)]" />
+                          {words[`website.page.place.${place}`]}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <Field label={words["website.page.slug"]} hint={words["website.page.slugHint"]} {...errorFor("slug")} {...errorFor("slugTaken")}>
+                    {(ids) => <Input {...ids} name="slug" defaultValue={page.slug} maxLength={80} placeholder="about" />}
+                  </Field>
+                  <Switch name="showsPeople" value="1" defaultChecked={page.showsPeople} label={words["website.page.showsPeople"]} />
+                </div>
+              </AdminSection>
+              <AdminSection>
+                <div className="grid gap-4">
+                  <PhotoField name="image" label={words["website.page.photo"]} current={page.imageUrl} {...errorFor("photo")} />
+                  <Field label={word("core.photo.alt")} hint={word("core.photo.altHint")}>
+                    {(ids) => <Input {...ids} name="imageAlt" defaultValue={page.imageAlt} maxLength={200} />}
+                  </Field>
+                </div>
+              </AdminSection>
+            </div>
           </div>
-        </div>
-      </Form>
-      <SaveBar form="page-form">
-        {id ? (
-          <ActionButton tone="ghost" size="md" className="text-danger" fields={{ intent: "delete" }} confirm={fillWords(words["website.page.deleteConfirm"], { title: page.title })}>
-            {words.delete}
-          </ActionButton>
-        ) : null}
-      </SaveBar>
+        </Form>
+        <SaveBar form="page-form">
+          {id ? (
+            <ActionButton tone="ghost" size="md" className="text-danger" fields={{ intent: "delete" }} confirm={fillWords(words["website.page.deleteConfirm"], { title: page.title })}>
+              {words.delete}
+            </ActionButton>
+          ) : null}
+        </SaveBar>
+      </EditingLock>
     </AdminPage>
   );
 }

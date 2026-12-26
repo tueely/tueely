@@ -1,13 +1,7 @@
 // What shows in place of a page: nothing at the address, or something broke.
 import { isRouteErrorResponse, useRouteError, useRouteLoaderData } from "react-router";
-import type { NavLink } from "../core/index.js";
-import { MessagePage } from "../ui/index.js";
+import { MessagePage, waysOn } from "../ui/index.js";
 import type { FrameData } from "./frame.js";
-
-/** Where to go from a page that isn't there: home, and the first page of the menu that isn't home too. */
-function waysOn(home: string, nav: readonly NavLink[] = []): NavLink[] {
-  return [{ href: "/", label: home }, ...nav.filter((link) => link.href !== "/").slice(0, 1)];
-}
 
 /** For when nothing of the site could be read, its words neither. */
 const PLAIN = {

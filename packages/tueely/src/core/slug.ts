@@ -13,3 +13,8 @@ export function slugify(text: string, maxLength = 60): string {
     .slice(0, maxLength)
     .replace(/-+$/, "");
 }
+
+/** Text to look for something in, or to look for: without accents, capitals and curly apostrophes, so "nonna's creme" finds "Nonna’s Crème". */
+export function searchable(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[‘’ʼ]/g, "'").toLowerCase();
+}

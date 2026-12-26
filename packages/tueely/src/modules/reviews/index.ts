@@ -42,6 +42,7 @@ export function reviews() {
         count: async (db: Database) => (await db.prepare("SELECT COUNT(*) AS count FROM reviews_reviews WHERE status = 'new'").first<{ count: number }>())?.count ?? 0,
       },
     ],
+    mails: [{ key: "reviews.received", to: "business", label: "reviews.mail.received", subject: "reviews.mail.receivedSubject", button: "reviews.mail.open" }],
     migrations: "migrations/reviews",
     vocabulary: REVIEWS_VOCABULARY,
   });
@@ -56,6 +57,12 @@ export const REVIEWS_VOCABULARY = {
   "reviews.from": "From {source}",
   "reviews.reply": "{name} replied",
   "reviews.seeAll": "Read more of them",
+  "reviews.more": "Read it all",
+
+  "reviews.mail.received": "Someone writes a review",
+  "reviews.mail.receivedSubject": "{name} wrote a review",
+  "reviews.mail.rating": "Rating",
+  "reviews.mail.open": "Read it and answer",
 
   "reviews.write.title": "How was it?",
   "reviews.write.rating": "Your rating",
@@ -93,13 +100,15 @@ export const REVIEWS_VOCABULARY = {
   "reviews.admin.saveReply": "Save answer",
   "reviews.admin.deleteConfirm": "Delete {name}'s review? This can't be undone.",
   "reviews.admin.add": "Add one from elsewhere",
-  "reviews.admin.addHint": "Something kind from Google, a letter or a newspaper. Only with their words as they wrote them.",
+  "reviews.admin.addHint": "Something kind from Google, a letter or a newspaper. Only with their words as they wrote them, and with stars only if they gave any.",
   "reviews.admin.source": "Where they said it",
   "reviews.admin.sourceUrl": "Its address (optional)",
   "reviews.admin.date": "When",
   "reviews.admin.name": "Who said it",
   "reviews.admin.text": "What they said",
+  "reviews.admin.dateHint": "Leave it empty if you don't know.",
   "reviews.admin.rating": "Stars",
+  "reviews.admin.noStars": "They gave none",
   "reviews.admin.addIt": "Add it",
 
   "reviews.problem.rating": "Choose how many stars.",

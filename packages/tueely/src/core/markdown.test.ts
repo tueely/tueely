@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excerptOf, markdownHtml, markdownText, parseInline, parseMarkdown, readingMinutes, safeImage, safeLink, withoutLinks } from "./markdown.js";
+import { beginningOf, excerptOf, markdownHtml, markdownText, parseInline, parseMarkdown, readingMinutes, readPhotoLine, safeImage, safeLink, withoutLinks, writePhotoLine } from "./markdown.js";
 
 const html = (text: string) => markdownHtml(text, "https://example.com");
 
@@ -34,6 +34,38 @@ describe("blocks", () => {
     expect(html('![Dough](/media/a.jpg "Two days old")')).toBe('<figure><img src="https://example.com/media/a.jpg" alt="Dough" /><figcaption>Two days old</figcaption></figure>');
   });
 
+  it("takes photos on lines right under each other as one row, and never as part of the words around them", () => {
+    const [words, row, single] = parseMarkdown("Here it is.\n![A](/a.jpg)\n![B](/b.jpg \"Two\")\n\n![C](/c.jpg)\nAnd that's that.");
+    expect(words).toMatchObject({ type: "paragraph" });
+    expect(row).toEqual({
+      type: "photos",
+      photos: [
+        { src: "/a.jpg", alt: "A", caption: "" },
+        { src: "/b.jpg", alt: "B", caption: "Two" },
+      ],
+    });
+    expect(single).toEqual({ type: "photos", photos: [{ src: "/c.jpg", alt: "C", caption: "" }] });
+    expect(html("- one\n![A](/a.jpg)")).toBe('<ul><li><p>one</p></li></ul>\n<figure><img src="https://example.com/a.jpg" alt="A" /></figure>');
+    // One in the middle of a sentence is part of it, and one from somewhere odd isn't shown at all.
+    expect(html("See ![A](/a.jpg) here")).toBe('<p>See <img src="https://example.com/a.jpg" alt="A" /> here</p>');
+    expect(html("![A](javascript:x)")).toBe("<p>A</p>");
+  });
+
+  it("says how big a photo is when its name does", () => {
+    expect(html("![A](/media/abc-1600x1067.webp)")).toBe('<figure><img src="https://example.com/media/abc-1600x1067.webp" alt="A" width="1600" height="1067" /></figure>');
+  });
+
+  it("writes a photo as a line that reads back the same, whatever is typed for it", () => {
+    for (const photo of [
+      { src: "/media/a.jpg", alt: "", caption: "" },
+      { src: "/media/a.jpg", alt: "A loaf ", caption: " still warm " },
+      { src: "https://example.com/a_(1).jpg", alt: "It's (nearly) done", caption: "“Good,” said Kit" },
+    ]) {
+      expect(readPhotoLine(writePhotoLine(photo))).toEqual(photo);
+    }
+    expect(readPhotoLine(writePhotoLine({ src: "/a.jpg", alt: "[one]\ntwo", caption: 'Say "cheese" ("now")' }))).toEqual({ src: "/a.jpg", alt: "one two", caption: "Say “cheese” (“now”)" });
+  });
+
   it("ends, whatever is left open", () => {
     expect(html("```\nnever closed")).toBe("<pre><code>never closed</code></pre>");
     expect(html("**never closed")).toBe("<p>**never closed</p>");
@@ -51,6 +83,8 @@ describe("inline", () => {
   it("leaves stars, underscores and dollars in ordinary text alone", () => {
     expect(html("2 * 3 * 4 and snake_case_name")).toBe("<p>2 * 3 * 4 and snake_case_name</p>");
     expect(html("\\*not italics\\*")).toBe("<p>*not italics*</p>");
+    expect(html("2 \\< 3 \\& 5 \\> 4, 20\\% off \\\"today\\\"")).toBe("<p>2 &lt; 3 &amp; 5 &gt; 4, 20% off &quot;today&quot;</p>");
+    expect(html("a \\ b and C:\\new")).toBe("<p>a \\ b and C:\\new</p>");
   });
 
   it("links a web address on its own, without the full stop after it", () => {
@@ -97,6 +131,20 @@ describe("text", () => {
   it("cuts an excerpt at a word", () => {
     expect(excerptOf("One two three four five", 12)).toBe("One two…");
     expect(excerptOf("Short.", 100)).toBe("Short.");
+  });
+
+  it("begins with whole paragraphs, or else whole sentences, or else whole words", () => {
+    const [one, two] = ["We came for the bread. We stayed for the soup.", "Now it's every Friday, all four of us, and the baby."];
+    expect(beginningOf(`${one}\n\n${two}`, 60)).toBe(one);
+    expect(beginningOf(`${one} ${two}`, 60)).toBe(one);
+    expect(beginningOf("Bread and soup and salt and butter and tea and jam and cheese and more bread", 40)).toBe("Bread and soup and salt and butter and…");
+    // Little would be left out.
+    expect(beginningOf(`${one} ${two}`, 80)).toBe(`${one} ${two}`);
+  });
+
+  it("never begins with half of what's bold, or of a link", () => {
+    expect(beginningOf("Bread, soup and **everything else on the long table** for all of us, every day of the week", 30)).toBe("Bread, soup and…");
+    expect(beginningOf("Bread and soup, all [on the menu by the door](/menu) and more, every day of the whole week", 34)).toBe("Bread and soup, all…");
   });
 
   it("counts a reading time of at least a minute", () => {

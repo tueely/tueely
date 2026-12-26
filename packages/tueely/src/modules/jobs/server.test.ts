@@ -7,6 +7,7 @@ import * as applicationsPage from "./routes/admin-applications.js";
 import * as jobPage from "./routes/job-page.js";
 import {
   apply,
+  deleteApplication,
   deleteJob,
   getJob,
   isOpen,
@@ -86,7 +87,7 @@ describe("a job", () => {
 describe("applying", () => {
   it("keeps who applied and for what, after the job is gone too", async () => {
     const job = await open();
-    expect(await apply(db, tueely.site, job, letter({ phone: "416 555 0100" }))).toEqual({ ok: true });
+    expect(await apply(tueely, job, letter({ phone: "416 555 0100" }))).toEqual({ ok: true, cv: null });
     expect((await getJob(db, { id: job.id }))?.applied).toBe(1);
     await deleteJob(db, job.id);
     expect(await listApplications(db, "new")).toMatchObject([{ job: "Line cook", name: "Sam Okoro", phone: "+14165550100", status: "new" }]);
@@ -94,7 +95,7 @@ describe("applying", () => {
 
   it("says what's wrong", async () => {
     const problem = async (overrides: Partial<ApplicationInput>) => {
-      const result = await apply(db, tueely.site, null, letter(overrides));
+      const result = await apply(tueely, null, letter(overrides));
       return result.ok ? null : result.problem;
     };
     expect(await problem({ name: "" })).toBe("name");
@@ -103,8 +104,21 @@ describe("applying", () => {
     expect(await problem({ link: "http://example.com/cv" })).toBe("link");
   });
 
+  it("keeps an attached CV for whoever reads applications, and deletes it with the application", async () => {
+    const pdf = new File(["%PDF-1.7 made up"], "Okoro CV (new).pdf");
+    expect(await apply(tueely, null, letter({ cv: pdf }))).toEqual({ ok: true, cv: "Okoro-CV-new.pdf" });
+    const [application] = await listApplications(db, "new");
+    expect(rows(sqlite, "SELECT id, permission, is_kept FROM core_files")).toEqual([{ id: application!.cv, permission: "jobs.applications", is_kept: 1 }]);
+    await deleteApplication(tueely, application!.id);
+    expect(rows(sqlite, "SELECT id FROM core_files")).toEqual([]);
+    // A box left empty still sends a file, with nothing in it.
+    expect(await apply(tueely, null, letter({ cv: new File([], "") }))).toEqual({ ok: true, cv: null });
+    expect(await apply(tueely, null, letter({ cv: new File(["MZ"], "cv.exe") }))).toEqual({ ok: false, problem: "cv.type" });
+    expect(await apply(tueely, null, letter({ cv: new File([new Uint8Array(1_500_001)], "cv.pdf") }))).toEqual({ ok: false, problem: "cv.size" });
+  });
+
   it("moves on one step at a time, once", async () => {
-    await apply(db, tueely.site, null, letter());
+    await apply(tueely, null, letter());
     const id = (await listApplications(db, "new"))[0]!.id;
     expect(await setApplicationStatus(db, id, "new", "hired")).toBe(false);
     expect(await setApplicationStatus(db, id, "new", "talking")).toBe(true);
@@ -119,15 +133,42 @@ describe("the pages", () => {
   it("takes an application while the job is open", async () => {
     const job = await open();
     const routes = [{ id: "job", path: "/jobs/:job", loader: jobPage.loader, action: jobPage.action, Component: jobPage.default }];
-    const send = () => renderPage(testContext(config, { db }).context, routes, "https://demo.example/jobs/line-cook", { method: "POST", body: new URLSearchParams({ ...letter() }), headers: { Origin: "https://demo.example" } });
-    expect(await send()).toMatchObject({ actionData: { ok: true } });
+    const send = (cv: File, askCv = true) => {
+      const body = new FormData();
+      for (const [name, value] of Object.entries(letter())) if (typeof value === "string") body.set(name, value);
+      body.set("cv", cv);
+      return renderPage(testContext({ ...config, settings: { "jobs.askCv": askCv } }, { db }).context, routes, "https://demo.example/jobs/line-cook", { method: "POST", body, headers: { Origin: "https://demo.example" } });
+    };
+    expect(await send(new File(["MZ"], "cv.exe"))).toMatchObject({ actionData: { ok: false, field: "cv", message: "Send a PDF, a Word document or a photo." } });
+    expect(await send(new File(["%PDF-1.7"], "cv.pdf"))).toMatchObject({ actionData: { ok: true } });
+    expect(rows(sqlite, "SELECT id FROM core_files")).toHaveLength(1);
+    // Where the form has no place for one, none is kept.
+    expect(await send(new File(["%PDF-1.7"], "cv.pdf"), false)).toMatchObject({ actionData: { ok: true } });
+    expect(rows(sqlite, "SELECT id FROM core_files")).toHaveLength(1);
     await setJobStatus(db, job.id, "closed");
-    expect(await send()).toMatchObject({ actionData: { ok: false } });
-    expect(rows(sqlite, "SELECT id FROM jobs_applications")).toHaveLength(1);
+    expect(await send(new File([], ""))).toMatchObject({ actionData: { ok: false, field: null } });
+    expect(rows(sqlite, "SELECT id FROM jobs_applications")).toHaveLength(2);
+  });
+
+  it("asks for a CV once the owner says so, and for a link either way", async () => {
+    await open();
+    const routes = [{ id: "job", path: "/jobs/:job", loader: jobPage.loader, action: jobPage.action, Component: jobPage.default }];
+    const form = async (settings: Record<string, unknown>) => {
+      const shown = await renderPage(testContext({ ...config, settings }, { db }).context, routes, "https://demo.example/jobs/line-cook");
+      if (shown instanceof Response) throw new Error("expected a page");
+      return shown.html;
+    };
+    const plain = await form({});
+    expect(plain).toContain("Link to your CV or work (optional)");
+    expect(plain).not.toContain('type="file"');
+    const asking = await form({ "jobs.askCv": true });
+    expect(asking).toContain("Your CV (optional)");
+    expect(asking).toContain("A link to your work (optional)");
+    expect(asking).toContain('type="file"');
   });
 
   it("shows applications to a manager, and not to the rest of the team", async () => {
-    await apply(db, tueely.site, null, letter());
+    await apply(tueely, null, letter());
     const routes = [{ id: "applications", path: "/admin/jobs/applications", loader: applicationsPage.loader, action: applicationsPage.action, Component: () => null }];
     for (const role of ["staff", "editor", "writer", "driver"] as const) {
       expect(await (await signedIn(config, db, { id: role, name: role, role })).open(routes, "/admin/jobs/applications")).toMatchObject({ status: 403 });

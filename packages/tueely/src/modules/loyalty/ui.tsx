@@ -25,7 +25,7 @@ const TILT = [-9, 6, -4, 11, -7, 3, 9, -12, 5, -6, 8, -3, 12, -8, 4, -10, 7, -5,
 export function PunchCard({ name, stamps, total, label, children, aside, className }: PunchCardProps) {
   const columns = total <= 6 ? total : Math.ceil(total / 2);
   return (
-    <div className={`overflow-hidden rounded-[min(var(--radius-card),1.5rem)] bg-primary p-5 text-primary-foreground shadow-[0_1.5rem_3rem_-1.5rem_rgb(0_0_0/0.35)] sm:p-7 ${className ?? ""}`}>
+    <div className={`tone-brand overflow-hidden rounded-[min(var(--radius-card),1.5rem)] p-5 shadow-[0_1.5rem_3rem_-1.5rem_rgb(0_0_0/0.35)] sm:p-7 ${className ?? ""}`}>
       <p className="display-md max-w-[14ch]">{name}</p>
       <div role="img" aria-label={label} className="mt-6 grid gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
         {Array.from({ length: total }, (_, index) => {
@@ -34,7 +34,7 @@ export function PunchCard({ name, stamps, total, label, children, aside, classNa
           return (
             <span key={index} className={`grid aspect-square max-w-20 place-items-center rounded-full border-2 border-current ${stamped ? "" : "opacity-45"} ${last && !stamped ? "border-dashed opacity-90!" : ""}`}>
               {stamped ? (
-                <span className="grid size-[86%] place-items-center rounded-full bg-primary-foreground text-primary" style={{ transform: `rotate(${TILT[index % TILT.length]}deg) translate(${(index % 3) - 1}px, ${(index % 2) - 0.5}px)` }}>
+                <span className="grid size-[86%] place-items-center rounded-full bg-primary text-primary-foreground" style={{ transform: `rotate(${TILT[index % TILT.length]}deg) translate(${(index % 3) - 1}px, ${(index % 2) - 0.5}px)` }}>
                   {last ? <IconGift className="size-1/2" /> : <IconStar className="size-1/2 fill-current" />}
                 </span>
               ) : last ? (

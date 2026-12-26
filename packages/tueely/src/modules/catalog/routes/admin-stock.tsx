@@ -1,6 +1,7 @@
 // Stock: what's running low, deliveries in, counts and write-offs, and
 // every recent change to a count.
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { dateFormat, numberFormat } from "../../../core/index.js";
 import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, adminTable, EmptyState, Figures, wordsFor } from "../../../admin/index.js";
 import type { DashboardFigure } from "../../../core/index.js";
 import { formInteger, getTueely, logActivity, requireStaff } from "../../../server/index.js";
@@ -42,9 +43,9 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const { site, db } = getTueely(context);
   const { currency, locale, timezone } = site.site;
   const [summary, low, movements, items] = await Promise.all([stockSummary(db), listLowStock(db), listMovements(db, { limit: 60 }), listItemsForAdmin(db)]);
-  const when = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
+  const when = dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const canSeeCosts = staff.permissions.has("catalog.costs");
-  const number = new Intl.NumberFormat(locale);
+  const number = numberFormat(locale);
   const withoutCost = summary.withoutCost === 0 ? null : summary.withoutCost === 1 ? site.t("catalog.stock.withoutCostOne") : site.t("catalog.stock.withoutCost", { count: summary.withoutCost });
   const figures: DashboardFigure[] = [
     { label: site.t("catalog.stock.items"), value: number.format(summary.items) },

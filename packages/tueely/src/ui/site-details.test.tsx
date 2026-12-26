@@ -18,7 +18,7 @@ describe("OpenStatus", () => {
   it("says whether it's open and until when", () => {
     const html = renderToStaticMarkup(<OpenStatus status={hours.status} />);
     expect(html).toContain(">Open now</span>");
-    expect(html).toContain(">until 2:30 p.m.</span>");
+    expect(html).toContain(">until 2:30\u00a0p.m.</span>");
     // The dot is green only while it's open, and says nothing to a screen reader.
     expect(html).toMatch(/<span aria-hidden="true" class="[^"]*bg-success/);
   });
@@ -38,7 +38,7 @@ describe("HoursTable", () => {
     expect(html.match(/aria-current/g)).toHaveLength(1);
     expect(html).toMatch(/<tr aria-current="date"[^>]*><th scope="row"[^>]*>Tuesday<\/th>/);
     expect(html).toContain('<span class="block">Closed</span>');
-    expect(html).toContain('<span class="block">11:30 a.m. – 2:30 p.m.</span><span class="block">5:00 p.m. – 10:00 p.m.</span>');
+    expect(html).toContain('<span class="block">11:30\u00a0a.m. – 2:30\u00a0p.m.</span><span class="block">5:00\u00a0p.m. – 10:00\u00a0p.m.</span>');
   });
 });
 

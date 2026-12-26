@@ -1,8 +1,9 @@
 // Module contract.
-import type { ResolvedSite } from "./config.js";
+import type { NavLink, ResolvedSite } from "./config.js";
 import type { DashboardContext, DashboardSource } from "./dashboard.js";
 import type { Database } from "./database.js";
 import type { IconName } from "./icon-names.js";
+import type { ModuleMail } from "./mail.js";
 import type { PermissionDefinition } from "./permissions.js";
 import type { SettingInput } from "./settings.js";
 import type { Vocabulary } from "./vocabulary.js";
@@ -81,6 +82,12 @@ export interface ModuleAction {
    * without it, lowest number first.
    */
   readonly standIn?: number;
+  /**
+   * Whether there's something to do there yet. On a new site, a button to an
+   * empty page waits until it isn't. Runs for public pages, so keep it to one
+   * quick query.
+   */
+  readonly isReady?: (context: DashboardContext) => Promise<boolean>;
 }
 
 /**
@@ -167,10 +174,17 @@ export interface ModuleDefinition<Options = unknown> {
    * a route's path: href("catalog.item", { item: "tea" }).
    */
   readonly sitemapPaths?: (db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string) => Promise<readonly (string | ListedPage)[]>;
+  /**
+   * Links to pages from the database, for the site's menus, such as a form's
+   * own page. Runs for every public page, so keep it to one quick query.
+   */
+  readonly menuLinks?: (db: Database, href: (routeId: string, params?: Readonly<Record<string, string>>) => string) => Promise<readonly NavLink[]>;
   /** What it shows on the admin's home page. Load server code with import() inside, so the config stays light. */
   readonly dashboard?: readonly DashboardSource[];
   /** What to do first with this module, for the checklist on the admin's home page. */
   readonly setup?: readonly SetupStep[];
+  /** The emails it can send, for the Email page. Its server code sends them with sendMail. */
+  readonly mails?: readonly ModuleMail[];
   /**
    * Runs after someone opens a public page, once it's been sent. For
    * counting visits: nothing waits for it, and a failure is only logged.
@@ -201,6 +215,7 @@ export function defineModule<const Options>(definition: ModuleDefinition<Options
     ["Setting", Object.keys(definition.settings ?? {})],
     ["Permission", Object.keys(definition.permissions ?? {})],
     ["Route id", (definition.routes ?? []).map((route) => route.id)],
+    ["Email", (definition.mails ?? []).map((mail) => mail.key)],
   ];
   for (const [kind, keys] of namespaced) {
     for (const key of keys) {

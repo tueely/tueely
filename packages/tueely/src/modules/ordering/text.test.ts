@@ -3,7 +3,7 @@ import { resolveSite } from "../../core/index.js";
 import { catalog } from "../catalog/index.js";
 import { ordering } from "./index.js";
 import { salesChart } from "./dashboard.js";
-import { aroundText, directionsUrl, dueText, paymentText, whenText } from "./text.js";
+import { aroundText, directionsUrl, dueText, paymentText, sinceText, whenText } from "./text.js";
 
 const site = resolveSite({ site: { name: "Demo" }, modules: [catalog(), ordering({ delivery: true })] });
 
@@ -30,6 +30,8 @@ describe("times on an order", () => {
     expect(plain(whenText(here, at(0.75), now))).toBe("Today 6:45 p.m.");
     expect(plain(whenText(here, at(16), now))).toBe("Tomorrow 10:00 a.m.");
     expect(plain(whenText(here, at(48), now))).toBe("Thu, Dec 24, 6:00 p.m.");
+    expect(plain(sinceText(here, at(-5), now))).toBe("today 1:00 p.m.");
+    expect(plain(sinceText(here, at(48), now))).toBe("Thu, Dec 24, 6:00 p.m.");
     expect(plain(aroundText(here, at(0.75), now))).toBe("6:45 p.m.");
     expect(plain(aroundText(here, at(16), now))).toBe("10:00 a.m. tomorrow");
   });

@@ -7,7 +7,7 @@
 // checkout whose webhook never came (payments.ts).
 import type { ActionFunctionArgs } from "react-router";
 import { getTueely, logActivity, newId } from "../../../server/index.js";
-import { expireOrder, getOrder, markPaid, stripeKeys, verifyStripeSignature } from "../server.js";
+import { expireOrder, getOrder, settlePaid, stripeKeys, verifyStripeSignature } from "../server.js";
 
 interface StripeEvent {
   readonly id: string;
@@ -42,7 +42,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded":
       if (orderId && object.payment_status === "paid") {
-        const paid = await markPaid(db, orderId, {
+        const paid = await settlePaid(tueely, orderId, {
           paymentIntent: typeof object.payment_intent === "string" ? object.payment_intent : null,
           sessionId: String(object.id),
           amountMinor: typeof object.amount_total === "number" ? object.amount_total : 0,

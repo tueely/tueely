@@ -65,6 +65,8 @@ export const NEWSLETTER_VOCABULARY = {
   "newsletter.admin.howText": "Download the list and bring it into the tool you send with. The last column is each person's own link to leave: put it at the end of every email. People who left are never in the download.",
   "newsletter.admin.add": "Add someone",
   "newsletter.admin.addHint": "Only someone who asked you to, in person or on paper.",
+  "newsletter.admin.email": "Their email",
+  "newsletter.admin.name": "Their first name (optional)",
   "newsletter.admin.addIt": "Add to the list",
   "newsletter.admin.remove": "Take off the list",
   "newsletter.admin.erase": "Erase",

@@ -4,139 +4,52 @@
  * makes the admin look like a business and not an empty form.
  */
 import { weekdayIndex } from "../core/index.js";
+import { orderTables, subscriberTables, visitTables } from "./activity.js";
+import { onSale } from "./catalog.js";
 import type { SampleClock } from "./clock.js";
-import { code, codes, INES, JULES, KIT, person, PEOPLE_COUNT, pick, someone, TOMAS, WREN } from "./people.js";
-import { DISHES } from "./restaurant-catalog.js";
+import { code, codes, INES, JULES, KIT, person, pick, TOMAS, WREN } from "./people.js";
+import { RESTAURANT_SHIPPING, SECTIONS } from "./restaurant-catalog.js";
 import { numbered, type SampleRow, type SampleTable } from "./sql.js";
 
-const WEEKS = 6;
-/** Orders on an ordinary Monday, Tuesday and so on. */
-const BUSY = [9, 11, 12, 15, 24, 27, 19];
-const TAX = 0.13;
-const STREETS = ["Lantern Street", "Alder Avenue", "Quarry Road", "Mill Lane", "Harbord Row", "Clement Street", "Tannery Way", "Orchard Crescent"];
-const NOTES = ["Extra napkins, please.", "Ring twice, the bell is shy.", "No onions on anything.", "It's a birthday. Could you write Happy 7th on the box?", "Leave it with the front desk.", "Well done on the crust, please."];
-
-export function restaurantOrders(clock: SampleClock): SampleTable[] {
-  const orders: SampleRow[] = [];
-  const lines: Array<Record<string, string | number | null>> = [];
-  const events: SampleRow[] = [];
-  const payments: SampleRow[] = [];
-  const orderCode = codes(clock, 4);
-  let receipt = 1000;
-
-  const add = (index: number, createdAt: string, state: { readonly status: string; readonly channel?: "online" | "counter"; readonly fulfillment?: "pickup" | "delivery"; readonly scheduledFor?: string; readonly promisedAt?: string; readonly history?: readonly (readonly [string, number])[] }) => {
-    const channel = state.channel ?? pick(clock, [["online", 6], ["counter", 4]] as const);
-    const fulfillment = channel === "counter" ? "counter" : (state.fulfillment ?? pick(clock, [["pickup", 6], ["delivery", 4]] as const));
-    const who = channel === "counter" ? null : someone(clock);
-    const id = `order-${index}`;
-
-    const count = pick(clock, [[1, 3], [2, 5], [3, 4], [4, 2]] as const);
-    const chosen = new Set<(typeof DISHES)[number]>();
-    while (chosen.size < count) chosen.add(pick(clock, DISHES.map((dish) => [dish, dish.popular] as const)));
-    let subtotal = 0;
-    for (const [position, dish] of [...chosen].entries()) {
-      const options = dish.choices.flatMap((choice) => {
-        if (choice.min === 0 && clock.random() > 0.25) return [];
-        const option = choice.min > 0 && clock.random() < 0.7 ? choice.options[0] : choice.options[Math.floor(clock.random() * choice.options.length)];
-        return option ? [{ group: choice.name, name: option[0], priceMinor: option[1] }] : [];
-      });
-      const unit = dish.price + options.reduce((sum, option) => sum + option.priceMinor, 0);
-      const quantity = pick(clock, [[1, 7], [2, 3], [3, 0.6]] as const);
-      subtotal += unit * quantity;
-      lines.push({ id: `${id}-${position + 1}`, order_id: id, item_id: dish.id, name: dish.name, options: options.length > 0 ? JSON.stringify(options) : null, unit_price_minor: unit, quantity, line_total_minor: unit * quantity, cost_minor: dish.cost, position });
-    }
-
-    const delivery = fulfillment === "delivery" ? 399 + 100 * Math.floor(clock.random() * 4) : 0;
-    const tax = Math.round(subtotal * TAX);
-    const tip = channel === "online" && clock.random() < 0.55 ? Math.round((subtotal * pick(clock, [[10, 2], [15, 5], [20, 2]] as const)) / 100) : 0;
-    const total = subtotal + delivery + tax + tip;
-    const isDone = state.status === "completed";
-    const inStore = channel === "online" && clock.random() < 0.3;
-    const isPaid = isDone || (channel === "online" && !inStore && state.status !== "cancelled");
-    const paidAt = isDone ? new Date(Date.parse(createdAt) + (inStore ? 28 : 1) * 60_000).toISOString() : createdAt;
-    const street = STREETS[Math.floor(clock.random() * STREETS.length)]!;
-    const staff = channel === "counter" ? pick(clock, [[WREN, 5], [KIT, 3], [TOMAS, 1]] as const) : null;
-    // Now and then something comes back: one of the first thing on the order, with its tax.
-    const returned = isDone && index % 71 === 0 ? lines.find((line) => line.id === `${id}-1`) : undefined;
-    const refunded = returned ? Math.round(Number(returned.unit_price_minor) * (1 + TAX)) : 0;
-    if (returned) returned.refunded_quantity = 1;
-    orders.push({
-      id,
-      code: `A-${orderCode()}`,
-      token: `sample-${code(clock, 24)}`,
-      channel,
-      status: state.status,
-      fulfillment,
-      customer_name: who?.name ?? "",
-      customer_phone: who?.phone ?? null,
-      customer_email: who && clock.random() < 0.6 ? who.email : null,
-      notes: channel === "online" && clock.random() < 0.14 ? NOTES[Math.floor(clock.random() * NOTES.length)]! : null,
-      scheduled_for: state.scheduledFor ?? null,
-      promised_at: state.promisedAt ?? (channel === "online" ? new Date(Date.parse(createdAt) + (fulfillment === "delivery" ? 50 : 25) * 60_000).toISOString() : null),
-      address: fulfillment === "delivery" ? `${12 + Math.floor(clock.random() * 180)} ${street}, Toronto` : null,
-      address_details: fulfillment === "delivery" && clock.random() < 0.4 ? `Unit ${2 + Math.floor(clock.random() * 30)}` : null,
-      distance_km: fulfillment === "delivery" ? Math.round((1 + clock.random() * 5) * 10) / 10 : null,
-      subtotal_minor: subtotal,
-      delivery_minor: delivery,
-      tax_minor: tax,
-      tip_minor: tip,
-      total_minor: total,
-      paid_minor: isPaid ? total : 0,
-      refunded_minor: refunded,
-      payment_method: channel === "counter" ? "counter" : inStore ? "in_store" : "card",
-      receipt_no: channel === "counter" ? ++receipt : null,
-      staff_label: staff,
-      cancel_reason: state.status === "cancelled" ? "Changed their mind" : null,
-      created_at: createdAt,
-      updated_at: createdAt,
-      paid_at: isPaid ? paidAt : null,
-      completed_at: isDone ? new Date(Date.parse(createdAt) + (channel === "counter" ? 0 : fulfillment === "delivery" ? 47 : 26) * 60_000).toISOString() : null,
-      cancelled_at: state.status === "cancelled" ? createdAt : null,
-    });
-    if (isPaid) {
-      const method = channel === "counter" ? pick(clock, [["card", 7], ["cash", 3]] as const) : inStore ? "in_store" : "online";
-      const tendered = method === "cash" ? Math.ceil(total / 1000) * 1000 : null;
-      payments.push({ id: `${id}-payment`, order_id: id, kind: "payment", method, amount_minor: total, tendered_minor: tendered, change_minor: tendered === null ? null : tendered - total, staff_label: staff, created_at: paidAt });
-      if (refunded > 0) payments.push({ id: `${id}-refund`, order_id: id, kind: "refund", method: method === "in_store" ? "cash" : method, amount_minor: refunded, tendered_minor: null, change_minor: null, staff_label: TOMAS, created_at: new Date(Date.parse(paidAt) + 55 * 60_000).toISOString() });
-    }
-    for (const [status, after] of state.history ?? []) {
-      events.push({ order_id: id, status, actor: status === "new" ? "customer" : status === "out_for_delivery" ? JULES : TOMAS, note: null, created_at: new Date(Date.parse(createdAt) + after * 60_000).toISOString() });
-    }
-  };
-
-  let index = 0;
-  // Today's too, up to an hour or so ago: anything later is on the board below.
-  const finished = clock.minutes(-75);
-  for (let day = -WEEKS * 7; day <= 0; day++) {
-    const date = clock.day(day);
-    // Every week a little better than the last.
-    const growth = 0.82 + ((day + WEEKS * 7) / (WEEKS * 7)) * 0.3;
-    const count = Math.round(BUSY[weekdayIndex(date)]! * growth * (0.85 + clock.random() * 0.3));
-    for (let order = 0; order < count; order++) {
-      const hour = pick(clock, weekdayIndex(date) === 0 ? ([[9, 2], [10, 3], [11, 4], [12, 7], [13, 6], [14, 2]] as const) : ([[9, 2], [10, 2], [11, 3], [12, 7], [13, 6], [15, 1], [17, 3], [18, 8], [19, 9], [20, 5]] as const));
-      const at = clock.at(date, `${String(hour).padStart(2, "0")}:${String(Math.floor(clock.random() * 60)).padStart(2, "0")}`);
-      if (at > finished) continue;
-      add(++index, at, { status: clock.random() < 0.025 ? "cancelled" : "completed", ...(day > -3 || index % 71 === 0 ? { history: [["new", 0], ["accepted", 2], ["ready", 21], ["completed", 26]] as const } : {}) });
-    }
-  }
-  // Right now: what's on the board.
-  add(++index, clock.minutes(-3), { status: "new", channel: "online", fulfillment: "pickup", history: [["new", 0]] });
-  add(++index, clock.minutes(-6), { status: "new", channel: "online", fulfillment: "delivery", history: [["new", 0]] });
-  add(++index, clock.minutes(-14), { status: "accepted", channel: "online", fulfillment: "pickup", history: [["new", 0], ["accepted", 1]] });
-  add(++index, clock.minutes(-19), { status: "accepted", channel: "online", fulfillment: "delivery", history: [["new", 0], ["accepted", 2]] });
-  add(++index, clock.minutes(-27), { status: "ready", channel: "online", fulfillment: "pickup", history: [["new", 0], ["accepted", 1], ["ready", 22]] });
-  add(++index, clock.minutes(-41), { status: "out_for_delivery", channel: "online", fulfillment: "delivery", history: [["new", 0], ["accepted", 3], ["ready", 24], ["out_for_delivery", 29]] });
-  const later = clock.at(clock.day(1), "18:30");
-  add(++index, clock.minutes(-55), { status: "new", channel: "online", fulfillment: "pickup", scheduledFor: later, promisedAt: later, history: [["new", 0]] });
-  for (const ago of [52, 66]) add(++index, clock.minutes(-ago), { status: "completed", history: [["new", 0], ["accepted", 2], ["ready", 19], ["completed", 24]] });
-
-  return [
-    { table: "ordering_orders", rows: orders },
-    { table: "ordering_order_lines", rows: lines },
-    { table: "ordering_events", rows: numbered(events) },
-    { table: "ordering_payments", rows: payments },
-  ];
-}
+/** Six weeks of orders. Every week a little better than the last. */
+export const restaurantOrders = (clock: SampleClock): SampleTable[] =>
+  orderTables(clock, {
+    items: onSale(SECTIONS),
+    weeks: 6,
+    busy: [9, 11, 12, 15, 24, 27, 19],
+    hours: (weekday) => (weekday === 0 ? [[9, 2], [10, 3], [11, 4], [12, 7], [13, 6], [14, 2]] : [[9, 2], [10, 2], [11, 3], [12, 7], [13, 6], [15, 1], [17, 3], [18, 8], [19, 9], [20, 5]]),
+    counter: 0.4,
+    tills: [[WREN, 5], [KIT, 3], [TOMAS, 1]],
+    kitchen: TOMAS,
+    driver: JULES,
+    streets: ["Lantern Street", "Alder Avenue", "Quarry Road", "Mill Lane", "Harbord Row", "Clement Street", "Tannery Way", "Orchard Crescent"],
+    city: "Toronto",
+    notes: ["Extra napkins, please.", "Ring twice, the bell is shy.", "No onions on anything.", "It's a birthday. Could you write Happy 7th on the box?", "Leave it with the front desk.", "Well done on the crust, please."],
+    tax: 0.13,
+    delivers: true,
+    ships: {
+      share: 0.08,
+      items: onSale(SECTIONS.filter((section) => section.id === "larder")),
+      rates: RESTAURANT_SHIPPING.rates,
+      to: [
+        { line1: "18 Tern Street", line2: "", city: "Kingston", region: "ON", postalCode: "K7L 0A1", country: "CA" },
+        { line1: "402 Cannery Row", line2: "Unit 11", city: "Victoria", region: "BC", postalCode: "V8W 0A1", country: "CA" },
+        { line1: "6 Orchard Hill", line2: "", city: "Wolfville", region: "NS", postalCode: "B4P 0A1", country: "CA" },
+      ],
+    },
+    tips: true,
+    takes: { pickup: 26, delivery: 47 },
+    open: [
+      { ago: 3, status: "new" },
+      { ago: 6, status: "new", fulfillment: "delivery" },
+      { ago: 14, status: "accepted", steps: [["accepted", 1]] },
+      { ago: 19, status: "accepted", fulfillment: "delivery", steps: [["accepted", 2]] },
+      { ago: 27, status: "ready", steps: [["accepted", 1], ["ready", 22]] },
+      { ago: 41, status: "out_for_delivery", fulfillment: "delivery", steps: [["accepted", 3], ["ready", 24], ["out_for_delivery", 29]] },
+      { ago: 55, status: "new", scheduledFor: clock.at(clock.day(1), "18:30") },
+      { ago: 230, status: "accepted", fulfillment: "shipping", steps: [["accepted", 12]] },
+    ],
+  });
 
 export function restaurantBookings(clock: SampleClock): SampleTable[] {
   const notes = ["A birthday. She'll pretend she doesn't want a candle.", "Could we have the corner by the plants?", "One high chair, please.", "Two of us don't eat meat.", "We're in a bit of a hurry: a play at eight.", "First time back since we got engaged here."];
@@ -223,7 +136,7 @@ export function restaurantReviews(clock: SampleClock): SampleTable[] {
         row(2, 11, 5, "The ragù tastes like somebody's been worrying about it since yesterday. I've since learned that they have.", 20, { is_featured: true }),
         row(3, 23, 5, "Best crust in the city. I've done the research, and I have the trousers to prove it.", 33, { is_featured: true, source: "Google" }),
         row(4, 30, 4, "Lovely food and very kind people. It gets loud on a Friday, so ask for the garden corner if you want to talk.", 8, { reply: "Fair point, and good advice. Before seven it's calmer, and we're putting felt under the chairs. Wren" }),
-        row(5, 16, 5, "I ate by myself at the bar with a book, and nobody made it strange. That's rarer than good pizza.", 41),
+        row(5, 16, 5, "I ate by myself at the counter with a book, and nobody made it strange. That's rarer than good pizza.", 41),
         row(6, 2, 5, "Ordered online at noon on a Tuesday, and picked it up nineteen minutes later, still hot. The box had a drawing of a dog on it. We don't have a dog. We loved it.", 26),
         row(7, 37, 4, "The dough class is worth every cent. I'd have liked it to be a bit longer, but by then I was very full.", 47, { reply: "We keep trying to make it longer, and people keep falling asleep. Come back for the bread one. Odile" }),
         row(8, 19, 5, "They remembered my name after one visit, and that I'd had an exam. I passed, by the way.", 58, { source: "Google" }),
@@ -239,32 +152,7 @@ export function restaurantReviews(clock: SampleClock): SampleTable[] {
 /** "Amara O.", as people sign a review. */
 const shortName = (name: string) => name.replace(/^(\S+) (\S).*$/, "$1 $2.");
 
-/** Ways people make an email from their name, so nobody turns up twice with the same one: "amara.obi", "aobi", "obi.amara". */
-function emailFor(name: string, way: number): string {
-  const [first = "", last = ""] = name.toLowerCase().split(" ");
-  return `${[`${first}.${last}`, `${first.slice(0, 1)}${last}`, `${last}.${first}`][way] ?? `${first}${way}`}@example.com`;
-}
-
-export function restaurantSubscribers(clock: SampleClock): SampleTable[] {
-  const rows: SampleRow[] = [];
-  for (let index = 0; index < 86; index++) {
-    const who = person(index);
-    const daysAgo = Math.floor(((index * 37) % 180) ** 1.05 / 1.3);
-    const left = index % 21 === 20;
-    rows.push({
-      id: `subscriber-${index + 1}`,
-      email: emailFor(who.name, Math.floor(index / PEOPLE_COUNT)),
-      name: index % 3 === 0 ? "" : who.name.split(" ")[0]!,
-      status: left ? "off" : "on",
-      source: index % 9 === 4 ? "staff" : "site",
-      consent: "We only use it to write to you. Every email has a link to leave.",
-      token: `sample-${code(clock, 30)}`,
-      joined_at: clock.minutes(-daysAgo * 1440 - ((index * 53) % 900)),
-      left_at: left ? clock.minutes(-Math.floor(daysAgo / 2) * 1440) : null,
-    });
-  }
-  return [{ table: "newsletter_subscribers", rows }];
-}
+export const restaurantSubscribers = (clock: SampleClock): SampleTable[] => subscriberTables(clock, 86);
 
 const LINE_COOK = `You'll run the pasta station four nights a week, and learn the oven on the fifth if you want to.
 
@@ -371,48 +259,27 @@ export function restaurantLoyalty(clock: SampleClock): SampleTable[] {
   ];
 }
 
-export function restaurantInsights(clock: SampleClock, href: (route: string, params?: Readonly<Record<string, string>>) => string | null): SampleTable[] {
-  const pages: SampleRow[] = [];
-  const visits: SampleRow[] = [];
-  const everyPage: readonly (readonly [string | null, number])[] = [
-    ["/", 0.86],
-    [href("catalog.index"), 0.71],
-    [href("bookings.index"), 0.24],
-    [href("ordering.checkout"), 0.17],
-    [href("website.page", { page: "about" }), 0.13],
-    [href("events.index"), 0.12],
-    [href("blog.index"), 0.1],
-    [href("gallery.index"), 0.09],
-    [href("blog.post", { post: "three-days" }), 0.08],
-    [href("services.index"), 0.07],
-    [href("enquiries.contact"), 0.06],
-    [href("events.event", { event: "dough-class" }), 0.05],
-    [href("jobs.index"), 0.03],
-  ];
-  const shares = everyPage.filter((entry): entry is readonly [string, number] => entry[0] !== null);
-  const sources = [["Google", 0.44], ["", 0.27], ["Instagram", 0.16], ["Facebook", 0.05], ["Tripadvisor", 0.04], ["lanternstreet.example", 0.03]] as const;
-  const week = [0.72, 0.78, 0.86, 1, 1.42, 1.5, 1.2];
-  for (let back = 185; back >= 0; back--) {
-    const day = clock.day(-back);
-    const today = back === 0 ? 0.45 : 1;
-    const count = Math.round(118 * week[weekdayIndex(day)]! * (0.7 + ((185 - back) / 185) * 0.5) * (0.88 + clock.random() * 0.24) * today);
-    visits.push({ day, kind: "all", value: "", visits: count });
-    const phones = Math.round(count * (0.7 + clock.random() * 0.06));
-    visits.push({ day, kind: "device", value: "phone", visits: phones }, { day, kind: "device", value: "computer", visits: count - phones });
-    for (const [value, share] of sources) {
-      const from = Math.round(count * share * (0.85 + clock.random() * 0.3));
-      if (from > 0) visits.push({ day, kind: "source", value, visits: from });
-    }
-    for (const [path, share] of shares) {
-      const views = Math.round(count * share * (0.85 + clock.random() * 0.3));
-      if (views > 0) pages.push({ day, path, views });
-    }
-  }
-  return [
-    { table: "insights_pages", rows: pages },
-    { table: "insights_visits", rows: visits },
-  ];
-}
+export const restaurantInsights = (clock: SampleClock, href: (route: string, params?: Readonly<Record<string, string>>) => string | null): SampleTable[] =>
+  visitTables(clock, {
+    pages: [
+      ["/", 0.86],
+      [href("catalog.index"), 0.71],
+      [href("bookings.index"), 0.24],
+      [href("ordering.checkout"), 0.17],
+      [href("website.page", { page: "about" }), 0.13],
+      [href("events.index"), 0.12],
+      [href("blog.index"), 0.1],
+      [href("gallery.index"), 0.09],
+      [href("blog.post", { post: "three-days" }), 0.08],
+      [href("services.index"), 0.07],
+      [href("enquiries.contact"), 0.06],
+      [href("events.event", { event: "dough-class" }), 0.05],
+      [href("jobs.index"), 0.03],
+    ],
+    sources: [["Google", 0.44], ["", 0.27], ["Instagram", 0.16], ["Facebook", 0.05], ["Tripadvisor", 0.04], ["lanternstreet.example", 0.03]],
+    daily: 118,
+    week: [0.72, 0.78, 0.86, 1, 1.42, 1.5, 1.2],
+  });
 
 export function restaurantTeam(clock: SampleClock): SampleTable[] {
   const member = (id: string, name: string, role: string, level: string | null, minutesAgo: number): SampleRow => ({ id: `staff-${id}`, name, email: `${id}@example.com`, role, level, is_active: true, last_seen_at: clock.minutes(-minutesAgo) });
@@ -440,7 +307,7 @@ export function restaurantTeam(clock: SampleClock): SampleTable[] {
         did(1390, WREN, "loyalty", "Gave Amara a reward"),
         did(420, INES, "reviews", "Answered Ana M.'s review"),
         did(260, TOMAS, "core", "Changed the hours for a holiday"),
-        did(190, KIT, "blog", "Sent “How to choose a wine without a lecture” for review"),
+        did(190, KIT, "blog", "Sent “How to choose a coffee without a lecture” for review"),
         did(75, WREN, "bookings", "Confirmed a booking for 2"),
         did(24, TOMAS, "catalog", "Counted Dark rye: 4 left"),
       ]),

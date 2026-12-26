@@ -11,26 +11,32 @@ Whichever a site has, it comes out whole. The menu, the buttons in the header, t
 
 ## The list
 
-Names are the plain ones. A preset gives each the words of a kind of business: the catalog is a restaurant's Menu, a shop's Products and a salon's Shop.
+Names are the plain ones. A preset gives each the words of a kind of business: the catalog is a restaurant's Menu and a shop's Products, and services are a school's Programs.
 
 | Feature | What visitors get | What staff get |
 | --- | --- | --- |
-| [`website`](#website) | The home page, a page for visiting, questions and answers, and any page the owner writes | An editor for each, the people on the About page, and the order of the links at the top |
-| [`catalog`](#catalog) | What the business sells: photos, prices, choices, sold out | Items, categories and prices; optionally stock and barcodes |
-| [`ordering`](#ordering) | A cart, checkout for pickup or delivery, and a page to follow the order | The order board, history, sales figures; optionally a till and a driver's page |
+| [`website`](#website) | The home page, a page for visiting, questions and answers, any page the owner writes, and a help button | An editor for each, made of sections; the people and their teams; the links and buttons at the top |
+| [`catalog`](#catalog) | What the business sells: photos or covers, prices, choices, sold out | Items, categories and prices; optionally stock and barcodes |
+| [`ordering`](#ordering) | A cart, checkout for pickup, delivery or the post, and a page to follow the order | The order board, history, sales figures; optionally a till, a driver's page and packing slips |
 | [`bookings`](#bookings) | A day, a time inside the opening hours, and how many people | A diary, to confirm each one, and to add those who phone |
-| [`services`](#services) | What the business does, with prices and how long each takes | A list to edit, in groups |
+| [`services`](#services) | What the business does, or the classes and camps it runs: prices, days, whether there's room | A list to edit, in groups |
 | [`events`](#events) | What's on, and signing up until it's full | Each event's guest list |
-| [`blog`](#blog) | Posts by topic, with a feed | Writing, reviewing, scheduling, older versions ([guide](BLOG.md)) |
+| [`blog`](#blog) | Posts by topic, with a feed; optionally an archive by month | Writing, reviewing, scheduling, older versions ([guide](BLOG.md)) |
 | [`gallery`](#gallery) | A page of photos, with the best ones on the home page | Uploading, captions, order |
 | [`reviews`](#reviews) | What customers say, and a form to say it | Reading each one before it goes up, and answering it |
 | [`enquiries`](#enquiries) | A contact form, and optionally one to ask for a price | One inbox for both |
+| [`forms`](#forms) | Any form the owner writes: joining, volunteering, a special request | Writing it with a preview beside it, and one place for the answers |
+| [`channels`](#channels) | What's posted on Telegram and YouTube: classes, videos, photos, files, live sessions | Nothing to do once a channel is connected ([guide](CHANNELS.md)) |
+| [`giving`](#giving) | A page to support the place: amounts, goals, bank details to copy, other ways to help | The page, and how far along each goal is |
+| [`sharing`](#sharing) | Flyers and cards to send to a friend or print | The flyers, and how often each was passed on |
 | [`loyalty`](#loyalty) | A stamp card on their phone | Finding a card by its code or a phone number, stamping it, giving the reward |
 | [`jobs`](#jobs) | Open jobs, and a form to apply | The jobs, and who applied |
 | [`newsletter`](#newsletter) | A place to leave an email, on every page | The list, to download |
 | [`insights`](#insights) | Nothing: no cookie and no banner | How many people come, what they look at and where they found the site |
 
-`ordering` needs `catalog`. Every other feature works alone, and does more next to its neighbours: people choose a service when they book, orders and bookings share the kitchen's board, and the home page shows a little of everything.
+`ordering` needs `catalog`. Every other feature works alone, and does more next to its neighbours: people choose a service when they book or fill in a form, orders and bookings share the kitchen's board, and the home page shows a little of everything.
+
+Nearly all of them can also be a [section](WEBSITE.md#sections) of any page the owner writes. So a page about volunteering can have its form on it, and a page to support the place can have its flyers, without either being made for the other.
 
 ## Choosing features in code
 
@@ -72,6 +78,9 @@ Pages are at the addresses below unless a preset or the config's `paths` moves t
 The parts of a site that aren't about one feature. The home page shows a section from every other feature that's on and has something to show, in the order the owner likes. [WEBSITE.md](WEBSITE.md) has the details.
 
 - **Pages:** `/`, `/visit`, `/faq`, and `/<name>` for each page the owner writes: about us, privacy, how we source our coffee.
+- **Sections:** the home page and any other page are put together from them: tiles, steps, photos, a video, a form, the next events. [All of them](WEBSITE.md#sections)
+- **People:** each with a photo or without, and in teams when there are several. A long text about someone shows how it begins, and opens to the rest.
+- **A help button** in the corner of every page, off to begin with. [What it does](WEBSITE.md#the-help-button)
 - **A site's own pages win:** a `route("about", ...)` listed before the package's in `app/routes.ts` shows instead.
 - **Tables:** `website_pages`, `website_faqs`, `website_people`.
 
@@ -85,31 +94,32 @@ catalog({ stock: true, barcodes: true, pages: true });
 | --- | --- |
 | `stock` | Counts per item, with a stock page: deliveries in, counts, write-offs, and what's running low |
 | `barcodes` | A barcode on each item, for scanning at the till |
-| `pages` | A page for each category and item, for a shop with many products |
+| `pages` | A page for each category and item, for a shop with many products. An item can name up to eight other shops that sell it, with links. |
 
 - **Pages:** `/catalog`, and with `pages`, `/catalog/<category>` and `/item/<item>`.
-- **Settings:** cards or a list, a bar of category links that stays at the top, a search box, whether to show prices and sold-out items.
+- **Settings:** cards with photos, covers that are never cropped (for books and posters), or a list; a bar of category links that stays at the top; a search box; whether to show prices and sold-out items.
 - **Tables:** `catalog_categories`, `catalog_items`, `catalog_option_groups`, `catalog_options`, `catalog_stock_movements`.
 
 ### ordering
 
 ```ts
-ordering({ delivery: true, till: true });
+ordering({ delivery: true, shipping: true, till: true });
 ```
 
 | Option | What it adds |
 | --- | --- |
 | `delivery` | Delivery with a fee by distance, and a page for drivers |
+| `shipping` | Sending orders by post or courier: a price for each place, a packing slip, and a link to follow the parcel |
 | `till` | A till for sales over the counter, with receipts, refunds and the cash-up |
 
-[ORDERING.md](ORDERING.md) covers it all: payment, timing, stock, delivery and the till.
+[ORDERING.md](ORDERING.md) covers it all: payment, timing, stock, delivery, shipping and the till.
 
 - **Pages:** `/checkout`, `/order/<token>`, `/my-orders`, `/receipt/<token>`.
 - **Tables:** `ordering_orders`, `ordering_order_lines`, `ordering_events`, `ordering_payments`, `ordering_guest_orders`, `ordering_stripe_events`, `ordering_geocode_cache`.
 
 ### bookings
 
-A request, not an instant booking: someone reads it and calls or writes back. The times offered follow the opening hours, special days included. Nothing is sent automatically yet.
+A request, not an instant booking: someone reads it and calls or writes back. The times offered follow the opening hours, special days included. With [email](EMAIL.md) set up, staff hear about each request, and the person can get an answer when it's confirmed or turned down.
 
 - **Pages:** `/book`.
 - **Settings:** whether bookings are open, whether to ask how many people, the most in a group, how far ahead, how much notice, the last booking before closing, and the minutes between times.
@@ -118,9 +128,18 @@ A request, not an instant booking: someone reads it and calls or writes back. Th
 
 ### services
 
-Haircuts, repairs, lessons, private hire. A price can be fixed, "from", by the hour, by the person, free, or "ask us", which leads to the quote form when there is one.
+Haircuts, repairs, private hire, and just as well classes, courses and camps. A price can be fixed, "from", free, or for an hour, a person, a session, a day, a week, a month, a term or a year. "Ask us" leads to the quote form when there is one. Other prices go beside it: registration, books, a second child.
+
+What's on at set times can also have:
+
+- **its days and times**, one line for each: "Tuesday, 5 to 6, Level 2". A class that's on several times a day is said once, "Monday and Wednesday, 4:00, 5:00 or 7:00 p.m.", with each hour on its own page. Once two or more have some, the page shows the whole week too. Between two terms, that's the week the next one starts;
+- **a first and a last day**, for a camp or a course. After the last one nobody can sign up any more;
+- **who it's for**, such as "Ages 5 to 12", and **whether there's room**: places available, a few left, a waiting list, full.
+
+Its button books it, opens one of the site's [forms](#forms) with that one already chosen, or leads anywhere else. One that people can book as well then has both on its page: "Register", and "Come and try it".
 
 - **Pages:** `/services` and `/services/<service>`.
+- **Settings:** like a price list, or as cards with photos; and whether to show the week.
 - **Tables:** `services_groups`, `services_items`.
 
 ### events
@@ -135,19 +154,21 @@ Each event says how people get in: sign up on its own page until it's full, buy 
 
 Posts with photos, topics, drafts, review, scheduling and older versions, for people with different levels of access. [BLOG.md](BLOG.md) is about using it.
 
-- **Pages:** `/blog`, `/blog/topic/<topic>`, `/blog/<post>`, and a feed at `/blog/feed.xml`.
-- **Settings:** posts on a page, and whether to show who wrote them.
-- **Tables:** `blog_posts`, `blog_topics`, `blog_versions`.
+- **Pages:** `/blog`, `/blog/topic/<topic>`, `/blog/archive/<year or month>`, `/blog/<post>`, and a feed at `/blog/feed.xml`.
+- **Settings:** one of three ways to list posts, posts on a page, whether to show who wrote them, and whether to show the archive.
+- **Tables:** `blog_posts`, `blog_topics`, `blog_post_topics`, `blog_versions`.
 
 ### gallery
 
+Each photo opens larger, with the next one an arrow key or a swipe away.
+
 - **Pages:** `/gallery`.
-- **For a page of the site's own:** `PhotoGrid` and `Showcase`, from `tueely/gallery/ui`.
+- **For a page of the site's own:** `PhotoGrid`, `PhotoAccordion` and `Showcase`, from `tueely/gallery/ui`.
 - **Tables:** `gallery_photos`.
 
 ### reviews
 
-Someone reads each review before it goes up. Nobody can change what it says, and the business can answer under it. Good ones said elsewhere can be added, with where they're from. There's no average and no star rating for search engines: a business can't fairly mark itself, and Google ignores it when it does.
+Someone reads each review before it goes up. Nobody can change what it says, and the business can answer under it. Good ones said elsewhere can be added, with where they're from. One without stars or a day is a testimonial, and shows as what was said. There's no average and no star rating for search engines: a business can't fairly mark itself, and Google ignores it when it does.
 
 - **Pages:** `/reviews`.
 - **Settings:** whether people can write new ones.
@@ -164,6 +185,49 @@ enquiries({ quotes: true });
 - **Pages:** `/contact`, and with `quotes`, `/quote`.
 - **Tables:** `enquiries_messages`.
 
+### forms
+
+A contact form asks for a name and a message. This is for everything longer: registering for a class, volunteering, ordering a wedding cake, saying how it went. The owner writes the questions in the admin, with the form beside them as it will look. Nobody has to start from an empty one: there's one for joining, for volunteering, for feedback and for a special request.
+
+![Writing a form: its name and questions on the left, and the form as people will see it on the right](images/form.webp)
+
+- **Questions** can be a name, an email, a phone number, an address, a short or a long answer, a number, a date, one or several from a list, one of the site's services, a box to agree to something, or a file. Headings split a long form into parts, and two short questions can share a line.
+- **Files:** a PDF, a Word document or a photo, up to 10 MB with an [R2 bucket](GETTING-STARTED.md#6-photos-and-files-d1-or-r2) and 1.5 MB without. Only people who may read answers can open them.
+- **Private questions,** for health or money: their answers are left out of every email.
+- **A long form isn't lost.** What someone types stays in their browser until they send it, except in private questions, so they can come back to it.
+- **Answers** come to one page, each with a status and a note for staff, and as a spreadsheet for each form. They can also go out as an [email](EMAIL.md), to addresses of the form's own. A form can delete them after a few months or years.
+- **Where it shows:** on a page of its own, linked from the menu, the foot of the page or nowhere; as a [section](WEBSITE.md#sections) of any other page; and from a service's button, with that service already chosen.
+- **Pages:** `/forms/<form>`.
+- **Permissions:** managers write forms and read what comes in. Editors only write them.
+- **Tables:** `forms_forms`, `forms_answers`.
+
+### channels
+
+A place that posts on Telegram or YouTube has it all on its own site without doing anything twice: every photo, video, recording, file and note, and the live sessions. Each channel gets a page where people can read, watch, listen and search, by topic or by kind. A recording keeps playing while they look around, and the next time it carries on where they stopped. Posts on Instagram, Facebook, TikTok, X and LinkedIn, and files on Google Drive, are added by their address. [CHANNELS.md](CHANNELS.md) has how to connect one, and what comes from where.
+
+- **Pages:** `/channels`, `/channels/<channel>`, `/channels/<channel>/<post>`, and a podcast feed at `/channels/<channel>/feed.xml`. A school's are at `/classes`, and a restaurant's at `/kitchen`.
+- **Needs:** for Telegram, a bot of the site's own, which is free. No storage: what's on Telegram and YouTube stays there.
+- **Tables:** `channels_pages`, `channels_sources`, `channels_posts`, `channels_files`.
+
+### giving
+
+A page that asks for support, for a charity, a school or a club, or a business with a cause. Money never passes through the site: the buttons lead to the owner's own payment page.
+
+- **Amounts**, each with what it does: "$25, books for a term". With a PayPal.Me address or a Stripe payment link, the amount goes along by itself. A page without any lists every way to give side by side, payment pages too.
+- **Other ways:** a bank transfer, a cheque, cash or anything else, with the details people need to copy, one press each.
+- **Goals:** what it's for, how much there is so far, and a last day. The owner changes the amount as it comes in.
+- **Help without money:** volunteering, passing on a flyer, things to bring, each with a link.
+- **Pages:** `/support-us`.
+- **Tables:** `giving_page`.
+
+### sharing
+
+Things people can pass on: a flyer for the open day, a poster, a gift card's picture. Each has its own page, so a link to it arrives in a chat with the picture showing. From there someone can send the picture itself, with a few words the owner wrote; copy the link; save it; or print it, from a sharper PDF when there is one. One with a last day comes down by itself.
+
+- **Pages:** `/share` and `/share/<flyer>`.
+- **On other pages:** as a [section](WEBSITE.md#sections), on the page to support the place for example.
+- **Tables:** `sharing_items`.
+
 ### loyalty
 
 A customer makes a card with their name and phone number, and shows its six letters at the counter. Staff find it, stamp it, and give the reward when it's full. A full card starts a new one. There's no app and no password. The card stays on the phone it was made on, and opens on another with the number and the code. Whoever lost the code asks at the counter, where staff can find a card by name or number.
@@ -174,7 +238,7 @@ A customer makes a card with their name and phone number, and shows its six lett
 
 ### jobs
 
-Each open job tells search engines about itself, so it turns up in job searches. With nothing open, people can still leave a letter, unless the owner switches that off.
+Each open job tells search engines about itself, so it turns up in job searches. With nothing open, people can still leave a letter, unless the owner switches that off. With the setting **Let people attach a CV** they can send one along, which only people who may read applications can open.
 
 - **Pages:** `/jobs` and `/jobs/<job>`.
 - **Tables:** `jobs_openings`, `jobs_applications`.
@@ -195,7 +259,9 @@ Visits a day, the pages people open, where they came from, and phones against co
 
 ## Every site has
 
-The tables behind settings, the admin and sign-in: `core_settings` (what the owner changed), `core_staff`, `core_sessions`, `core_trusted_devices` and `core_rate_events` (the team, who is signed in, and wrong codes), `core_activity` (who changed what), and `core_media` (uploaded photos, unless they go to R2).
+**Pictures and short addresses.** A post, an event, a program or a dish can be saved as a picture in the site's own look, to post or to print, with an address on it that's short enough to type. [PICTURES.md](PICTURES.md)
+
+The tables behind settings, the admin and sign-in: `core_settings` (what the owner changed), `core_staff`, `core_sessions`, `core_trusted_devices` and `core_rate_events` (the team, who is signed in, and wrong codes), `core_activity` (who changed what), `core_editing` (who has what open right now), `core_mail` (the emails of the last 30 days), `core_short_addresses` (`example.com/winter`), and `core_media` and `core_files` (uploaded photos and other files; with an R2 bucket, the files themselves are there).
 
 Money is stored in the smallest unit of the site's currency: `1295` is $12.95.
 

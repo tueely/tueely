@@ -122,6 +122,54 @@
       "types": "./dist/modules/gallery/ui.d.ts",
       "default": "./dist/modules/gallery/ui.js"
     },
+    "./forms": {
+      "types": "./dist/modules/forms/index.d.ts",
+      "default": "./dist/modules/forms/index.js"
+    },
+    "./forms/server": {
+      "types": "./dist/modules/forms/server.d.ts",
+      "default": "./dist/modules/forms/server.js"
+    },
+    "./forms/ui": {
+      "types": "./dist/modules/forms/ui.d.ts",
+      "default": "./dist/modules/forms/ui.js"
+    },
+    "./sharing": {
+      "types": "./dist/modules/sharing/index.d.ts",
+      "default": "./dist/modules/sharing/index.js"
+    },
+    "./sharing/server": {
+      "types": "./dist/modules/sharing/server.d.ts",
+      "default": "./dist/modules/sharing/server.js"
+    },
+    "./sharing/ui": {
+      "types": "./dist/modules/sharing/ui.d.ts",
+      "default": "./dist/modules/sharing/ui.js"
+    },
+    "./giving": {
+      "types": "./dist/modules/giving/index.d.ts",
+      "default": "./dist/modules/giving/index.js"
+    },
+    "./giving/server": {
+      "types": "./dist/modules/giving/server.d.ts",
+      "default": "./dist/modules/giving/server.js"
+    },
+    "./giving/ui": {
+      "types": "./dist/modules/giving/ui.d.ts",
+      "default": "./dist/modules/giving/ui.js"
+    },
+    "./channels": {
+      "types": "./dist/modules/channels/index.d.ts",
+      "default": "./dist/modules/channels/index.js"
+    },
+    "./channels/server": {
+      "types": "./dist/modules/channels/server.d.ts",
+      "default": "./dist/modules/channels/server.js"
+    },
+    "./channels/ui": {
+      "types": "./dist/modules/channels/ui.d.ts",
+      "default": "./dist/modules/channels/ui.js"
+    },
     "./website": {
       "types": "./dist/modules/website/index.d.ts",
       "default": "./dist/modules/website/index.js"
@@ -129,6 +177,10 @@
     "./website/server": {
       "types": "./dist/modules/website/server.d.ts",
       "default": "./dist/modules/website/server.js"
+    },
+    "./website/ui": {
+      "types": "./dist/modules/website/ui.d.ts",
+      "default": "./dist/modules/website/ui.js"
     },
     "./services": {
       "types": "./dist/modules/services/index.d.ts",
@@ -283,7 +335,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.5",
-    "tueely-released": "npm:tueely@0.3.0",
+    "tueely-released": "npm:tueely@0.4.0",
     "vite": "^8.4.4"
   }
 }

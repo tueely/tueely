@@ -21,8 +21,9 @@ const SETTINGS: Record<string, SettingDefinition> = {
  * Requests to book: a table, an appointment. Guests choose a day, a time
  * inside the opening hours and how many people; staff call them back and
  * mark the request confirmed or declined. Nothing is sent to the guest
- * automatically, so the form says the business will be in touch. Staff can
- * add a booking they took by phone, and change any of them.
+ * automatically, unless the site sends email and the owner switches that
+ * on, so the form says the business will be in touch. Staff can add a
+ * booking they took by phone, and change any of them.
  *
  * With services on, guests also say which one it's for.
  */
@@ -41,7 +42,12 @@ export function bookings() {
       { id: "bookings.inbox", path: "admin/bookings", file: page("admin-bookings"), area: "admin" },
     ],
     nav: [{ route: "bookings.index", label: "bookings.title" }],
-    action: { route: "bookings.index", label: "bookings.action" },
+    action: {
+      route: "bookings.index",
+      label: "bookings.action",
+      // Without opening hours there are no times to choose from.
+      isReady: async ({ db, site }) => site.openingHours !== null || (await db.prepare("SELECT 1 AS found FROM core_settings WHERE key = 'core.hours'").first()) !== null,
+    },
     adminNav: [
       {
         route: "bookings.inbox",
@@ -55,6 +61,12 @@ export function bookings() {
       },
     ],
     dashboard: [{ permission: "bookings.manage", load: async (context) => (await import("./dashboard.js")).bookingsDashboard(context) }],
+    mails: [
+      { key: "bookings.received", to: "business", label: "bookings.mail.received", subject: "bookings.mail.receivedSubject", button: "bookings.mail.open" },
+      { key: "bookings.reply", to: "visitor", label: "bookings.mail.received", subject: "bookings.mail.replySubject", text: "bookings.mail.replyText" },
+      { key: "bookings.confirmed", to: "visitor", label: "bookings.mail.confirmed", subject: "bookings.mail.confirmedSubject", text: "bookings.mail.confirmedText" },
+      { key: "bookings.declined", to: "visitor", label: "bookings.mail.declined", subject: "bookings.mail.declinedSubject", text: "bookings.mail.declinedText" },
+    ],
     migrations: "migrations/bookings",
     vocabulary: BOOKINGS_VOCABULARY,
   });
@@ -102,6 +114,21 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.partyOne": "1 person",
   "bookings.partyMany": "{count} people",
 
+  "bookings.mail.received": "Someone asks for a booking",
+  "bookings.mail.receivedSubject": "{name} would like to come: {when}",
+  "bookings.mail.open": "Answer it in the admin",
+  "bookings.mail.when": "When",
+  "bookings.mail.service": "What for",
+  "bookings.mail.party": "How many",
+  "bookings.mail.replySubject": "We've got your request",
+  "bookings.mail.replyText": "Thanks for asking. It isn't confirmed yet: we'll look at it and get back to you.",
+  "bookings.mail.confirmed": "You confirm a booking",
+  "bookings.mail.confirmedSubject": "You're booked in for {when}",
+  "bookings.mail.confirmedText": "It's all set. If something changes on your side, tell us as early as you can.",
+  "bookings.mail.declined": "You decline a booking",
+  "bookings.mail.declinedSubject": "We can't fit you in this time",
+  "bookings.mail.declinedText": "Sorry, that time doesn't work for us. Reply to this email or call us, and we'll look for another one.",
+
   "bookings.problem.name": "Please enter your name.",
   "bookings.problem.phone": "Please enter a phone number we can call.",
   "bookings.problem.email": "That email address doesn't look right.",
@@ -116,6 +143,7 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.admin.title": "Bookings",
   "bookings.admin.about": "Requests to book from the website: call or email back, then mark each one.",
   "bookings.admin.intro": "Requests from the website. Call or email each person, then mark the request here. Nobody is told automatically.",
+  "bookings.admin.introMail": "Requests from the website. Mark each one here: whoever left an email is told when you confirm or decline.",
   "bookings.admin.toAnswer": "Bookings to answer",
   "bookings.admin.view.new": "To answer",
   "bookings.admin.view.upcoming": "Confirmed",
@@ -177,5 +205,5 @@ export const BOOKINGS_VOCABULARY = {
   "bookings.setting.lastMinutesHint": "With 60, a place that closes at 10 p.m. offers 9 p.m. last.",
   "bookings.setting.slotMinutes": "Times offered every",
   "bookings.setting.note": "Note on the booking page",
-  "bookings.setting.noteHint": "Shown beside the form, such as \"For groups over 20, ask about catering.\"",
+  "bookings.setting.noteHint": "Shown beside the form, such as \"For groups over 20, call us.\"",
 } as const;

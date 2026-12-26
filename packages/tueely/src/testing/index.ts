@@ -19,10 +19,10 @@ export interface TestDatabase {
 /**
  * What D1 refuses and SQLite on its own doesn't, such as a LIKE of more than
  * 50 bytes or a list of more than 100 values. They're in
- * https://developers.cloudflare.com/d1/platform/limits/, except the last two,
- * which its local copy has too. Older versions of Node leave them out.
+ * https://developers.cloudflare.com/d1/platform/limits/, except the last,
+ * which its copy for a computer has. Older versions of Node leave them out.
  */
-const D1_LIMITS = { length: 2_000_000, sqlLength: 100_000, column: 100, variableNumber: 100, functionArg: 32, likePatternLength: 50, compoundSelect: 5, exprDepth: 100 };
+const D1_LIMITS = { length: 2_000_000, sqlLength: 100_000, column: 100, variableNumber: 100, functionArg: 127, likePatternLength: 50, compoundSelect: 5, exprDepth: 100 };
 
 /**
  * A real SQLite database in memory (D1 is SQLite), with core's migrations
@@ -122,6 +122,7 @@ export function testContext(
     env,
     waitUntil: (promise) => void waited.push(promise),
     mode,
+    origin: "https://demo.example",
   };
   const context = new RouterContextProvider();
   context.set(tueelyContext, tueely);
@@ -139,8 +140,8 @@ export interface TestPerson {
  * The admin as someone on the team uses it: adds them to the team, signs
  * them in, and gives a way to open a page or send its form as them.
  */
-export async function signedIn(config: SiteConfig, db: Database, person: TestPerson) {
-  const { context, tueely } = testContext({ admin: true, ...config }, { db, env: { SESSION_SECRET: "only-for-tests-0123456789-abcdefghij" } });
+export async function signedIn(config: SiteConfig, db: Database, person: TestPerson, env: Readonly<Record<string, unknown>> = {}) {
+  const { context, tueely } = testContext({ admin: true, ...config }, { db, env: { SESSION_SECRET: "only-for-tests-0123456789-abcdefghij", ...env } });
   const { role, level } = storedRole(person.role);
   const email = `${person.id}@example.com`;
   await db.prepare("INSERT INTO core_staff (id, name, email, role, level) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(person.id, person.name, email, role, level).run();

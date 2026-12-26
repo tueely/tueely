@@ -22,6 +22,15 @@ export interface DeliveryPricing {
   readonly freeOverMinor: number;
 }
 
+/** What it costs to send an order, for the way that was chosen. */
+export interface ShippingCharge {
+  readonly feeMinor: number;
+  /** Whether sales tax is charged on it. */
+  readonly isTaxed: boolean;
+  /** The sales tax where it's going, when that isn't the usual. */
+  readonly taxRate: number | null;
+}
+
 export interface PricedLine {
   readonly unitPriceMinor: number;
   readonly quantity: number;
@@ -31,6 +40,7 @@ export interface PricedLine {
 export interface Totals {
   readonly subtotalMinor: number;
   readonly discountMinor: number;
+  /** For delivery, or for sending it. */
   readonly deliveryMinor: number;
   /** The tax: added to the total, or the part of it that's tax when prices include it. */
   readonly taxMinor: number;
@@ -76,6 +86,7 @@ export function computeTotals({
   pricing,
   distanceKm: distance,
   isDelivery,
+  shipping = null,
   discountMinor = 0,
   tipMinor = 0,
 }: {
@@ -83,6 +94,8 @@ export function computeTotals({
   readonly pricing: PricingSettings;
   readonly distanceKm: number | null;
   readonly isDelivery: boolean;
+  /** For an order that's sent. */
+  readonly shipping?: ShippingCharge | null;
   readonly discountMinor?: number;
   readonly tipMinor?: number;
 }): Totals {
@@ -90,14 +103,15 @@ export function computeTotals({
   const taxable = lines.filter((line) => line.isTaxable).reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0);
   const discount = Math.min(Math.max(0, Math.round(discountMinor)), subtotal);
   const taxableAfterDiscount = subtotal > 0 ? taxable - Math.round((discount * taxable) / subtotal) : 0;
-  const delivery = isDelivery && pricing.delivery && distance !== null ? deliveryFee(distance, subtotal, pricing.delivery) : 0;
-  const taxBase = taxableAfterDiscount + (pricing.taxDelivery ? delivery : 0);
+  const delivery = shipping ? shipping.feeMinor : isDelivery && pricing.delivery && distance !== null ? deliveryFee(distance, subtotal, pricing.delivery) : 0;
+  const taxBase = taxableAfterDiscount + ((shipping ? shipping.isTaxed : pricing.taxDelivery) ? delivery : 0);
+  const taxRate = shipping?.taxRate ?? pricing.taxRate;
   const tip = pricing.tips ? Math.max(0, Math.round(tipMinor)) : 0;
   if (pricing.taxIncluded) {
-    const tax = taxInside(taxBase, pricing.taxRate);
+    const tax = taxInside(taxBase, taxRate);
     return { subtotalMinor: subtotal, discountMinor: discount, deliveryMinor: delivery, taxMinor: tax, taxIncluded: true, tipMinor: tip, totalMinor: subtotal - discount + delivery + tip };
   }
-  const tax = taxOnTop(taxBase, pricing.taxRate);
+  const tax = taxOnTop(taxBase, taxRate);
   return { subtotalMinor: subtotal, discountMinor: discount, deliveryMinor: delivery, taxMinor: tax, taxIncluded: false, tipMinor: tip, totalMinor: subtotal - discount + delivery + tax + tip };
 }
 

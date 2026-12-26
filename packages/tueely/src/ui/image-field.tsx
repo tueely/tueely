@@ -18,12 +18,14 @@ export interface ImageFieldProps {
   readonly shape?: string;
   /** "contain" shows all of it, for a logo. Default "cover". */
   readonly fit?: "cover" | "contain";
+  /** Set for a picture people send to each other, such as a flyer: it's kept as a JPEG, which every app takes. */
+  readonly toSend?: boolean;
   /** The id of the form it belongs to, when it's on another part of the page. */
   readonly form?: string;
   readonly className?: string;
 }
 
-export function ImageField({ name, label, current, words, error, shape = "aspect-[3/2]", fit = "cover", form, className }: ImageFieldProps) {
+export function ImageField({ name, label, current, words, error, shape = "aspect-[3/2]", fit = "cover", toSend = false, form, className }: ImageFieldProps) {
   const id = useId();
   const file = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function ImageField({ name, label, current, words, error, shape = "aspect
   const choose = async (chosen: File | undefined) => {
     if (!chosen || !file.current) return;
     setBusy(true);
-    const small = await shrinkPhoto(chosen);
+    const small = await shrinkPhoto(chosen, { toSend });
     setBusy(false);
     // The form sends what's in the file box, so the smaller photo goes in it.
     const box = new DataTransfer();

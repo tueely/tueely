@@ -1,5 +1,6 @@
 // The pages the owner wrote: about us, privacy, catering.
 import { Link, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { dateFormat } from "../../../core/index.js";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, fillWords, MoveButtons, wordsUnder } from "../../../admin/index.js";
 import { formText, getTueely, requireStaff } from "../../../server/index.js";
 import { Badge, buttonClass, IconPlus } from "../../../ui/index.js";
@@ -11,7 +12,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "website.edit");
   const { site, db } = getTueely(context);
   const pages = await listPages(db);
-  const formatter = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
+  const formatter = dateFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
   return {
     pages: pages.map((page) => ({
       id: page.id,

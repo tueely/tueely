@@ -14,9 +14,12 @@ import { resolveSite, type IconName, type ModuleDefinition, type PresetDefinitio
 import { blog } from "../modules/blog/index.js";
 import { bookings } from "../modules/bookings/index.js";
 import { catalog } from "../modules/catalog/index.js";
+import { channels } from "../modules/channels/index.js";
 import { enquiries } from "../modules/enquiries/index.js";
 import { events } from "../modules/events/index.js";
+import { forms } from "../modules/forms/index.js";
 import { gallery } from "../modules/gallery/index.js";
+import { giving } from "../modules/giving/index.js";
 import { insights } from "../modules/insights/index.js";
 import { jobs } from "../modules/jobs/index.js";
 import { loyalty } from "../modules/loyalty/index.js";
@@ -24,6 +27,7 @@ import { newsletter } from "../modules/newsletter/index.js";
 import { ordering } from "../modules/ordering/index.js";
 import { reviews } from "../modules/reviews/index.js";
 import { services } from "../modules/services/index.js";
+import { sharing } from "../modules/sharing/index.js";
 import { website } from "../modules/website/index.js";
 
 type Chosen = Readonly<Record<string, boolean>>;
@@ -37,13 +41,17 @@ interface Recipe {
 /** In the order a site's menu has them. The website itself comes last: it shows what the others have. */
 const RECIPES = {
   catalog: { make: catalog, options: { stock: true, barcodes: false, pages: false } },
-  ordering: { make: ordering, options: { delivery: false, till: false } },
+  ordering: { make: ordering, options: { delivery: false, shipping: false, till: false } },
   bookings: { make: () => bookings() },
   services: { make: () => services() },
   events: { make: () => events() },
   gallery: { make: () => gallery() },
   blog: { make: () => blog() },
   reviews: { make: () => reviews() },
+  forms: { make: () => forms() },
+  sharing: { make: () => sharing() },
+  giving: { make: () => giving() },
+  channels: { make: () => channels() },
   enquiries: { make: enquiries, options: { quotes: true } },
   loyalty: { make: () => loyalty() },
   jobs: { make: () => jobs() },

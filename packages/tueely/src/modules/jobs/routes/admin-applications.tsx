@@ -1,9 +1,9 @@
 // Who applied: read what they wrote, answer, and mark how it went.
 import { useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { ActionButton, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, fillWords, FilterTabs, InboxRow, wordsUnder } from "../../../admin/index.js";
-import { formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
+import { dateFormat, formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { IconExternalLink } from "../../../ui/index.js";
+import { IconExternalLink, IconPaperclip } from "../../../ui/index.js";
 import { jobsTabs } from "../admin-tabs.js";
 import { JOBS_VOCABULARY } from "../index.js";
 import { APPLICATION_NEXT, APPLICATION_VIEWS, deleteApplication, getApplication, listApplications, saveApplicationNote, setApplicationStatus, type ApplicationStatus, type ApplicationView } from "../server.js";
@@ -20,7 +20,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const asked = new URL(request.url).searchParams.get("view") as ApplicationView | null;
   const view = asked && VIEWS.includes(asked) ? asked : "new";
   const [list, waiting] = await Promise.all([listApplications(db, view), db.prepare("SELECT COUNT(*) AS count FROM jobs_applications WHERE status = 'new'").first<{ count: number }>()]);
-  const received = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+  const received = dateFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
   const region = localeRegion(site.site.locale);
   const href = site.href("jobs.applications");
   const subject = encodeURIComponent(t("jobs.admin.subject", { site: site.site.name }));
@@ -30,6 +30,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     views: VIEWS.map((key) => ({ label: t(`jobs.admin.view.${key}`), href: key === "new" ? href : `${href}?view=${key}`, active: key === view })),
     applications: list.map((entry) => ({
       link: entry.link,
+      cv: entry.cv ? site.href("core.file", { file: entry.cv }) : null,
       entry: {
         id: entry.id,
         status: entry.status,
@@ -50,7 +51,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 
 export async function action({ context, request }: ActionFunctionArgs) {
   const staff = await requireStaff(context, request, "jobs.applications");
-  const { db, site } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site } = tueely;
   const form = await request.formData();
   const intent = formText(form, "intent", 10);
   const application = await getApplication(db, formText(form, "id", 40));
@@ -60,7 +62,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
     return { ok: true as const };
   }
   if (intent === "delete") {
-    await deleteApplication(db, application.id);
+    await deleteApplication(tueely, application.id);
     await logActivity(db, { actor: staff.name, module: "jobs", summary: site.t("jobs.activity.erased") });
     return { ok: true as const };
   }
@@ -69,6 +71,8 @@ export async function action({ context, request }: ActionFunctionArgs) {
   await logActivity(db, { actor: staff.name, module: "jobs", summary: site.t("jobs.activity.application", { name: application.name, status: site.t(`jobs.admin.state.${to}`) }) });
   return { ok: true as const };
 }
+
+const reach = "tap-box inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-4";
 
 export default function AdminApplications() {
   const { applications, tabs, views, words: w } = useLoaderData<typeof loader>();
@@ -82,12 +86,18 @@ export default function AdminApplications() {
         </div>
         {applications.length === 0 ? <EmptyState>{w.empty}</EmptyState> : null}
         <ul>
-          {applications.map(({ entry, link }) => (
+          {applications.map(({ entry, link, cv }) => (
             <InboxRow key={entry.id} entry={entry} words={inbox}>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                {link ? (
-                  <a href={link} target="_blank" rel="noopener noreferrer nofollow" className="tap-box inline-flex items-center gap-1.5 text-sm font-semibold underline underline-offset-4">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 empty:hidden">
+                {cv ? (
+                  <a href={cv} target="_blank" rel="noopener" className={reach}>
+                    <IconPaperclip className="size-4" />
                     {w["jobs.admin.cv"]}
+                  </a>
+                ) : null}
+                {link ? (
+                  <a href={link} target="_blank" rel="noopener noreferrer nofollow" className={reach}>
+                    {w["jobs.admin.link"]}
                     <IconExternalLink className="size-4" />
                   </a>
                 ) : null}

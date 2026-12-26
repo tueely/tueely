@@ -3,6 +3,7 @@ import { createRequestHandler, RouterContextProvider, type ServerBuild } from "r
 import { readBusiness, resolveSite, robotsTxt, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig } from "../core/index.js";
 import { tueelyContext } from "./context.js";
 import type { Database } from "./database.js";
+import type { MailSender } from "./mail.js";
 import { listedPages } from "./pages.js";
 import { createSettings, type Settings } from "./settings.js";
 
@@ -19,6 +20,11 @@ export interface TueelyHandlerOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** Serve /robots.txt, /sitemap.xml and, with the admin on, /manifest.webmanifest, made from the config. Default true. A file of the same name in public/ wins either way. */
   readonly seoFiles?: boolean;
+  /**
+   * What sends the site's email, when it isn't Cloudflare's EMAIL binding.
+   * Gets the Worker's bindings and secrets: see docs/EMAIL.md.
+   */
+  readonly mail?: (env: Readonly<Record<string, unknown>>) => MailSender | null;
 }
 
 const DEFAULT_HEADERS = {
@@ -26,6 +32,9 @@ const DEFAULT_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "SAMEORIGIN",
 };
+
+/** What a page says to search engines that shouldn't show it. */
+const LEAVE_OUT = "noindex, nofollow";
 
 /** The parts of Cloudflare's ExecutionContext the package uses. */
 export interface WorkerContext {
@@ -56,10 +65,11 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
   const seoFiles = options.seoFiles ?? true;
   const isPrivate = privatePaths(whole);
 
-  const withHeaders = (response: Response) => {
-    if (extraHeaders.length === 0) return response;
+  const withHeaders = (response: Response, isShown = true) => {
+    if (extraHeaders.length === 0 && isShown) return response;
     const headers = new Headers(response.headers);
     for (const [name, value] of extraHeaders) if (!headers.has(name)) headers.set(name, value);
+    if (!isShown) headers.set("X-Robots-Tag", LEAVE_OUT);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
@@ -75,8 +85,9 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
       // link or sitemap entry of theirs.
       const settings = db ? createSettings(db, whole) : null;
       const site = settings ? await activeSite(whole, settings) : whole;
+      const isShown = await isShownInSearch(whole, settings);
 
-      const file = seoFiles ? await seoFile(request, site, db) : null;
+      const file = seoFiles ? await seoFile(request, site, db, isShown) : null;
       if (file) return withHeaders(file);
 
       if (!db || !settings) {
@@ -92,9 +103,11 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
         env: bindings,
         waitUntil: (promise) => ctx.waitUntil(promise),
         mode: options.mode ?? "production",
+        origin: new URL(request.url).origin,
+        ...(options.mail ? { mailer: options.mail(bindings) } : {}),
       });
 
-      const response = withHeaders(await handle(request, context));
+      const response = withHeaders(await handle(request, context), isShown);
       if (isPrivate(new URL(request.url).pathname)) return keepPrivate(response);
       const counted = tellVisit(request, response, site, db);
       if (counted) ctx.waitUntil(counted);
@@ -112,6 +125,12 @@ async function activeSite(site: ResolvedSite, settings: Settings): Promise<Resol
     // The tables aren't there yet. The page's own query says so better.
     return site;
   }
+}
+
+/** Whether search engines may show the site. A site that isn't ready yet, or a copy to show somebody, asks them not to. */
+async function isShownInSearch(site: ResolvedSite, settings: Settings | null): Promise<boolean> {
+  const usual = site.settingDefault("core.showInSearch");
+  return (await (settings?.get("core.showInSearch") ?? Promise.resolve(usual)).catch(() => usual)) !== false;
 }
 
 /** Whether a request is for an endpoint, not a page, of a feature that's switched off. Its pages answer for themselves: see site/routes/page.tsx. */
@@ -161,14 +180,14 @@ export function redirectFor(request: Request, site: ResolvedSite): Response | nu
  * or null for any other request. The sitemap adds pages modules list from
  * the database, such as each product's page.
  */
-async function seoFile(request: Request, site: ResolvedSite, db: Database | undefined): Promise<Response | null> {
+async function seoFile(request: Request, site: ResolvedSite, db: Database | undefined, isShown: boolean): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const url = new URL(request.url);
   const origin = siteOrigin(site, url.href);
   let body: string;
   let type: string;
   if (url.pathname === "/robots.txt") {
-    body = robotsTxt(origin);
+    body = robotsTxt(origin, isShown);
     type = "text/plain; charset=utf-8";
   } else if (url.pathname === "/sitemap.xml") {
     const extra = db ? (await listedPages(site, db)).map((page) => (typeof page === "string" ? page : page.path)) : [];
@@ -213,6 +232,6 @@ function routePattern(path: string): RegExp {
 function keepPrivate(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "private, no-store");
-  headers.set("X-Robots-Tag", "noindex, nofollow");
+  headers.set("X-Robots-Tag", LEAVE_OUT);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

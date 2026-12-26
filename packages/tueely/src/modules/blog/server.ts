@@ -1,6 +1,6 @@
 // Posts, topics and versions, from the database, and who may do what with a
 // post. Public, for a client's own pages: import from "tueely/blog/server".
-import { absoluteUrl, clockTime, excerptOf, isLocalDate, localDate, localMinutes, parseClockTime, readingMinutes, slugify, zonedTime, type ResolvedSite, type StructuredData } from "../../core/index.js";
+import { absoluteUrl, clockTime, dateFormat, excerptOf, isLocalDate, localDate, localMinutes, parseClockTime, parseJson, readingMinutes, slugify, zonedTime, type PicturePage, type ResolvedSite, type StructuredData } from "../../core/index.js";
 import { freeSlug, moveRow, newId, sqlContains, type Database, type StaffMember } from "../../server/index.js";
 
 export type PostStatus = "draft" | "review" | "published" | "archived";
@@ -23,6 +23,7 @@ export interface PostCard {
   readonly excerpt: string;
   readonly coverUrl: string | null;
   readonly coverAlt: string;
+  /** Its main topic. */
   readonly topic: { readonly slug: string; readonly name: string } | null;
   readonly author: string;
   readonly staffId: string | null;
@@ -38,6 +39,8 @@ export interface Post extends PostCard {
   /** Markdown. */
   readonly body: string;
   readonly topicId: string | null;
+  /** What else it's about, in the owner's order. */
+  readonly alsoAbout: readonly Pick<Topic, "id" | "slug" | "name">[];
   readonly seoTitle: string;
   readonly seoDescription: string;
   readonly feedback: string;
@@ -48,6 +51,11 @@ export interface Post extends PostCard {
 const CARD_COLUMNS =
   "p.id, p.slug, p.title, p.excerpt, p.cover_url, p.cover_alt, p.topic_id, p.author, p.staff_id, p.status, p.published_at, p.is_featured, p.reading_minutes, p.updated_at, p.updated_by, t.slug AS topic_slug, t.name AS topic_name";
 const FROM = "FROM blog_posts p LEFT JOIN blog_topics t ON t.id = p.topic_id";
+/** All of a post, its other topics as a list in JSON. */
+const POST_COLUMNS = `p.*, t.slug AS topic_slug, t.name AS topic_name,
+  (SELECT json_group_array(json_object('id', o.id, 'slug', o.slug, 'name', o.name, 'position', o.position)) FROM blog_post_topics x JOIN blog_topics o ON o.id = x.topic_id WHERE x.post_id = p.id) AS also_about`;
+/** Whether a post is about a topic, its main one or another. The topic's id goes in twice. */
+const isAbout = (topicId: string) => `(p.topic_id = ${topicId} OR EXISTS (SELECT 1 FROM blog_post_topics x WHERE x.post_id = p.id AND x.topic_id = ${topicId}))`;
 
 interface CardRow {
   id: string;
@@ -70,6 +78,7 @@ interface CardRow {
 }
 interface PostRow extends CardRow {
   body: string;
+  also_about: string;
   seo_title: string;
   seo_description: string;
   feedback: string;
@@ -98,6 +107,7 @@ const toPost = (row: PostRow): Post => ({
   ...toCard(row),
   body: row.body,
   topicId: row.topic_id,
+  alsoAbout: (parseJson(row.also_about) as (Topic & { position: number })[]).toSorted((a, b) => a.position - b.position || a.name.localeCompare(b.name)).map(({ id, slug, name }) => ({ id, slug, name })),
   seoTitle: row.seo_title,
   seoDescription: row.seo_description,
   feedback: row.feedback,
@@ -114,19 +124,29 @@ export function postState(post: Pick<PostCard, "status" | "publishedAt">, now = 
 export interface PostFilter {
   /** Only this topic's, by its address. */
   readonly topic?: string;
+  /** Only those that went up in this time: see monthSpan. */
+  readonly during?: TimeSpan;
+  /** By date alone, also those kept at the top. */
+  readonly byDate?: boolean;
   readonly limit?: number;
   readonly offset?: number;
   readonly except?: string;
   readonly now?: number;
 }
 
+/** From one instant until just before another, as they're stored. */
+export interface TimeSpan {
+  readonly from: string;
+  readonly until: string;
+}
+
 /** Posts that are up, newest first, those kept at the top before the rest. */
-export async function listPosts(db: Database, { topic, limit = 9, offset = 0, except = "", now = Date.now() }: PostFilter = {}): Promise<{ readonly posts: PostCard[]; readonly total: number }> {
-  const where = `p.status = 'published' AND p.published_at <= ? AND p.id != ?${topic ? " AND t.slug = ?" : ""}`;
-  const values = [new Date(now).toISOString(), except, ...(topic ? [topic] : [])];
+export async function listPosts(db: Database, { topic, during, byDate = false, limit = 9, offset = 0, except = "", now = Date.now() }: PostFilter = {}): Promise<{ readonly posts: PostCard[]; readonly total: number }> {
+  const where = `p.status = 'published' AND p.published_at <= ? AND p.id != ?${topic ? ` AND ${isAbout("(SELECT id FROM blog_topics WHERE slug = ?)")}` : ""}${during ? " AND p.published_at >= ? AND p.published_at < ?" : ""}`;
+  const values = [new Date(now).toISOString(), except, ...(topic ? [topic, topic] : []), ...(during ? [during.from, during.until] : [])];
   const [list, count] = await Promise.all([
     db
-      .prepare(`SELECT ${CARD_COLUMNS} ${FROM} WHERE ${where} ORDER BY p.is_featured DESC, p.published_at DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT ${CARD_COLUMNS} ${FROM} WHERE ${where} ORDER BY ${byDate ? "" : "p.is_featured DESC, "}p.published_at DESC LIMIT ? OFFSET ?`)
       .bind(...values, limit, offset)
       .all<CardRow>(),
     db
@@ -139,16 +159,19 @@ export async function listPosts(db: Database, { topic, limit = 9, offset = 0, ex
 
 /** The post at an address, whatever its status: the page decides who may see it. */
 export async function getPostAt(db: Database, slug: string): Promise<Post | null> {
-  const row = await db.prepare(`SELECT p.*, t.slug AS topic_slug, t.name AS topic_name ${FROM} WHERE p.slug = ?`).bind(slug).first<PostRow>();
+  const row = await db.prepare(`SELECT ${POST_COLUMNS} ${FROM} WHERE p.slug = ?`).bind(slug).first<PostRow>();
   return row ? toPost(row) : null;
 }
 
-/** What to read after a post: others on its topic, then the newest. */
+/** What to read after a post: others on its main topic, then those that share another with it, then the newest. */
 export async function nextToRead(db: Database, post: Pick<Post, "id" | "topicId">, limit = 3, now = Date.now()): Promise<PostCard[]> {
+  const topics = "SELECT topic_id FROM blog_post_topics WHERE post_id = ?2 UNION SELECT ?3";
   const { results } = await db
     .prepare(
-      `SELECT ${CARD_COLUMNS} ${FROM} WHERE p.status = 'published' AND p.published_at <= ? AND p.id != ?
-       ORDER BY (p.topic_id IS NOT NULL AND p.topic_id = ?) DESC, p.published_at DESC LIMIT ?`,
+      `SELECT ${CARD_COLUMNS} ${FROM} WHERE p.status = 'published' AND p.published_at <= ?1 AND p.id != ?2
+       ORDER BY (p.topic_id IS NOT NULL AND p.topic_id = ?3) DESC,
+         (p.topic_id IN (${topics}) OR EXISTS (SELECT 1 FROM blog_post_topics x WHERE x.post_id = p.id AND x.topic_id IN (${topics}))) DESC,
+         p.published_at DESC LIMIT ?4`,
     )
     .bind(new Date(now).toISOString(), post.id, post.topicId, limit)
     .all<CardRow>();
@@ -158,7 +181,7 @@ export async function nextToRead(db: Database, post: Pick<Post, "id" | "topicId"
 /** The newest posts with their text, for the feed. */
 export async function listPostsInFull(db: Database, limit = 20, now = Date.now()): Promise<Post[]> {
   const { results } = await db
-    .prepare(`SELECT p.*, t.slug AS topic_slug, t.name AS topic_name ${FROM} WHERE p.status = 'published' AND p.published_at <= ? ORDER BY p.published_at DESC LIMIT ?`)
+    .prepare(`SELECT ${POST_COLUMNS} ${FROM} WHERE p.status = 'published' AND p.published_at <= ? ORDER BY p.published_at DESC LIMIT ?`)
     .bind(new Date(now).toISOString(), limit)
     .all<PostRow>();
   return results.map(toPost);
@@ -168,12 +191,45 @@ export async function listPostsInFull(db: Database, limit = 20, now = Date.now()
 export async function listTopics(db: Database, { used = false, now = Date.now() }: { readonly used?: boolean; readonly now?: number } = {}): Promise<(Topic & { readonly posts: number })[]> {
   const { results } = await db
     .prepare(
-      `SELECT t.id, t.slug, t.name, t.description, (SELECT COUNT(*) FROM blog_posts p WHERE p.topic_id = t.id ${used ? "AND p.status = 'published' AND p.published_at <= ?" : "AND ? IS NOT NULL"}) AS posts
+      `SELECT t.id, t.slug, t.name, t.description, (SELECT COUNT(*) FROM blog_posts p WHERE ${isAbout("t.id")} ${used ? "AND p.status = 'published' AND p.published_at <= ?" : "AND ? IS NOT NULL"}) AS posts
        FROM blog_topics t ORDER BY t.position, t.name`,
     )
     .bind(new Date(now).toISOString())
     .all<Topic & { posts: number }>();
   return results.filter((topic) => !used || topic.posts > 0);
+}
+
+/** A month with posts in it, or part of one: "2026-12". */
+export interface PostMonth {
+  readonly month: string;
+  readonly posts: number;
+}
+
+/** The months posts went up in, on the business's clock, the latest first. */
+export async function listMonths(db: Database, timeZone: string, now = Date.now()): Promise<PostMonth[]> {
+  const { results } = await db
+    .prepare("SELECT published_at AS at FROM blog_posts WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC")
+    .bind(new Date(now).toISOString())
+    .all<{ at: string }>();
+  const months = new Map<string, number>();
+  for (const { at } of results) {
+    // Times are kept in UTC. Only near a month's edge can it be another month at the business.
+    const day = Number(at.slice(8, 10));
+    const month = (day > 1 && day < 28 ? at : localDate(Date.parse(at), timeZone)).slice(0, 7);
+    months.set(month, (months.get(month) ?? 0) + 1);
+  }
+  return [...months].map(([month, posts]) => ({ month, posts })).toSorted((a, b) => (a.month < b.month ? 1 : -1));
+}
+
+/** The time a month, "2026-12", or a whole year, "2026", takes up on the business's clock. null when it's neither. */
+export function monthSpan(month: string, timeZone: string): TimeSpan | null {
+  const [, year = "", number] = /^(\d{4})(?:-(\d{2}))?$/.exec(month) ?? [];
+  const from = `${year}-${number ?? "01"}-01`;
+  if (!isLocalDate(from)) return null;
+  const isDecember = number === undefined || number === "12";
+  const until = `${isDecember ? String(Number(year) + 1).padStart(4, "0") : year}-${isDecember ? "01" : String(Number(number) + 1).padStart(2, "0")}-01`;
+  const start = (date: string) => new Date(zonedTime(date, 0, timeZone)).toISOString();
+  return { from: start(from), until: start(until) };
 }
 
 /** The post as search engines read it. */
@@ -192,6 +248,7 @@ export function postStructuredData(site: ResolvedSite, origin: string, post: Pos
     publisher,
     mainEntityOfPage: url,
     ...(post.topic ? { articleSection: post.topic.name } : {}),
+    ...(post.alsoAbout.length > 0 ? { keywords: post.alsoAbout.map((topic) => topic.name) } : {}),
   };
 }
 
@@ -204,6 +261,10 @@ export interface PostView {
   readonly cover: { readonly src: string; readonly alt: string } | null;
   readonly topic: { readonly href: string; readonly name: string } | null;
   readonly date: string;
+  /** Without the year, for a list that's under its month: "Dec 24". */
+  readonly shortDate: string;
+  /** "December 2026". */
+  readonly month: string;
   /** For the machine: "2026-12-24T09:30:00.000Z". */
   readonly time: string;
   readonly reading: string;
@@ -212,6 +273,7 @@ export interface PostView {
 
 export function postView(site: ResolvedSite, post: PostCard, { showAuthor = true }: { readonly showAuthor?: boolean } = {}): PostView {
   const time = post.publishedAt ?? post.updatedAt;
+  const written = (options: Intl.DateTimeFormatOptions) => dateFormat(site.site.locale, { ...options, timeZone: site.site.timezone }).format(new Date(time));
   return {
     id: post.id,
     href: site.href("blog.post", { post: post.slug }),
@@ -219,11 +281,19 @@ export function postView(site: ResolvedSite, post: PostCard, { showAuthor = true
     excerpt: post.excerpt,
     cover: post.coverUrl ? { src: post.coverUrl, alt: post.coverAlt } : null,
     topic: post.topic ? { href: site.href("blog.topic", { topic: post.topic.slug }), name: post.topic.name } : null,
-    date: new Intl.DateTimeFormat(site.site.locale, { dateStyle: "long", timeZone: site.site.timezone }).format(new Date(time)),
+    date: written({ dateStyle: "long" }),
+    shortDate: written({ month: "short", day: "numeric" }),
+    month: written({ month: "long", year: "numeric" }),
     time,
     reading: site.t("blog.reading", { minutes: post.readingMinutes }),
     author: showAuthor && post.author ? site.t("blog.by", { name: post.author }) : null,
   };
+}
+
+/** What's on a picture of it: see core/picture.ts. */
+export function postPicture(site: ResolvedSite, post: Post, options: { readonly showAuthor?: boolean } = {}): PicturePage {
+  const { href, date, author, cover } = postView(site, post, options);
+  return { path: href, list: site.href("blog.index"), title: post.title, line: [author, date].filter(Boolean).join(", "), text: [post.excerpt, post.body].filter(Boolean).join("\n\n"), photos: [cover?.src] };
 }
 
 /** The writer's own words about it, or its first lines. */
@@ -311,7 +381,7 @@ export async function countPosts(db: Database, now = Date.now()): Promise<Record
 }
 
 export async function getPost(db: Database, id: string): Promise<Post | null> {
-  const row = await db.prepare(`SELECT p.*, t.slug AS topic_slug, t.name AS topic_name ${FROM} WHERE p.id = ?`).bind(id).first<PostRow>();
+  const row = await db.prepare(`SELECT ${POST_COLUMNS} ${FROM} WHERE p.id = ?`).bind(id).first<PostRow>();
   return row ? toPost(row) : null;
 }
 
@@ -322,6 +392,8 @@ export interface PostInput {
   readonly coverUrl: string | null;
   readonly coverAlt: string;
   readonly topicId: string | null;
+  /** The ids of its other topics. Left out, they stay as they are. */
+  readonly alsoAbout?: readonly string[];
   readonly author: string;
   readonly isFeatured: boolean;
   /** Empty: made from the title, the first time. */
@@ -337,7 +409,7 @@ export type SavePostResult =
   | { readonly ok: false; readonly problem: "conflict"; readonly by: string };
 
 /** Addresses under /blog that aren't posts. */
-const RESERVED = ["topic", "feed", "feed-xml"];
+const RESERVED = ["topic", "archive", "feed", "feed-xml"];
 
 /**
  * Saves a post's words, or starts one when `id` is null. `version` is the
@@ -361,6 +433,7 @@ export async function savePost(db: Database, id: string | null, input: PostInput
       )
       .bind(...values, fresh, slug, by.id)
       .run();
+    await saveAlsoAbout(db, fresh, input);
     return { ok: true, id: fresh, version: 1 };
   }
 
@@ -380,7 +453,21 @@ export async function savePost(db: Database, id: string | null, input: PostInput
     .first<{ version: number }>();
   if (!saved) return { ok: false, problem: "conflict", by: (await getPost(db, id))?.updatedBy ?? before.updatedBy };
   if (before.title !== title || before.excerpt !== input.excerpt.trim() || before.body !== input.body) await keepVersion(db, before);
+  await saveAlsoAbout(db, id, input);
   return { ok: true, id, version: saved.version };
+}
+
+/** The post's other topics. Its main one isn't among them, nor one that's gone. */
+async function saveAlsoAbout(db: Database, id: string, { topicId, alsoAbout }: PostInput): Promise<void> {
+  if (!alsoAbout) {
+    if (topicId) await db.prepare("DELETE FROM blog_post_topics WHERE post_id = ? AND topic_id = ?").bind(id, topicId).run();
+    return;
+  }
+  const others = [...new Set(alsoAbout)].filter((topic) => topic !== topicId);
+  await db.batch([
+    db.prepare("DELETE FROM blog_post_topics WHERE post_id = ?").bind(id),
+    ...others.map((topic) => db.prepare("INSERT INTO blog_post_topics (post_id, topic_id) SELECT ?, id FROM blog_topics WHERE id = ?").bind(id, topic)),
+  ]);
 }
 
 /** At most this many earlier versions of a post. */
@@ -460,8 +547,12 @@ export async function movePost(db: Database, id: string, move: PostMove, { at = 
 }
 
 export async function deletePost(db: Database, id: string): Promise<void> {
-  // D1 follows the foreign key; the first statement is for a database that doesn't.
-  await db.batch([db.prepare("DELETE FROM blog_versions WHERE post_id = ?").bind(id), db.prepare("DELETE FROM blog_posts WHERE id = ?").bind(id)]);
+  // D1 follows the foreign keys; the first statements are for a database that doesn't.
+  await db.batch([
+    db.prepare("DELETE FROM blog_versions WHERE post_id = ?").bind(id),
+    db.prepare("DELETE FROM blog_post_topics WHERE post_id = ?").bind(id),
+    db.prepare("DELETE FROM blog_posts WHERE id = ?").bind(id),
+  ]);
 }
 
 export async function saveTopic(db: Database, id: string | null, name: string, description: string): Promise<boolean> {
@@ -475,8 +566,16 @@ export async function saveTopic(db: Database, id: string | null, name: string, d
   return row !== null;
 }
 
+/** Deletes a topic. Posts it was the main topic of get another of theirs instead, if they have one. */
 export async function deleteTopic(db: Database, id: string): Promise<void> {
-  await db.batch([db.prepare("UPDATE blog_posts SET topic_id = NULL WHERE topic_id = ?").bind(id), db.prepare("DELETE FROM blog_topics WHERE id = ?").bind(id)]);
+  await db.batch([
+    db.prepare("DELETE FROM blog_post_topics WHERE topic_id = ?").bind(id),
+    db
+      .prepare("UPDATE blog_posts SET topic_id = (SELECT x.topic_id FROM blog_post_topics x JOIN blog_topics o ON o.id = x.topic_id WHERE x.post_id = blog_posts.id ORDER BY o.position LIMIT 1) WHERE topic_id = ?")
+      .bind(id),
+    db.prepare("DELETE FROM blog_post_topics WHERE EXISTS (SELECT 1 FROM blog_posts p WHERE p.id = post_id AND p.topic_id = blog_post_topics.topic_id)"),
+    db.prepare("DELETE FROM blog_topics WHERE id = ?").bind(id),
+  ]);
 }
 
 export async function moveTopic(db: Database, id: string, direction: -1 | 1): Promise<void> {

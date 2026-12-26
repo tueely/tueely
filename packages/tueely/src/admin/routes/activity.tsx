@@ -1,6 +1,6 @@
 // The activity log: who changed what, newest first, a day at a time.
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
-import { formatDate, localDate } from "../../core/index.js";
+import { dateFormat, formatDate, localDate } from "../../core/index.js";
 import { getTueely, listActivity, requireStaff } from "../../server/index.js";
 import { buttonClass, IconArrowRight } from "../../ui/index.js";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState } from "../parts.js";
@@ -13,7 +13,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const { locale, timezone } = site.site;
   const before = Number(new URL(request.url).searchParams.get("before")) || undefined;
   const entries = await listActivity(db, { ...(before ? { before } : {}), limit: PAGE + 1 });
-  const clock = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: timezone });
+  const clock = dateFormat(locale, { timeStyle: "short", timeZone: timezone });
   const shown = entries.slice(0, PAGE);
   const days: Array<{ date: string; name: string; entries: Array<{ id: number; time: string; actor: string; summary: string }> }> = [];
   for (const entry of shown) {

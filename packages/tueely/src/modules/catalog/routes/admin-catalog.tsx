@@ -5,6 +5,7 @@ import { Link, useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFu
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, MoveButtons, wordsFor } from "../../../admin/index.js";
 import { formText, getTueely, logActivity, moveRow, requireStaff } from "../../../server/index.js";
 import { Badge, buttonClass, formatPrice, IconEye, IconEyeOff, IconPlus, IconSearch, IconStar, Input, Photo, Select } from "../../../ui/index.js";
+import { matchesSearch, searchTerms } from "../search.js";
 import { listCategoriesForAdmin, listItemsForAdmin, setItemFlags } from "../server.js";
 
 const WORDS = [
@@ -101,8 +102,8 @@ export default function AdminCatalog() {
   const [only, setOnly] = useState("");
   const [arranging, setArranging] = useState(false);
   const shown = useMemo(() => {
-    const text = typed.trim().toLowerCase();
-    return text ? items.filter((item) => item.name.toLowerCase().includes(text)) : items;
+    const terms = searchTerms(typed);
+    return items.filter((item) => matchesSearch([item.name], terms));
   }, [typed, items]);
   const known = new Set(categories.map((category) => category.id));
   const loose = shown.filter((item) => item.categoryId === null || !known.has(item.categoryId));

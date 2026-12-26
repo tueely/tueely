@@ -2,15 +2,19 @@
 // sections show in what order, with the page itself beside it.
 import { useEffect, useRef, useState } from "react";
 import { Form, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, PhotoField, SaveBar, useAdminWords, fillWords, wordsUnder } from "../../../admin/index.js";
-import { formChecked, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
-import { buttonClass, Field, IconArrowDown, IconArrowUp, IconButton, IconExternalLink, Input, TextArea } from "../../../ui/index.js";
+import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EditingLock, JsonField, PhotoField, SaveBar, UnsavedGuard, useAdminWords, wordsUnder } from "../../../admin/index.js";
+import { editing, editingProblem, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
+import { buttonClass, Field, IconExternalLink, Input, TextArea } from "../../../ui/index.js";
 import { WebsiteTabs, websiteTabs } from "../admin-parts.js";
-import { HERO_LAYOUTS, readHome, type HeroLayout, type HomeSection } from "../home.js";
+import { HERO_LAYOUTS, isReadyMade, readHome, type HeroLayout } from "../home.js";
 import { WEBSITE_VOCABULARY } from "../index.js";
+import { SectionsEditor, type EditedSection } from "../section-editor.js";
+import { sectionSources } from "../section-sources.js";
+import { MOST_SECTION_TEXT, parseSections } from "../section.js";
 
-/** The module each section shows something from. The rest are the website's own. */
-const SOURCES: Partial<Record<HomeSection, string>> = { featured: "catalog", services: "services", events: "events", reviews: "reviews", gallery: "gallery", blog: "blog", loyalty: "loyalty" };
+const FORM = "home-form";
+/** There's one home page. */
+const lock = () => editing("website.adminHome", "home");
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "website.edit");
@@ -19,17 +23,14 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   return {
     hero: home.hero,
     story: home.story,
-    sections: home.sections.map((section) => ({
-      ...section,
-      name: site.t(section.id === "today" ? "website.sections.today" : `website.home.${section.id}`),
-      heading: section.id !== "today" && section.id !== "story",
-      available: !SOURCES[section.id] || site.has(SOURCES[section.id]!),
-    })),
+    sections: home.sections.map((section): EditedSection => (isReadyMade(section.id) ? { ...section, readyMade: site.t(section.id === "today" ? "website.sections.today" : `website.home.${section.id}`) } : section)),
+    sources: await sectionSources(context),
+    lock: lock(),
     siteName: site.site.name,
     description: site.site.description ?? "",
     href: site.href("website.home"),
     tabs: websiteTabs(site, "website.adminHome"),
-    words: wordsUnder(site.t, WEBSITE_VOCABULARY, "website.admin.", "website.hero.", "website.story.", "website.sections.", "website.preview."),
+    words: wordsUnder(site.t, WEBSITE_VOCABULARY, "website.admin.", "website.hero.", "website.story.", "website.sections.heading", "website.sections.hint", "website.preview."),
   };
 }
 
@@ -39,6 +40,8 @@ export async function action({ context, request }: ActionFunctionArgs) {
   const { site, settings, db } = tueely;
   const before = readHome(await settings.get("website.home"));
   const form = await request.formData();
+  const taken = await editingProblem(tueely, form, lock());
+  if (taken) return { ok: false as const, message: taken, errors: {} };
   const photos = { hero: before.hero.photo, story1: before.story.photos[0]?.src ?? "", story2: before.story.photos[1]?.src ?? "" };
   const errors: Partial<Record<keyof typeof photos, string>> = {};
   for (const name of ["hero", "story1", "story2"] as const) {
@@ -59,30 +62,22 @@ export async function action({ context, request }: ActionFunctionArgs) {
       ],
       link: { label: formText(form, "linkLabel", 60), href: formText(form, "linkHref", 500) },
     },
-    sections: form.getAll("section").map((id) => ({ id, on: formChecked(form, `show:${id}`), title: formText(form, `title:${id}`, 80) })),
+    sections: parseSections(formText(form, "sections", 1_000_000)),
   });
+  if (JSON.stringify(home.sections).length > MOST_SECTION_TEXT) return { ok: false as const, message: site.t("website.home.tooLong"), errors };
   await settings.set("website.home", home);
   await logActivity(db, { actor: staff.name, module: "website", summary: site.t("website.activity.home") });
   return { ok: true as const, errors };
 }
 
 export default function AdminHomePage() {
-  const { hero, story, sections: saved, siteName, description, href, tabs, words } = useLoaderData<typeof loader>();
+  const { hero, story, sections: saved, sources, lock: held, siteName, description, href, tabs, words } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const word = useAdminWords();
-  const [sections, setSections] = useState(saved);
-  const move = (id: string, by: -1 | 1) =>
-    setSections((all) => {
-      const at = all.findIndex((section) => section.id === id);
-      // Over the ones that aren't listed, because their feature is off.
-      let to = at + by;
-      while (all[to] && !all[to]!.available) to += by;
-      if (!all[to]) return all;
-      const next = [...all];
-      next.splice(to, 0, next.splice(at, 1)[0]!);
-      return next;
-    });
-  const listed = sections.filter((section) => section.available);
+  const [sections, setSections] = useState<EditedSection[]>(saved);
+  // What's saved is tidied on the way: half a button goes. Start from that again.
+  const kept = JSON.stringify(saved);
+  useEffect(() => setSections(JSON.parse(kept) as EditedSection[]), [kept]);
 
   return (
     <AdminPage
@@ -97,103 +92,67 @@ export default function AdminHomePage() {
     >
       <WebsiteTabs tabs={tabs} />
       <ActionNotice result={result} saved={word("core.admin.saved")} />
-      <Form method="post" encType="multipart/form-data" className="grid gap-6">
-        <div className="grid items-start gap-6 2xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <div className="grid gap-6">
-            <AdminSection title={words["website.hero.title"]}>
-              <div className="grid gap-6">
-                <LayoutPicker chosen={hero.layout} words={words} />
-                <Field label={words["website.hero.sign"]} hint={words["website.hero.signHint"]}>
-                  {(ids) => <Input {...ids} name="sign" defaultValue={hero.sign} placeholder={siteName} maxLength={60} />}
-                </Field>
-                <Field label={words["website.hero.text"]} hint={words["website.hero.textHint"]}>
-                  {(ids) => <TextArea {...ids} name="text" defaultValue={hero.text} placeholder={description} maxLength={300} rows={2} />}
-                </Field>
-                <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-                  <PhotoField name="hero" label={words["website.hero.photo"]} current={hero.photo || null} {...(result?.errors.hero ? { error: result.errors.hero } : {})} />
-                  <Field label={word("core.photo.alt")} hint={word("core.photo.altHint")}>
-                    {(ids) => <TextArea {...ids} name="photoAlt" defaultValue={hero.photoAlt} maxLength={200} rows={3} />}
+      <UnsavedGuard form={FORM} />
+      <EditingLock editing={held} form={FORM}>
+        <Form method="post" encType="multipart/form-data" id={FORM}>
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <div className="grid gap-6">
+              <AdminSection title={words["website.hero.title"]}>
+                <div className="grid gap-6">
+                  <LayoutPicker chosen={hero.layout} words={words} />
+                  <Field label={words["website.hero.sign"]} hint={words["website.hero.signHint"]}>
+                    {(ids) => <Input {...ids} name="sign" defaultValue={hero.sign} placeholder={siteName} maxLength={60} />}
                   </Field>
+                  <Field label={words["website.hero.text"]} hint={words["website.hero.textHint"]}>
+                    {(ids) => <TextArea {...ids} name="text" defaultValue={hero.text} placeholder={description} maxLength={300} rows={2} />}
+                  </Field>
+                  <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
+                    <PhotoField name="hero" label={words["website.hero.photo"]} current={hero.photo || null} {...(result?.errors.hero ? { error: result.errors.hero } : {})} />
+                    <Field label={word("core.photo.alt")} hint={word("core.photo.altHint")}>
+                      {(ids) => <TextArea {...ids} name="photoAlt" defaultValue={hero.photoAlt} maxLength={200} rows={3} />}
+                    </Field>
+                  </div>
                 </div>
-              </div>
-            </AdminSection>
+              </AdminSection>
 
-            <AdminSection title={words["website.story.heading"]}>
-              <div className="grid gap-5">
-                <Field label={words["website.story.title"]} hint={words["website.story.titleHint"]}>
-                  {(ids) => <TextArea {...ids} name="storyTitle" defaultValue={story.title} maxLength={200} rows={2} />}
-                </Field>
-                <Field label={words["website.story.text"]}>{(ids) => <TextArea {...ids} name="storyText" defaultValue={story.text} maxLength={2000} rows={5} />}</Field>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <Field label={words["website.story.linkLabel"]}>{(ids) => <Input {...ids} name="linkLabel" defaultValue={story.link?.label ?? ""} maxLength={60} />}</Field>
-                  <Field label={words["website.story.linkHref"]}>{(ids) => <Input {...ids} name="linkHref" defaultValue={story.link?.href ?? ""} placeholder="/about" maxLength={500} />}</Field>
+              <AdminSection title={words["website.story.heading"]}>
+                <div className="grid gap-5">
+                  <Field label={words["website.story.title"]} hint={words["website.story.titleHint"]}>
+                    {(ids) => <TextArea {...ids} name="storyTitle" defaultValue={story.title} maxLength={200} rows={2} />}
+                  </Field>
+                  <Field label={words["website.story.text"]}>{(ids) => <TextArea {...ids} name="storyText" defaultValue={story.text} maxLength={2000} rows={5} />}</Field>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <Field label={words["website.story.linkLabel"]}>{(ids) => <Input {...ids} name="linkLabel" defaultValue={story.link?.label ?? ""} maxLength={60} />}</Field>
+                    <Field label={words["website.story.linkHref"]}>{(ids) => <Input {...ids} name="linkHref" defaultValue={story.link?.href ?? ""} placeholder="/about" maxLength={500} />}</Field>
+                  </div>
+                  <div className="grid gap-6 sm:grid-cols-2">
+                    {(["story1", "story2"] as const).map((name, index) => (
+                      <div key={name} className="grid content-start gap-4">
+                        <PhotoField name={name} label={words[index === 0 ? "website.story.first" : "website.story.second"]} current={story.photos[index]?.src ?? null} shape="aspect-[4/5]" {...(result?.errors[name] ? { error: result.errors[name] } : {})} />
+                        <Field label={word("core.photo.alt")}>{(ids) => <Input {...ids} name={`${name}Alt`} defaultValue={story.photos[index]?.alt ?? ""} maxLength={200} />}</Field>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid gap-6 sm:grid-cols-2">
-                  {(["story1", "story2"] as const).map((name, index) => (
-                    <div key={name} className="grid content-start gap-4">
-                      <PhotoField name={name} label={words[index === 0 ? "website.story.first" : "website.story.second"]} current={story.photos[index]?.src ?? null} shape="aspect-[4/5]" {...(result?.errors[name] ? { error: result.errors[name] } : {})} />
-                      <Field label={word("core.photo.alt")}>{(ids) => <Input {...ids} name={`${name}Alt`} defaultValue={story.photos[index]?.alt ?? ""} maxLength={200} />}</Field>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </AdminSection>
+              </AdminSection>
 
-            <AdminSection title={words["website.sections.heading"]} description={words["website.sections.hint"]} flush>
-              <ol>
-                {sections.map((section) => {
-                  const at = listed.indexOf(section);
-                  return (
-                    <li key={section.id} className={section.available ? "flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-5 py-3 last:border-0 sm:px-6" : "hidden"}>
-                      <input type="hidden" name="section" value={section.id} />
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        name={`show:${section.id}`}
-                        value="1"
-                        defaultChecked={section.on}
-                        aria-label={fillWords(words["website.sections.show"], { name: section.name })}
-                        className="switch-box"
-                      />
-                      <span className="min-w-40 flex-1">
-                        {section.heading ? (
-                          <Input
-                            name={`title:${section.id}`}
-                            defaultValue={section.title}
-                            placeholder={section.name}
-                            maxLength={80}
-                            aria-label={fillWords(words["website.sections.title"], { name: section.name })}
-                            className="placeholder:text-foreground!"
-                          />
-                        ) : (
-                          <span className="px-3.5 text-[0.9375rem]">{section.name}</span>
-                        )}
-                      </span>
-                      <span className="flex">
-                        <IconButton aria-label={fillWords(word("core.admin.up"), { name: section.name })} disabled={at === 0} onClick={() => move(section.id, -1)}>
-                          <IconArrowUp className="size-4" />
-                        </IconButton>
-                        <IconButton aria-label={fillWords(word("core.admin.down"), { name: section.name })} disabled={at === listed.length - 1} onClick={() => move(section.id, 1)}>
-                          <IconArrowDown className="size-4" />
-                        </IconButton>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            </AdminSection>
+              <AdminSection title={words["website.sections.heading"]} description={words["website.sections.hint"]} flush>
+                <JsonField name="sections" value={sections.map(({ readyMade: _, ...section }) => section)} />
+                <SectionsEditor sections={sections} onChange={setSections} sources={sources} />
+              </AdminSection>
+            </div>
+            <Preview href={href} title={words["website.preview.title"]} hint={words["website.preview.hint"]} saved={JSON.stringify([hero, story, saved])} />
           </div>
-          <Preview href={href} title={words["website.preview.title"]} hint={words["website.preview.hint"]} saved={JSON.stringify([hero, story, saved])} />
-        </div>
-        <SaveBar />
-      </Form>
+        </Form>
+        <SaveBar form={FORM} />
+      </EditingLock>
     </AdminPage>
   );
 }
 
 /** A small drawing of each layout says more than its name. */
 function LayoutPicker({ chosen, words }: { readonly chosen: HeroLayout; readonly words: Record<"website.hero.layout" | `website.hero.layout.${HeroLayout}`, string> }) {
-  const line = "absolute rounded-[2px] bg-primary-foreground";
+  const line = "absolute rounded-[2px] bg-sign-foreground";
   const photo = "absolute rounded-[3px] bg-ink/45";
   const drawings: Record<HeroLayout, React.ReactNode> = {
     photo: (
@@ -228,7 +187,7 @@ function LayoutPicker({ chosen, words }: { readonly chosen: HeroLayout; readonly
             className="cursor-pointer overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border text-sm font-semibold has-[:checked]:border-foreground has-[:checked]:ring-1 has-[:checked]:ring-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
           >
             <input type="radio" name="layout" value={layout} defaultChecked={layout === chosen} className="sr-only" />
-            <span aria-hidden="true" className="relative block h-22 overflow-hidden bg-primary">
+            <span aria-hidden="true" className="relative block h-22 overflow-hidden bg-sign">
               {drawings[layout]}
             </span>
             <span className="block px-3 py-2.5">{words[`website.hero.layout.${layout}`]}</span>
@@ -251,7 +210,7 @@ function Preview({ href, title, hint, saved }: { readonly href: string; readonly
     return () => watch.disconnect();
   }, []);
   return (
-    <section aria-label={title} className="sticky top-8 hidden 2xl:block">
+    <section aria-label={title} className="sticky top-8 hidden xl:block">
       <h2 className="text-lg font-bold leading-snug">{title}</h2>
       <p className="mb-4 mt-1 text-sm text-muted-foreground">{hint}</p>
       <div ref={box} className="h-[min(44rem,calc(100dvh-12rem))] overflow-hidden rounded-[1rem] border border-border bg-background">

@@ -2,7 +2,8 @@
 // down the side, and the page. On a phone the side is behind a button.
 import { useEffect, useRef } from "react";
 import { Form, Link, NavLink, Outlet, useLoaderData, useLocation, useNavigation, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { IconButton, IconExternalLink, IconHome, IconMenu, IconSignOut, NamedIcon, Sheet, STAFF_PAGE } from "../../ui/index.js";
+import { IconButton, IconExternalLink, IconHome, IconMenu, IconSignOut, NamedIcon, Sheet, SiteLogo, STAFF_PAGE } from "../../ui/index.js";
+import type { Logo } from "../../core/index.js";
 import { adminFrame, type AdminFrameData } from "../data.js";
 import { Finder, FinderButton } from "../finder.js";
 import { useAdminFrame } from "../parts.js";
@@ -78,16 +79,11 @@ export default function AdminLayout() {
   );
 }
 
-function Brand({ name, logo }: { readonly name: string; readonly logo: string | null }) {
+function Brand({ name, logo }: { readonly name: string; readonly logo: Logo | null }) {
   return (
     <>
-      {logo ? (
-        // Logos are drawn for a white page: on the dark side it sits on a tile.
-        <span className="grid h-10 min-w-10 shrink-0 place-items-center rounded-[min(var(--radius-control),0.625rem)] bg-background px-1.5">
-          <img src={logo} alt="" className="h-7 w-auto max-w-20 object-contain" />
-        </span>
-      ) : null}
-      <span className="display-xs line-clamp-2 pt-[0.1em]">{name}</span>
+      {logo ? <SiteLogo src={logo.src} alt={logo.hasName ? name : ""} style={logo.style} on="dark" className={`h-10 ${logo.hasName ? "max-w-44" : "max-w-20"}`} /> : null}
+      {logo?.hasName ? null : <span className="display-xs line-clamp-2 pt-[0.1em]">{name}</span>}
     </>
   );
 }

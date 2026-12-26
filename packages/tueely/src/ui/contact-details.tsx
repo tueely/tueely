@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import type { ContactView } from "../core/index.js";
 import { IconMail, IconMapPin, IconPhone } from "./icons.js";
+import { EmailText } from "./unbroken.js";
 
 export interface ContactDetailsProps {
   readonly contact: ContactView;
@@ -31,8 +32,8 @@ export function ContactDetails({ contact, className }: ContactDetailsProps) {
         ) : null}
         {email ? (
           <Row icon={<IconMail />} label={email.label}>
-            <a href={email.href} className={`${link} break-all`}>
-              {email.text}
+            <a href={email.href} className={`${link} wrap-anywhere`}>
+              <EmailText>{email.text}</EmailText>
             </a>
           </Row>
         ) : null}

@@ -3,7 +3,7 @@
 // program's own "unsubscribe" button posts here, which is enough.
 import { Form, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { formText, getPageMeta, getTueely } from "../../../server/index.js";
-import { Button } from "../../../ui/index.js";
+import { Button, MessagePage, PAGE_TOP } from "../../../ui/index.js";
 import { getSubscriber, setListed } from "../server.js";
 
 export async function loader({ context, request, params }: LoaderFunctionArgs) {
@@ -20,6 +20,8 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   };
 }
 
+export const handle = PAGE_TOP;
+
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
 export async function action({ context, request, params }: ActionFunctionArgs) {
@@ -31,15 +33,13 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
 export default function LeavePage() {
   const { listed, title, text, button } = useLoaderData<typeof loader>();
   return (
-    <main className="site-width grid min-h-[60vh] content-center py-20">
-      <h1 className="display-xl">{title}</h1>
-      <p className="mt-5 max-w-lg break-words text-lg leading-relaxed text-muted-foreground">{text}</p>
+    <MessagePage title={title} text={text}>
       <Form method="post" className="mt-9">
         {listed ? null : <input type="hidden" name="back" value="1" />}
         <Button size="lg" tone={listed ? "primary" : "secondary"}>
           {button}
         </Button>
       </Form>
-    </main>
+    </MessagePage>
   );
 }

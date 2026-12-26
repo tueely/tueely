@@ -1,7 +1,8 @@
-// The categories along the top of the catalog's page. They stay in view
-// while the list scrolls, and mark the one being read.
+// The parts of a long page along its top: a menu's sections, a school's
+// groups of programs. They stay in view while the list scrolls, and mark the
+// one being read.
 import { useEffect, useRef, useState } from "react";
-import { glide } from "../../ui/index.js";
+import { glide } from "./answer.js";
 
 export interface SectionTab {
   /** The section's id on the page. */
@@ -16,16 +17,19 @@ export function SectionTabs({ label, tabs }: { readonly label: string; readonly 
 
   useEffect(() => {
     const sections = ids.split(" ").flatMap((id) => document.getElementById(id) ?? []);
-    // The section crossing a line a third of the way down the window is the one being read.
+    // The one being read is the last whose top is above a line a third of the
+    // way down the window. The margin over the window counts everything that
+    // was scrolled past, so it's right after a jump to the end or back too.
+    const above = new Set<Element>();
     const observer = new IntersectionObserver(
       (entries) => {
-        const reading = entries.find((entry) => entry.isIntersecting);
-        if (reading) return setCurrent(reading.target.id);
-        // Back above the list, nothing crosses the line: the first section is next.
-        const first = sections[0];
-        if (first && first.getBoundingClientRect().top > window.innerHeight / 3) setCurrent(first.id);
+        for (const { target, isIntersecting } of entries) {
+          if (isIntersecting) above.add(target);
+          else above.delete(target);
+        }
+        setCurrent((sections.filter((section) => above.has(section)).at(-1) ?? sections[0])?.id);
       },
-      { rootMargin: "-33% 0px -66% 0px" },
+      { rootMargin: "1000000px 0px -66% 0px" },
     );
     for (const section of sections) observer.observe(section);
     return () => observer.disconnect();

@@ -3,6 +3,7 @@
 // stamp shows up while they're still standing there.
 import { useEffect } from "react";
 import { data, Link, useLoaderData, useRevalidator, type LoaderFunctionArgs, type MetaFunction } from "react-router";
+import { dateFormat } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
 import { getCard, keepCard, keptCard, listCardEvents, loyaltyPlan, planWords } from "../server.js";
 import { PunchCard } from "../ui.js";
@@ -13,7 +14,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const [card, plan] = await Promise.all([getCard(db, { token: params.token ?? "" }), loyaltyPlan(db, site)]);
   if (!card) throw new Response(t("loyalty.card.missing"), { status: 404 });
   const events = await listCardEvents(db, card.id);
-  const when = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "long", timeZone: site.site.timezone });
+  const when = dateFormat(site.site.locale, { dateStyle: "long", timeZone: site.site.timezone });
   const stamps = Math.min(card.stamps, plan.stamps);
   const left = plan.stamps - stamps;
   const title = t("loyalty.cardFor", { name: card.name });
@@ -58,7 +59,7 @@ export default function CardPage() {
           <span className="block text-sm">{plan.next}</span>
           <span className="block text-lg font-bold first-letter:uppercase">{plan.reward}</span>
         </PunchCard>
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-card bg-ink px-6 py-5 text-ink-foreground sm:px-8 sm:py-6">
+        <div className="tone-ink mt-6 flex flex-wrap items-center justify-between gap-x-8 gap-y-2 rounded-card px-6 py-5 sm:px-8 sm:py-6">
           <p className="max-w-[16ch] font-semibold leading-snug">{w.show}</p>
           <p className="display-lg tracking-[0.12em]" aria-label={`${plan.code}: ${[...code].join(" ")}`}>
             {code.slice(0, 3)} {code.slice(3)}

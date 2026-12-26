@@ -15,8 +15,8 @@ import {
   signInWithPin,
   type SignInProblem,
 } from "../../server/index.js";
-import { readLook } from "../../core/index.js";
-import { Button, buttonClass, Checkbox, Field, IconArrowLeft, IconUndo2, Input, Notice, Sign, STAFF_PAGE } from "../../ui/index.js";
+import { readLook, siteLogo } from "../../core/index.js";
+import { Button, buttonClass, Checkbox, Field, IconArrowLeft, IconUndo2, Input, Notice, Sign, SiteLogo, STAFF_PAGE } from "../../ui/index.js";
 
 export const handle = STAFF_PAGE;
 
@@ -35,7 +35,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     error && PROBLEMS.includes(error) ? site.t(error === "signedOut" ? "core.signIn.signedOut" : `core.signIn.${error}`, { email }) : null;
   return {
     siteName: site.site.name,
-    logo: readLook(await tueely.settings.get("core.look")).logo ?? site.site.logo ?? null,
+    logo: siteLogo(site.site, readLook(await tueely.settings.get("core.look"))),
     next,
     options,
     anyWay: options.google || options.code || options.pin || options.dev,
@@ -89,15 +89,20 @@ export default function SignIn() {
 
   return (
     <main className="grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-1">
-      <div className="flex flex-col justify-between gap-12 bg-primary px-5 py-5 text-primary-foreground [--color-ring:var(--color-primary-foreground)] sm:px-8 lg:p-12">
+      <div className="flex flex-col justify-between gap-12 bg-sign px-5 py-5 text-sign-foreground [--color-ring:var(--color-sign-foreground)] sm:px-8 lg:p-12">
         <a href="/" className="type-label flex w-fit items-center gap-2 text-sm">
           <IconArrowLeft className="size-4" />
           {words.back}
         </a>
         <div>
-          {logo ? <img src={logo} alt="" className="mb-8 hidden h-20 w-auto max-w-56 object-contain object-left lg:block" /> : null}
+          {logo ? (
+            <div className="mb-8 hidden lg:block">
+              <SiteLogo src={logo.src} style={logo.style} on="sign" className="h-20 max-w-72" />
+            </div>
+          ) : null}
           <Sign text={siteName} lines={{ phone: 1, wide: 1 }} tallest={0.5} raise className="lg:hidden" />
-          <Sign text={siteName} lines={{ phone: 1, wide: 3 }} tallest={1.1} raise className="hidden lg:block" />
+          {/* Under a logo there's less of the window left for it. */}
+          <Sign text={siteName} lines={{ phone: 1, wide: 3 }} tallest={logo ? 0.9 : 1.1} raise className="hidden lg:block" />
         </div>
       </div>
 

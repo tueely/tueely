@@ -1,6 +1,6 @@
-# Taking orders: ordering, delivery and the till
+# Taking orders: ordering, delivery, shipping and the till
 
-The `ordering` module turns the catalog into a shop: an Add button on every item, a cart, checkout, and the customer's own page following the order. Staff get an order board, the order history and sales figures. Two options add delivery and a till.
+The `ordering` module turns the catalog into a shop: an Add button on every item, a cart, checkout, and the customer's own page following the order. Staff get an order board, the order history and sales figures. Three options add delivery, sending orders by post or courier, and a till.
 
 ```ts
 // tueely.config.ts
@@ -10,7 +10,7 @@ import { ordering } from "tueely/ordering";
 export default defineConfig({
   // …
   admin: true, // staff need it to see the orders
-  modules: [catalog({ stock: true }), ordering({ delivery: true, till: true })],
+  modules: [catalog({ stock: true }), ordering({ delivery: true, shipping: true, till: true })],
 });
 ```
 
@@ -18,7 +18,7 @@ Then `tueely migrations` and `wrangler d1 migrations apply` add its tables, as w
 
 | Page | Who | What |
 | --- | --- | --- |
-| `/checkout` | Customers | The cart, pickup or delivery, as soon as possible or a time, a tip, and payment |
+| `/checkout` | Customers | The cart, pickup, delivery or shipping, as soon as possible or a time, a tip, and payment |
 | `/order/:token` | Customers | Their order as it's made, without an account: the link is the key |
 | `/my-orders` | Customers | Orders placed from this browser |
 | `/receipt/:token` | Customers | A printable receipt: what was sold, the totals, and how it was paid |
@@ -27,6 +27,8 @@ Then `tueely migrations` and `wrangler d1 migrations apply` add its tables, as w
 | `/admin/order-history` | Managers | Every order, online and at the till, with search and a spreadsheet download |
 | `/admin/sales` | Managers | Sales by day, the best sellers, the busiest hours, and the day's cash-up |
 | `/admin/delivery` | Managers | With `delivery`: where deliveries start from, and a test of the fee for an address |
+| `/admin/shipping` | Managers | With `shipping`: what sending an order costs, by place, and what can go |
+| `/admin/orders/:id/slip` | Staff | With `shipping`: a packing slip to print, with the address and what goes in |
 | `/driver` | Drivers | With `delivery`: today's deliveries, with directions and a call button |
 | `/till` | Staff | With `till`: sales over the counter, collecting orders paid in store, and refunds |
 
@@ -51,6 +53,10 @@ A checkout left unpaid closes when Stripe's page expires, after 30 minutes, and 
 
 Refunds by card are sent to Stripe from the order's page in the admin. Cash refunds are recorded there or at the till.
 
+### Emails
+
+On a site that [sends email](EMAIL.md), staff get a notice of each order. The customer can get one too, with what they ordered and a link to follow it, and another when it's sent. The owner switches those on, and writes what they say, on the Email page.
+
 ### Practice orders
 
 Orders placed under a name starting with "Test", and every card order made with a Stripe test key, are marked as tests. They show on the board like any order, so staff can practise, but they're left out of the sales figures, and the order history can delete them all at once.
@@ -72,6 +78,23 @@ With `ordering({ delivery: true })`, the owner switches delivery on in the setti
 The fee is a base fee covering the first kilometres, then a fee for each kilometre started after them, measured in a straight line from the store. It can be free over an amount, and deliveries stop at a radius. The time a delivery is promised adds the handover to the driver and minutes per kilometre.
 
 Customers' addresses are found on the map with OpenStreetMap's Nominatim, which is free for light use, or with Google's Geocoding API when the site has `GOOGLE_MAPS_API_KEY`. Each address is looked up once and remembered for 60 days. Nominatim asks every app to say who it is, so requests carry `tueely (+<the site's address>)`, or `GEOCODER_USER_AGENT` when it's set. A site with many deliveries a day should use Google, as [Nominatim's usage policy](https://operations.osmfoundation.org/policies/nominatim/) asks.
+
+### When somebody else brings it
+
+If a courier or a delivery company takes a delivery, paste its link on the order's page, under "Someone else is bringing it". The customer's own page then has a button to watch it. Prices still come from the settings above: the site doesn't ask those companies for theirs.
+
+## Shipping
+
+With `ordering({ shipping: true })`, the owner switches it on under Shipping in the admin. Checkout then offers it beside pickup and asks for an address, and people see the prices for that address at once.
+
+- **Prices** are the owner's own, by place: all of Canada, only Ontario and Quebec, the United States, everywhere else. A province's price counts before its country's, and a country's before everywhere else's. There can be several for one place, such as Standard and Express, each with how long it takes. A price can grow with each thing after the first, and be free from an amount.
+- **What can go:** everything, or only the items the owner chooses, such as books and jars but not soup. Someone with something else in their order is told which thing has to be collected.
+- **Sales tax** can differ by place, and be charged on the shipping or not.
+- **Payment** is by card only, before anything leaves. So shipping needs [Stripe](#payment), and checkout doesn't offer it without.
+
+A parcel goes over the same board as every other order. Its page has the address to copy, a packing slip to print, and who's carrying it. With a tracking number, Canada Post, Purolator, UPS, FedEx, USPS, Royal Mail and Australia Post get a link by themselves; for another carrier, paste theirs. "Mark as sent" puts it on the customer's page, and in an email when those are on.
+
+The site doesn't buy labels or ask carriers for their prices: staff do that where they do now, at the counter or on the carrier's website.
 
 ## The till
 

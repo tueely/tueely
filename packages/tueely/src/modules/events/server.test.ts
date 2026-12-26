@@ -190,9 +190,9 @@ describe("signing up", () => {
 
 describe("for calendars and search engines", () => {
   it("writes a calendar file any calendar can read", async () => {
-    const event = await add({ title: "Pizza, pasta; wine", summary: "A long evening with more food than anyone needs, and stories about where all of it came from." });
+    const event = await add({ title: "Pizza, pasta; salad", summary: "A long evening with more food than anyone needs, and stories about where all of it came from." });
     const file = eventCalendar(tueely.site, "https://demo.example", event);
-    expect(file).toContain("SUMMARY:Pizza\\, pasta\\; wine\r\n");
+    expect(file).toContain("SUMMARY:Pizza\\, pasta\\; salad\r\n");
     expect(file).toContain("DTSTART:20270109T150000Z\r\n");
     expect(file).toContain(`UID:${event.id}@demo.example\r\n`);
     expect(file.split("\r\n").every((line) => new TextEncoder().encode(line).length <= 75)).toBe(true);

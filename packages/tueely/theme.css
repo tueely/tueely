@@ -31,7 +31,7 @@
   --color-muted: #f1eee8;
   --color-muted-foreground: #6b655c;
 
-  /* Brand colour: the sign, buttons, the active nav item */
+  /* Brand colour: buttons, blocks of colour, the active nav item */
   --color-primary: #1f5c4a;
   --color-primary-foreground: #ffffff;
   /* The same colour under the pointer, and as a faint wash. Follow the brand colour. */
@@ -41,6 +41,10 @@
   --color-link: var(--color-primary);
   /* The ring around whatever the keyboard is on. */
   --color-ring: var(--color-primary);
+
+  /* The sign: the board at the top of every page, and the name at the foot. It's in the brand colour, unless a site gives it one of its own, such as a pale one over buttons in a strong one. */
+  --color-sign: var(--color-primary);
+  --color-sign-foreground: var(--color-primary-foreground);
 
   /* A second colour for highlights and badges */
   --color-accent: #e0a23a;
@@ -57,7 +61,7 @@
   /* Errors and things that can't be undone, and things that went well */
   --color-danger: #b42318;
   --color-danger-foreground: #ffffff;
-  --color-success: #1d7a46;
+  --color-success: #196d3e;
   --color-success-foreground: #ffffff;
 
   /* Bars and lines in the admin's charts. Kept apart from the brand colour, which may be too pale to read. */
@@ -89,12 +93,71 @@
 
 /* Page defaults, from the tokens above. A client can override any of it. */
 @layer base {
+  /* The page's own colours, whatever set them, so that a card on a block of another colour can go back to them: see on-card. */
+  :root {
+    --page-background: var(--color-background);
+    --page-foreground: var(--color-foreground);
+    --page-card: var(--color-card);
+    --page-muted: var(--color-muted);
+    --page-muted-foreground: var(--color-muted-foreground);
+    --page-border: var(--color-border);
+    --page-primary: var(--color-primary);
+    --page-primary-foreground: var(--color-primary-foreground);
+    --page-primary-hover: var(--color-primary-hover);
+    --page-primary-soft: var(--color-primary-soft);
+    --page-primary-tint: var(--color-primary);
+    --page-sign: var(--color-sign);
+    --page-sign-foreground: var(--color-sign-foreground);
+    --page-sign-tint: var(--color-sign);
+    --page-ink: var(--color-ink);
+    --page-ink-foreground: var(--color-ink-foreground);
+    --page-link: var(--color-link);
+    --page-ring: var(--color-ring);
+    --page-danger: var(--color-danger);
+    --page-danger-foreground: var(--color-danger-foreground);
+    --page-success: var(--color-success);
+    --page-success-foreground: var(--color-success-foreground);
+  }
+  /*
+   * The brand colour and the sign's, a shade away from the words on them:
+   * darker under white ones, paler under dark ones. A colour that's nearly
+   * white already gets darker too, or the shade couldn't be seen, and dark
+   * words on it have contrast to spare. Each lightness is 1 for white and 0
+   * for black: white only when the words are dark and the colour isn't pale.
+   */
+  @supports (color: oklch(from red l c h)) {
+    :root {
+      --page-primary-tint: color-mix(
+        in oklab,
+        oklch(from color-mix(in oklab, oklch(from var(--color-primary-foreground) clamp(0, (0.6 - l) * 1000, 1) 0 0), oklch(from var(--color-primary) clamp(0, (0.88 - l) * 1000, 1) 0 0)) clamp(0, (l - 0.75) * 1000, 1) 0 0) 13%,
+        var(--color-primary)
+      );
+      --page-sign-tint: color-mix(
+        in oklab,
+        oklch(from color-mix(in oklab, oklch(from var(--color-sign-foreground) clamp(0, (0.6 - l) * 1000, 1) 0 0), oklch(from var(--color-sign) clamp(0, (0.88 - l) * 1000, 1) 0 0)) clamp(0, (l - 0.75) * 1000, 1) 0 0) 13%,
+        var(--color-sign)
+      );
+    }
+  }
+
   html {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-size-adjust: 100%;
+  }
+
+  @media print {
+    body:has(.print-alone) *:not(:has(.print-alone), .print-alone, .print-alone *) {
+      display: none !important;
+    }
+    body:has(.print-alone) :has(.print-alone) {
+      display: block !important;
+      position: static !important;
+      margin: 0 !important;
+      padding: 0 !important;
+    }
   }
 
   /*
@@ -124,6 +187,15 @@
     color: var(--color-primary-foreground);
   }
 
+  /* No word left by itself on the last line, in a browser that can see to that. Not text-wrap: see type-display. */
+  p,
+  li,
+  dd,
+  blockquote,
+  figcaption {
+    text-wrap-style: pretty;
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-ring);
     outline-offset: 2px;
@@ -137,12 +209,15 @@
   }
 }
 
-/* The page's width and side margins, the same for every section. */
+/* The page's side margins, and its width with them: the same for every section. */
+@utility site-gutter {
+  padding-inline: clamp(1.25rem, 4vw, 3.5rem);
+}
 @utility site-width {
+  @apply site-gutter;
   width: 100%;
   max-width: 88rem;
   margin-inline: auto;
-  padding-inline: clamp(1.25rem, 4vw, 3.5rem);
 }
 
 /* For something that stays in view beside a long column: clear of a header that stays too. */
@@ -161,6 +236,115 @@
   color: var(--color-ink-foreground);
   --color-ring: var(--color-ink-foreground);
   --color-success: #5cc98c;
+}
+
+/*
+ * A section of a page on the dark colour, on the brand's or on the sign's.
+ * Everything in it takes colours that can be read there, without knowing
+ * where it is.
+ *
+ * What's usually in the block's own colour has its two colours the other
+ * way round, so it stands out as well as the words do: a chosen time is
+ * light on a dark block, and a button is white on burgundy but dark on
+ * marigold.
+ *
+ * Words on a brand colour often have just enough contrast. So quiet ones
+ * aren't fainter there, and a tint goes away from them: a shade darker under
+ * white words, paler under dark ones.
+ */
+@utility on-block {
+  background-color: var(--block);
+  color: var(--block-foreground);
+  --color-background: var(--block);
+  --color-foreground: var(--block-foreground);
+  --color-muted: var(--block-tint);
+  --color-primary-soft: var(--block-tint);
+  --color-border: color-mix(in oklab, var(--block-foreground) 28%, var(--block));
+  --color-ink: var(--block-foreground);
+  --color-ink-foreground: var(--block);
+  --color-link: var(--block-foreground);
+  --color-ring: var(--block-foreground);
+  --color-danger-foreground: var(--block);
+  --color-success-foreground: var(--block);
+}
+@utility tone-ink {
+  --block: var(--page-ink);
+  --block-foreground: var(--page-ink-foreground);
+  --block-tint: color-mix(in oklab, var(--block-foreground) 11%, var(--block));
+  @apply on-block;
+  --color-card: color-mix(in oklab, var(--block-foreground) 5%, var(--block));
+  --color-muted-foreground: color-mix(in oklab, var(--block-foreground) 76%, var(--block));
+  --color-danger: #ffa294;
+  --color-success: #5cc98c;
+}
+@utility tone-brand {
+  --block: var(--page-primary);
+  --block-foreground: var(--page-primary-foreground);
+  --block-tint: var(--page-primary-tint);
+  @apply on-paint;
+}
+/* The board with a page's name on it: see page-sign. */
+@utility tone-sign {
+  --block: var(--page-sign);
+  --block-foreground: var(--page-sign-foreground);
+  --block-tint: var(--page-sign-tint);
+  @apply on-paint;
+}
+/* What the brand's colour and the sign's have in common. */
+@utility on-paint {
+  @apply on-block;
+  --color-card: var(--block);
+  --color-muted-foreground: var(--block-foreground);
+  --color-primary: var(--block-foreground);
+  --color-primary-foreground: var(--block);
+  --color-primary-hover: color-mix(in oklab, var(--block-foreground) 88%, var(--block));
+  /* Red and green can't be read on most brand colours. */
+  --color-danger: var(--block-foreground);
+  --color-success: var(--block-foreground);
+}
+
+/* A card, a field or a window, in the page's own colours whatever it lies on. */
+@utility on-card {
+  background-color: var(--page-card);
+  color: var(--page-foreground);
+  --color-background: var(--page-background);
+  --color-foreground: var(--page-foreground);
+  --color-card: var(--page-card);
+  --color-muted: var(--page-muted);
+  --color-muted-foreground: var(--page-muted-foreground);
+  --color-border: var(--page-border);
+  --color-primary: var(--page-primary);
+  --color-primary-foreground: var(--page-primary-foreground);
+  --color-primary-hover: var(--page-primary-hover);
+  --color-primary-soft: var(--page-primary-soft);
+  --color-ink: var(--page-ink);
+  --color-ink-foreground: var(--page-ink-foreground);
+  --color-link: var(--page-link);
+  --color-ring: var(--page-ring);
+  --color-danger: var(--page-danger);
+  --color-danger-foreground: var(--page-danger-foreground);
+  --color-success: var(--page-success);
+  --color-success-foreground: var(--page-success-foreground);
+}
+
+/* Where the first screen has no height to spare: a tablet, with everything under each other, and a laptop's low window. */
+@custom-variant low-window (@media (40rem <= width < 64rem) or ((width >= 64rem) and (height < 56rem)));
+
+/* The one thing on the page that's worth paper, such as a flyer. The rest stays off it. */
+@utility print-alone {
+  @media print {
+    display: block !important;
+    width: 100% !important;
+    height: 100vh !important;
+    background: none !important;
+
+    & > img {
+      inset: 0 !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      box-shadow: none !important;
+    }
+  }
 }
 
 /* A text link that's easy to hit. It lies above its neighbours, because the
@@ -213,6 +397,36 @@
   font-size: calc(clamp(3.5rem, 2.25rem + 5.4vw, 7rem) * var(--display-scale));
 }
 
+/*
+ * A page's name on a painted board. It's as wide as its room, which has to
+ * be a container for its own width, up to a height that leaves the page its
+ * first screen. The letters stand on the board's lower edge: the space a
+ * line keeps under them is taken off, all but a hair, so that no thread of
+ * the board shows below them. --sign-em is how wide the name sets, in ems of
+ * Bayon: signWidth says it.
+ */
+@utility page-sign {
+  @apply type-display;
+  --page-sign-least: 3rem;
+  --page-sign-most: 6.5rem;
+  margin-bottom: -0.17em;
+  font-size: clamp(var(--page-sign-least) * var(--display-scale), 98cqi / (max(var(--sign-em), 1) * var(--display-ratio)), var(--page-sign-most) * var(--display-scale));
+  @supports (text-box: trim-both cap alphabetic) {
+    margin-bottom: -0.01em;
+    text-box: trim-both cap alphabetic;
+  }
+  @variant sm {
+    --page-sign-most: 8.5rem;
+  }
+  @variant lg {
+    --page-sign-least: 4.75rem;
+    --page-sign-most: 11rem;
+  }
+  @variant low-window {
+    --page-sign-most: 8.5rem;
+  }
+}
+
 /* A small label in the text face set wide, for buttons and column heads. Needs a typeface with a width axis, else it's just semibold. */
 @utility type-label {
   font-stretch: 112%;
@@ -234,17 +448,42 @@
   font-variant-numeric: lining-nums;
 }
 
-/* A line of text fitted to the width of its box: see <Sign> in tueely/ui, which works out --sign-em. */
+/*
+ * Lines of text fitted to the width of their box: see <Sign> in tueely/ui,
+ * which works out the numbers. --sign-em is a line's width at its own size,
+ * --sign-least that of the biggest letters, --sign-gap the room between two
+ * lines as a share of their size, and --sign-tall how tall the whole sign is
+ * when it's as wide as its box. Whoever draws one can say how tall it may be
+ * with --sign-most, and it gets smaller to fit. --sign-sunk takes away what's
+ * under the last line, for letters that stand on the edge of their board:
+ * 0.12em does.
+ */
 @utility sign-box {
+  /* A column, so that the lines' margins add up instead of falling together. */
+  flex-direction: column;
   container-type: inline-size;
 }
 @utility sign-line {
   @apply type-display;
+  --sign-wide: min(100cqi, var(--sign-most, 999rem) * var(--display-ratio) / var(--sign-tall));
+  --sign-apart: calc(var(--sign-gap) * var(--sign-wide) / (var(--sign-least) * var(--display-ratio)));
   display: block;
-  font-size: calc(100cqi / (var(--sign-em) * var(--display-ratio)));
-  line-height: 0.86;
+  font-size: calc(var(--sign-wide) / (var(--sign-em) * var(--display-ratio)));
+  /* Capitals stand 0.7 of their size high. What's between them is the same all the way down, whatever the size of each line. */
+  line-height: calc(0.7em + var(--sign-apart));
   text-wrap: nowrap;
   white-space: nowrap;
+  /* The line's own box hides it while it rises, and has room for accents over and under the letters. */
+  overflow: hidden;
+  padding-block: 0.3em 0.18em;
+  margin-block: -0.3em -0.18em;
+
+  &:first-child {
+    margin-block-start: calc(-0.22em - var(--sign-apart) / 2);
+  }
+  &:last-child {
+    margin-block-end: calc(-0.1em - var(--sign-apart) / 2 - var(--sign-sunk, 0em));
+  }
 }
 
 /* A select box with an arrow in the colour of its text. */
@@ -297,6 +536,45 @@
   }
 }
 
+/* A line to see and choose a place on, in a recording. --at is how far along it is, as a percentage. Taller than it looks, so it's easy to take hold of. */
+@utility seek-line {
+  appearance: none;
+  width: 100%;
+  height: 1.5rem;
+  background: none;
+  cursor: pointer;
+  --line: linear-gradient(to right, var(--color-primary) var(--at, 0%), color-mix(in oklab, currentColor 26%, transparent) var(--at, 0%));
+
+  &::-webkit-slider-runnable-track {
+    height: 0.3125rem;
+    border-radius: 999px;
+    background: var(--line);
+  }
+  &::-moz-range-track {
+    height: 0.3125rem;
+    border-radius: 999px;
+    background: var(--line);
+  }
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    margin-top: -0.3125rem;
+    border-radius: 999px;
+    background-color: currentColor;
+  }
+  &::-moz-range-thumb {
+    width: 0.9375rem;
+    height: 0.9375rem;
+    border: 0;
+    border-radius: 999px;
+    background-color: currentColor;
+  }
+  @media (forced-colors: active) {
+    appearance: auto;
+  }
+}
+
 /* The torn foot of a till receipt. */
 @utility receipt-edge {
   mask: conic-gradient(from -45deg at bottom, transparent, black 1deg 89deg, transparent 90deg) 50% / 0.875rem 100%;
@@ -336,13 +614,13 @@
   & :is(h2, h3, h4) + * {
     margin-top: 0;
   }
-  & a {
+  & a:not(:where([data-embed] a)) {
     color: var(--color-link);
     text-decoration: underline;
     text-decoration-thickness: 0.08em;
     text-underline-offset: 0.2em;
   }
-  & a:hover {
+  & a:not(:where([data-embed] a)):hover {
     text-decoration-thickness: 0.14em;
   }
   & strong {
@@ -372,14 +650,70 @@
     font-weight: 500;
     line-height: 1.5;
   }
-  & figure {
+  /* What's shown from another site, such as a video, is as much a picture as a photo is. See <EmbedBox> in tueely/ui. */
+  & :is(figure, [data-photos]),
+  & > [data-embed] {
     margin-block: 2.25em;
   }
-  & img {
+  & :is(h2, h3, h4) + :is(figure, [data-photos], [data-embed]) {
+    margin-top: 1.1em;
+  }
+  /* A page with room to spare beside its text can let photos have it. */
+  & > :is(figure, [data-photos], [data-embed="wide"]) {
+    margin-inline-end: calc(-1 * var(--photo-room, 0px));
+  }
+  & > :first-child {
+    margin-top: 0;
+  }
+  & > :last-child {
+    margin-bottom: 0;
+  }
+  & img:not(:where([data-embed] img)) {
     width: 100%;
+    height: auto;
     border-radius: var(--radius-photo);
   }
+  /* Its size isn't known until it's here: its own, as long as that fits. */
+  & img:not([width], :where([data-embed] img)) {
+    width: auto;
+    max-width: 100%;
+    max-height: min(44rem, 85svh);
+  }
+  & figure button {
+    display: block;
+    width: 100%;
+    cursor: zoom-in;
+    border-radius: var(--radius-photo);
+  }
+  & figure button:has(img:not([width])) {
+    width: fit-content;
+  }
+  /* Photos side by side. Each grows by its shape, so a row's are all as tall as each other. */
+  & [data-photos],
+  & [data-photos] > div {
+    display: grid;
+    gap: clamp(0.5rem, 1.4vw, 0.875rem);
+  }
+  & [data-photos] > div {
+    display: flex;
+  }
+  & [data-photos] figure {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+  }
+  & [data-photos] figure + figure img:not([width]),
+  & [data-photos] figure:has(+ figure) img:not([width]) {
+    width: 100%;
+    max-height: none;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+  }
+  & [data-photos] button {
+    width: 100%;
+  }
   & figcaption {
+    max-width: 44rem;
     margin-top: 0.75em;
     font-size: 0.875rem;
     line-height: 1.5;
@@ -440,7 +774,9 @@
     .tueely-sheet:popover-open {
       animation: tueely-sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
-    .tueely-dialog[open] {
+    .tueely-dialog[open],
+    .tueely-dialog:popover-open,
+    .tueely-corner:popover-open {
       animation: tueely-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     /* The one entrance on the site: the sign goes up when the home page opens. */

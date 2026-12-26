@@ -1,4 +1,6 @@
 // Avoid hardcoding business vocab. Latest list wins.
+import { curlyApostrophes } from "./apostrophes.js";
+
 export type Vocabulary = Readonly<Record<string, string>>;
 
 export type Translate = (key: string, values?: Readonly<Record<string, string | number>>) => string;
@@ -39,6 +41,7 @@ export function mergeVocabulary(...layers: ReadonlyArray<Vocabulary | undefined>
     // A layer that has the new name too means that one.
     Object.assign(merged, renamed, layer);
   }
+  for (const [key, text] of Object.entries(merged)) merged[key] = curlyApostrophes(text);
   return Object.freeze(merged);
 }
 

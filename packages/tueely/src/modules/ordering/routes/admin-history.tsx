@@ -6,7 +6,7 @@ import { listPages } from "../../../admin/server.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
 import { Badge, Button, buttonClass, Field, formatPrice, IconDownload, Input, Pager, Select } from "../../../ui/index.js";
 import { historyFilter, historyStatuses, RANGES, readHistoryQuery } from "../history.js";
-import { deleteTestOrders, listOrders, receiptLabel, whenText } from "../server.js";
+import { deleteTestOrders, listOrders, receiptLabel, statusText, whenText } from "../server.js";
 
 const WORDS = [
   "ordering.admin.history",
@@ -63,7 +63,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       receipt: order.receiptNo !== null ? site.t("ordering.receipt.number", { number: receiptLabel(order.receiptNo) }) : null,
       customer: order.customerName,
       how: site.t(`ordering.fulfillment.${order.fulfillment}`),
-      status: site.t(`ordering.status.${order.status}`),
+      status: statusText(site, order),
       tone: order.status === "cancelled" || order.status === "expired" ? ("danger" as const) : order.refundedMinor > 0 ? ("accent" as const) : order.status === "completed" ? ("success" as const) : ("neutral" as const),
       total: formatPrice(order.totalMinor - order.refundedMinor, currency, locale),
       isTest: order.isTest,

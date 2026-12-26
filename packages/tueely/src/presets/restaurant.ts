@@ -5,6 +5,7 @@ export function restaurant(): PresetDefinition {
   return definePreset({
     name: "restaurant",
     businessType: "Restaurant",
+    icons: { catalog: "menu" },
     vocabulary: {
       "catalog.title": "Menu",
       "catalog.action": "See the menu",
@@ -51,6 +52,10 @@ export function restaurant(): PresetDefinition {
       "events.intro": "Classes, long tables and good company. Save your place here and pay when you come.",
       "blog.title": "Journal",
       "blog.intro": "Recipes, people and what's going on in the kitchen.",
+      "channels.title": "From the kitchen",
+      "channels.about": "What you post on Telegram and YouTube, on your own site by itself: tonight's specials, photos, videos and notes.",
+      "channels.intro": "What we're cooking, what the market had and what's gone already, as we post it.",
+      "channels.back": "Everything from the kitchen",
       "newsletter.intro": "New dishes, events and the odd recipe. Once or twice a month, and never anyone else's adverts.",
       "website.home.services": "Bring everyone",
       "website.home.featured": "What's good right now",
@@ -66,7 +71,13 @@ export function restaurant(): PresetDefinition {
       "blog.index": "journal",
       "blog.feed": "journal/feed.xml",
       "blog.topic": "journal/topic/:topic",
+      "blog.archive": "journal/archive/:month",
       "blog.post": "journal/:post",
+      "channels.index": "kitchen",
+      "channels.page": "kitchen/:page",
+      "channels.post": "kitchen/:page/:post",
+      "channels.feed": "kitchen/:page/feed.xml",
+      "channels.played": "kitchen/:page/:post/played",
     },
   });
 }

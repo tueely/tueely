@@ -170,6 +170,37 @@ describe("createTueelyHandler: what stays out of caches", () => {
   });
 });
 
+describe("createTueelyHandler: a site that isn't for search engines yet", () => {
+  const hidden = { ...config, settings: { "core.showInSearch": false } };
+  /** What /menu and robots.txt say to them, with what the owner saved. */
+  const said = async (site: typeof config, saved?: boolean) => {
+    const { db, sqlite } = testDatabase();
+    if (saved !== undefined) sqlite.prepare("INSERT INTO core_settings (key, value) VALUES ('core.showInSearch', ?)").run(JSON.stringify(saved));
+    const open = (path: string) => worker({ config: site, build: () => page() }).fetch(new Request(`https://demo.example${path}`), { DB: db }, ctx);
+    return [(await open("/menu")).headers.get("X-Robots-Tag"), await (await open("/robots.txt")).text()];
+  };
+  const LEFT_OUT = ["noindex, nofollow", "User-agent: *\nAllow: /\n"];
+  const SHOWN = [null, "User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n"];
+
+  it("asks them on every page to leave it out, and lets them in to read that", async () => {
+    expect(await said(hidden)).toEqual(LEFT_OUT);
+    expect(await said(config)).toEqual(SHOWN);
+  });
+
+  it("goes by what the owner saved, whatever the config starts with", async () => {
+    expect(await said(hidden, true)).toEqual(SHOWN);
+    expect(await said(config, false)).toEqual(LEFT_OUT);
+  });
+
+  it("goes by the config while there's no table to read", async () => {
+    const robots = async (site: typeof config, bindings: object) => (await worker({ config: site }).fetch(new Request("https://demo.example/robots.txt"), bindings, ctx)).text();
+    for (const bindings of [env, {}]) {
+      expect(await robots(hidden, bindings)).toBe(LEFT_OUT[1]);
+      expect(await robots(config, bindings)).toBe(SHOWN[1]);
+    }
+  });
+});
+
 describe("createTueelyHandler: telling modules about visits", () => {
   async function visits(request: Request, status = 200) {
     const seen: string[] = [];

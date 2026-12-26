@@ -2,6 +2,7 @@
 // opens it from anywhere, and so does its button in the menu.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
+import { searchable } from "../core/index.js";
 import { IconSearch, NamedIcon } from "../ui/index.js";
 import type { AdminFrameData, AdminLink } from "./data.js";
 
@@ -9,12 +10,12 @@ const DIALOG = "admin-finder";
 
 /** The pages whose name, group or description has every word typed. Names that start with it come first. */
 export function findPages(links: readonly (AdminLink & { readonly groupLabel: string })[], typed: string) {
-  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchable(typed).split(/\s+/).filter(Boolean);
   const start = words.join(" ");
-  const rank = (label: string) => (label.toLowerCase().startsWith(start) ? 0 : label.toLowerCase().includes(start) ? 1 : 2);
+  const rank = (label: string) => (searchable(label).startsWith(start) ? 0 : searchable(label).includes(start) ? 1 : 2);
   return links
     .filter((link) => {
-      const text = `${link.label} ${link.groupLabel} ${link.description ?? ""}`.toLowerCase();
+      const text = searchable(`${link.label} ${link.groupLabel} ${link.description ?? ""}`);
       return words.every((word) => text.includes(word));
     })
     .map((link, index) => ({ link, index }))
@@ -138,7 +139,7 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
             >
               {link.icon ? <NamedIcon name={link.icon} className="size-5 shrink-0" /> : null}
               <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
-              <span className={`shrink-0 text-sm ${index === active ? "opacity-75" : "text-muted-foreground"}`}>{link.groupLabel}</span>
+              <span className={`shrink-0 text-sm ${index === active ? "" : "text-muted-foreground"}`}>{link.groupLabel}</span>
             </li>
           ))}
         </ul>

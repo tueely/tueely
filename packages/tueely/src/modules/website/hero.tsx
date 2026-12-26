@@ -1,9 +1,8 @@
 // The top of the home page: the business's name painted across it like the
 // sign above a shop, a photo, and what people come to do.
 import type { ReactNode } from "react";
-import { Link } from "react-router";
 import type { HoursStatus, NavLink } from "../../core/index.js";
-import { buttonClass, OpenStatus, Photo, Sign } from "../../ui/index.js";
+import { buttonClass, OpenStatus, Photo, Sign, SiteLink } from "../../ui/index.js";
 import type { HeroLayout } from "./home.js";
 
 export interface HeroProps {
@@ -17,6 +16,9 @@ export interface HeroProps {
   readonly status: HoursStatus | null;
 }
 
+/** The sign leaves room for the words and the buttons in the first screen, on a phone and on a laptop's low window. */
+const FIRST_SCREEN = "[--sign-most:max(13rem,calc(100svh-21rem))]";
+
 export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: HeroProps) {
   const words = (
     <div className="grid justify-items-start gap-6">
@@ -28,10 +30,10 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
 
   if (layout === "split" && photo) {
     return (
-      <Board className="lg:grid lg:min-h-[min(46rem,calc(100dvh-5rem))] lg:grid-cols-2">
+      <Board className="lg:grid lg:min-h-[min(46rem,calc(100svh-7.5rem))] lg:grid-cols-2">
         <div className="site-width flex flex-col justify-between gap-10 pb-10 pt-4 lg:ml-auto lg:mr-0 lg:max-w-[44rem] lg:pb-14 lg:pr-12 lg:pt-8">
           <h1>
-            <Sign text={sign} raise lines={{ phone: 3, wide: 3 }} tallest={1} />
+            <Sign text={sign} raise lines={{ phone: 3, wide: 3 }} tallest={1} low={0.55} className={`${FIRST_SCREEN} lg:[--sign-most:max(15rem,calc(100svh-27rem))]`} />
           </h1>
           {words}
         </div>
@@ -45,7 +47,7 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
       <Board className="pb-14 lg:pb-20">
         <div className="site-width grid gap-10 pt-4 lg:gap-14 lg:pt-8">
           <h1>
-            <Sign text={sign} raise />
+            <Sign text={sign} raise className={`${FIRST_SCREEN} lg:[--sign-most:max(13rem,calc(100svh-26rem))]`} />
           </h1>
           {words}
         </div>
@@ -58,7 +60,7 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
       <Board>
         <div className="site-width pt-3 lg:pt-6">
           <h1>
-            <Sign text={sign} raise />
+            <Sign text={sign} raise className={`${FIRST_SCREEN} lg:[--sign-most:max(15rem,calc(100svh-32rem))]`} />
           </h1>
           <div className="mt-7 grid items-end gap-x-12 gap-y-9 lg:mt-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)]">
             <div className="lg:pb-12">{words}</div>
@@ -67,7 +69,7 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
               priority
               src={photo}
               alt={photoAlt}
-              className="-mb-10 aspect-[5/4] rounded-photo sm:aspect-[16/9] lg:-mb-16 lg:aspect-[16/8.6]"
+              className="-mb-10 aspect-[5/4] w-full rounded-photo sm:aspect-[16/9] lg:-mb-16 lg:aspect-[16/8.6] lg:max-h-[max(18rem,calc(100svh-20rem))]"
               imageClassName="tueely-settle"
             />
           </div>
@@ -79,7 +81,7 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
 }
 
 function Board({ children, className }: { readonly children: ReactNode; readonly className?: string }) {
-  return <section className={`bg-primary text-primary-foreground [--color-ring:var(--color-primary-foreground)] ${className ?? ""}`}>{children}</section>;
+  return <section className={`bg-sign text-sign-foreground [--color-ring:var(--color-sign-foreground)] ${className ?? ""}`}>{children}</section>;
 }
 
 function Actions({ actions }: { readonly actions: readonly NavLink[] }) {
@@ -87,9 +89,9 @@ function Actions({ actions }: { readonly actions: readonly NavLink[] }) {
   return (
     <p className="flex flex-wrap gap-3">
       {actions.slice(0, 2).map((action, index) => (
-        <Link key={action.href} to={action.href} prefetch="intent" className={buttonClass(index === 0 ? "ink" : "outline", "lg")}>
+        <SiteLink key={action.href} href={action.href} className={buttonClass(index === 0 ? "reverse" : "outline", "lg")}>
           {action.label}
-        </Link>
+        </SiteLink>
       ))}
     </p>
   );

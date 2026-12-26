@@ -6,13 +6,14 @@
 // Its first statement claims the order, only while it's still as the person
 // saw it, and writes a random op_ref. Every later statement checks that
 // op_ref, so when two people act at once only one change happens.
-import { addDays, localDate, localeRegion, normalizePhone, zonedTime } from "../../core/index.js";
+import { addDays, dateFormat, isEmailAddress, localDate, localeRegion, normalizePhone, postalLines, zonedTime, type PostalAddress } from "../../core/index.js";
 import type { Database, Statement, TueelyServerContext } from "../../server/index.js";
 import { newId, randomToken, sha256, sqlContains } from "../../server/index.js";
 import { getOrderableItems, giveStock, priceChoices, takeStock, type ChosenOption } from "../catalog/server.js";
 import type { OrderingConfig } from "./config.js";
 import { quoteDelivery } from "./geocode.js";
-import { computeTotals, type Totals } from "./pricing.js";
+import { computeTotals, type ShippingCharge, type Totals } from "./pricing.js";
+import { mustCollect, ratesFor, readShipTo, shippingFee, storedAddress, trackingText, type AddressPart, type ShippingPlan, type ShippingRate, type Tracking } from "./shipping.js";
 import { ACTIVE_STATUSES, isCancellable, nextStatuses, SALE_STATUSES, type Channel, type Fulfillment, type OrderStatus } from "./status.js";
 import { asap, isValidScheduledTime, leadMinutes, type OrderWindow } from "./timing.js";
 
@@ -61,6 +62,10 @@ export interface Order {
   readonly latitude: number | null;
   readonly longitude: number | null;
   readonly distanceKm: number | null;
+  /** For an order that's sent: the way chosen, how long that was said to take, and where to. */
+  readonly shipping: { readonly method: string; readonly takes: string; readonly to: PostalAddress | null } | null;
+  /** How to follow a parcel, or a delivery somebody else brings. null until it's known. */
+  readonly tracking: Tracking | null;
   readonly subtotalMinor: number;
   readonly discountMinor: number;
   readonly discountReason: string | null;
@@ -128,6 +133,12 @@ export interface OrderRow {
   latitude: number | null;
   longitude: number | null;
   distance_km: number | null;
+  ship_method: string | null;
+  ship_takes: string | null;
+  ship_to: string | null;
+  carrier: string | null;
+  tracking_number: string | null;
+  tracking_url: string | null;
   subtotal_minor: number;
   discount_minor: number;
   discount_reason: string | null;
@@ -176,7 +187,7 @@ export function toOrder(row: OrderRow): Order {
     token: row.token,
     channel: row.channel,
     status: row.status,
-    fulfillment: row.fulfillment,
+    fulfillment: row.ship_method ? "shipping" : row.fulfillment,
     customerName: row.customer_name,
     customerPhone: row.customer_phone,
     customerEmail: row.customer_email,
@@ -188,6 +199,8 @@ export function toOrder(row: OrderRow): Order {
     latitude: row.latitude,
     longitude: row.longitude,
     distanceKm: row.distance_km,
+    shipping: row.ship_method ? { method: row.ship_method, takes: row.ship_takes ?? "", to: storedAddress(row.ship_to) } : null,
+    tracking: row.carrier || row.tracking_number || row.tracking_url ? { carrier: row.carrier ?? "", number: row.tracking_number ?? "", url: row.tracking_url ?? "" } : null,
     subtotalMinor: row.subtotal_minor,
     discountMinor: row.discount_minor,
     discountReason: row.discount_reason,
@@ -253,6 +266,7 @@ export interface CartLineInput {
 
 export interface CartLine {
   readonly itemId: string;
+  readonly categoryId: string | null;
   readonly name: string;
   readonly unitPriceMinor: number;
   readonly quantity: number;
@@ -319,6 +333,7 @@ export async function priceCart(db: Database, input: readonly CartLineInput[]): 
     if (!priced.ok) return { ok: false, problem: { key: `ordering.problem.${priced.problem}`, values: { name, group: priced.group ?? "" } }, itemId: item.id };
     lines.push({
       itemId: item.id,
+      categoryId: item.categoryId,
       name,
       unitPriceMinor: priced.unitPriceMinor,
       quantity,
@@ -336,14 +351,40 @@ export async function priceCart(db: Database, input: readonly CartLineInput[]): 
 }
 
 // ---------------------------------------------------------------------------
+// Sending an order
+
+export type ShippingQuote =
+  | { readonly ok: true; readonly rate: ShippingRate; readonly rates: readonly ShippingRate[]; readonly charge: ShippingCharge }
+  | { readonly ok: false; readonly problem: Problem; readonly field: string; readonly itemId?: string };
+
+/**
+ * What it costs to send these lines to a place, the way that was chosen, or
+ * else the first way on offer there. The same for the checkout page, while
+ * the address is still being typed, and for the order itself.
+ */
+export function quoteShipping(plan: ShippingPlan, lines: readonly CartLine[], to: { readonly country: string; readonly region: string }, rateId: string | null): ShippingQuote {
+  const stays = mustCollect(plan, lines);
+  if (stays) return { ok: false, problem: { key: "ordering.problem.mustCollect", values: { name: stays.name } }, field: "cart", itemId: stays.itemId };
+  const rates = ratesFor(plan, to.country, to.region);
+  const rate = rates.find((entry) => entry.id === rateId) ?? rates[0];
+  if (!rate) return { ok: false, problem: { key: "ordering.problem.nowhere" }, field: "country" };
+  const subtotalMinor = lines.reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0);
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0);
+  return { ok: true, rate, rates, charge: { feeMinor: shippingFee(rate, { subtotalMinor, count }), isTaxed: plan.isTaxed, taxRate: rate.taxRate } };
+}
+
+// ---------------------------------------------------------------------------
 // Placing an order
 
 export interface PlaceOrderInput {
-  readonly fulfillment: "pickup" | "delivery";
-  /** "asap", or the ISO time picked. */
+  readonly fulfillment: "pickup" | "delivery" | "shipping";
+  /** "asap", or the ISO time picked. An order that's sent has no time. */
   readonly when: string;
   readonly address: string;
   readonly addressDetails: string;
+  /** For an order that's sent: where to, as typed, and the way chosen from those offered there. */
+  readonly shipTo?: Partial<Readonly<Record<keyof PostalAddress, string>>>;
+  readonly rateId?: string;
   readonly name: string;
   readonly phone: string;
   readonly email: string;
@@ -360,7 +401,6 @@ export type PlaceOrderResult =
   | { readonly ok: false; readonly problem: Problem; readonly field?: string };
 
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** A short code staff and customers can say: "A-7KQ2". */
 export function orderCode(prefix: string, length = 4): string {
@@ -412,7 +452,11 @@ export async function placeOrder(
   const { db, site } = tueely;
   if (!config.accepting) return { ok: false, problem: config.pauseMessage ? { key: "ordering.problem.pausedWith", values: { message: config.pauseMessage } } : { key: "ordering.problem.paused" } };
   const isDelivery = input.fulfillment === "delivery";
-  if (isDelivery ? !config.delivery : !config.pickup) return { ok: false, problem: { key: `ordering.problem.no.${input.fulfillment}` }, field: "fulfillment" };
+  const plan = input.fulfillment === "shipping" ? config.shipping : null;
+  const isOffered = { pickup: config.pickup, delivery: config.delivery, shipping: plan !== null }[input.fulfillment];
+  if (!isOffered) return { ok: false, problem: { key: `ordering.problem.no.${input.fulfillment}` }, field: "fulfillment" };
+  // Nobody's there to take money for a parcel.
+  if (plan && input.payment !== "card") return { ok: false, problem: { key: "ordering.problem.no.in_store" }, field: "payment" };
   if (input.payment === "card" ? !config.payOnline : !config.payInStore) return { ok: false, problem: { key: `ordering.problem.no.${input.payment}` }, field: "payment" };
 
   const name = input.name.trim().slice(0, 80);
@@ -420,7 +464,7 @@ export async function placeOrder(
   const email = input.email.trim().toLowerCase().slice(0, 120);
   if (name.length < 2) return { ok: false, problem: { key: "ordering.problem.name" }, field: "name" };
   if (!phone) return { ok: false, problem: { key: "ordering.problem.phone" }, field: "phone" };
-  if (email && !EMAIL.test(email)) return { ok: false, problem: { key: "ordering.problem.email" }, field: "email" };
+  if (email && !isEmailAddress(email)) return { ok: false, problem: { key: "ordering.problem.email" }, field: "email" };
   if (input.payment === "card" && !email) return { ok: false, problem: { key: "ordering.problem.emailForCard" }, field: "email" };
 
   const cart = await priceCart(db, input.lines);
@@ -433,7 +477,18 @@ export async function placeOrder(
     place = { address: quote.address, lat: quote.lat, lng: quote.lng, distanceKm: quote.distanceKm };
   }
 
-  const time = promiseTime(config, input.when, { isDelivery, distanceKm: place?.distanceKm ?? 0, windows: cart.windows });
+  let parcel: { to: PostalAddress; rate: ShippingRate; charge: ShippingCharge } | null = null;
+  if (plan) {
+    const to = readShipTo(input.shipTo ?? {});
+    if (!to.ok) return { ok: false, problem: { key: `ordering.problem.address.${to.part}` satisfies `ordering.problem.address.${AddressPart}` }, field: to.part };
+    const quote = quoteShipping(plan, cart.lines, to.address, input.rateId ?? null);
+    if (!quote.ok) return { ok: false, problem: quote.problem, field: quote.field };
+    // The way they chose was changed a moment ago: another isn't put in its place unasked.
+    if (input.rateId && quote.rate.id !== input.rateId) return { ok: false, problem: { key: "ordering.problem.rate" }, field: "rate" };
+    parcel = { to: to.address, rate: quote.rate, charge: quote.charge };
+  }
+
+  const time = parcel ? { ok: true as const, promisedAt: null, scheduledFor: null } : promiseTime(config, input.when, { isDelivery, distanceKm: place?.distanceKm ?? 0, windows: cart.windows });
   if (!time.ok) return { ok: false, problem: time.problem, field: "when" };
 
   const totals = computeTotals({
@@ -441,7 +496,8 @@ export async function placeOrder(
     pricing: config.pricing,
     distanceKm: place?.distanceKm ?? null,
     isDelivery,
-    tipMinor: Math.min(Math.max(0, Math.round(input.tipMinor) || 0), 1_000_000),
+    shipping: parcel?.charge ?? null,
+    tipMinor: parcel ? 0 : Math.min(Math.max(0, Math.round(input.tipMinor) || 0), 1_000_000),
   });
   if (totals.subtotalMinor < config.minimumMinor) return { ok: false, problem: { key: "ordering.problem.minimum", values: { amount: config.minimumMinor } }, field: "cart" };
   if (isDelivery && totals.subtotalMinor < config.deliveryMinimumMinor) {
@@ -501,14 +557,15 @@ export async function placeOrder(
           code,
           token,
           status,
-          input.fulfillment,
+          // See migrations/ordering/0002_shipping.sql for why a parcel is a delivery here.
+          parcel ? "delivery" : input.fulfillment,
           name,
           phone,
           email || null,
           input.notes.trim().slice(0, 500) || null,
           time.scheduledFor === null ? null : new Date(time.scheduledFor).toISOString(),
-          new Date(time.promisedAt).toISOString(),
-          place?.address ?? null,
+          time.promisedAt === null ? null : new Date(time.promisedAt).toISOString(),
+          place?.address ?? (parcel ? postalLines(parcel.to, { locale: site.site.locale, home: site.site.contact?.address?.country }).join(", ") : null),
           isDelivery ? input.addressDetails.trim().slice(0, 200) || null : null,
           place?.lat ?? null,
           place?.lng ?? null,
@@ -525,6 +582,9 @@ export async function placeOrder(
           stamp,
           stamp,
         ),
+      ...(parcel
+        ? [db.prepare("UPDATE ordering_orders SET ship_method = ?, ship_takes = ?, ship_to = ? WHERE id = ?").bind(parcel.rate.name, parcel.rate.takes || null, JSON.stringify(parcel.to), id)]
+        : []),
       ...lineStatements(id),
       db.prepare("INSERT INTO ordering_events (order_id, status, note, actor, created_at) VALUES (?, ?, ?, 'customer', ?)").bind(id, status, input.payment, stamp),
     ];
@@ -629,27 +689,27 @@ export async function withLines(db: Database, rows: readonly OrderRow[]): Promis
 
 const quoted = (statuses: readonly string[]) => statuses.map((status) => `'${status}'`).join(", ");
 
-/** The board: orders being worked on, soonest due first, and those finished in the last 12 hours. */
+/** The board: orders being worked on, soonest due first, and those finished in the last 12 hours. Parcels have no time, so they go by when they were ordered. */
 export async function listBoard(db: Database, at = Date.now()): Promise<OrderWithLines[]> {
   const since = new Date(at - 12 * 3_600_000).toISOString();
   const { results } = await db
     .prepare(
-      `SELECT * FROM ordering_orders WHERE channel = 'online' AND status IN (${quoted(ACTIVE_STATUSES)}) ` +
-        `UNION ALL SELECT * FROM ordering_orders WHERE channel = 'online' AND status IN ('completed', 'cancelled') AND updated_at > ? ` +
-        "ORDER BY promised_at LIMIT 200",
+      `SELECT * FROM (SELECT * FROM ordering_orders WHERE channel = 'online' AND status IN (${quoted(ACTIVE_STATUSES)}) ` +
+        `UNION ALL SELECT * FROM ordering_orders WHERE channel = 'online' AND status IN ('completed', 'cancelled') AND updated_at > ?) ` +
+        "ORDER BY COALESCE(promised_at, created_at) LIMIT 200",
     )
     .bind(since)
     .all<OrderRow>();
   return withLines(db, results);
 }
 
-/** The driver's list: deliveries not yet delivered, and those delivered in the last 12 hours. */
+/** The driver's list: deliveries not yet delivered, and those delivered in the last 12 hours. Nothing that goes by post. */
 export async function listDeliveries(db: Database, at = Date.now()): Promise<OrderWithLines[]> {
   const since = new Date(at - 12 * 3_600_000).toISOString();
   const { results } = await db
     .prepare(
-      "SELECT * FROM ordering_orders WHERE fulfillment = 'delivery' AND status IN ('new', 'accepted', 'out_for_delivery') " +
-        "UNION ALL SELECT * FROM ordering_orders WHERE fulfillment = 'delivery' AND status = 'completed' AND completed_at > ? " +
+      "SELECT * FROM ordering_orders WHERE fulfillment = 'delivery' AND ship_method IS NULL AND status IN ('new', 'accepted', 'out_for_delivery') " +
+        "UNION ALL SELECT * FROM ordering_orders WHERE fulfillment = 'delivery' AND ship_method IS NULL AND status = 'completed' AND completed_at > ? " +
         "ORDER BY promised_at LIMIT 100",
     )
     .bind(since)
@@ -799,6 +859,46 @@ export async function advanceOrder(db: Database, id: string, to: OrderStatus, ac
   }
   if (!(await claim(db, statements))) return { ok: false, problem: { key: "ordering.problem.changed" } };
   return { ok: true };
+}
+
+/**
+ * Marks a parcel as sent, with who carries it and its number when there is
+ * one. From "new" too: a small shop packs and posts in one go.
+ */
+export async function sendOrder(db: Database, id: string, tracking: Tracking | null, actor: string): Promise<ChangeResult> {
+  const order = await getOrder(db, id);
+  if (!order) return { ok: false, problem: { key: "ordering.problem.notFound" } };
+  if (order.fulfillment !== "shipping" || (order.status !== "new" && order.status !== "accepted")) return { ok: false, problem: { key: "ordering.problem.cantMove" } };
+  const op = randomToken(12);
+  const won = await claim(db, [
+    db
+      .prepare(
+        "UPDATE ordering_orders SET status = 'completed', completed_at = ?3, updated_at = ?3, op_ref = ?2, staff_label = ?4, carrier = ?5, tracking_number = ?6, tracking_url = ?7 WHERE id = ?1 AND status = ?8 RETURNING id",
+      )
+      .bind(id, op, now(), actor, tracking?.carrier || null, tracking?.number || null, tracking?.url || null, order.status),
+    guardedEvent(db, id, op, "completed", trackingText(tracking) || null, actor),
+  ]);
+  return won ? { ok: true } : { ok: false, problem: { key: "ordering.problem.changed" } };
+}
+
+/** Whether an order is one a customer can follow, or soon will be: a parcel that's gone, or a delivery that's under way. */
+export function canFollow(order: Pick<Order, "fulfillment" | "status">): boolean {
+  return order.fulfillment === "shipping" ? order.status === "completed" : order.fulfillment === "delivery" && (order.status === "accepted" || order.status === "out_for_delivery");
+}
+
+/** Sets or changes how to follow a parcel that's gone, or a delivery that somebody else brings. */
+export async function setTracking(db: Database, id: string, tracking: Tracking | null, actor: string): Promise<ChangeResult> {
+  const order = await getOrder(db, id);
+  if (!order) return { ok: false, problem: { key: "ordering.problem.notFound" } };
+  if (!canFollow(order)) return { ok: false, problem: { key: "ordering.problem.cantMove" } };
+  const op = randomToken(12);
+  const won = await claim(db, [
+    db
+      .prepare("UPDATE ordering_orders SET updated_at = ?3, op_ref = ?2, carrier = ?4, tracking_number = ?5, tracking_url = ?6 WHERE id = ?1 AND status = ?7 RETURNING id")
+      .bind(id, op, now(), tracking?.carrier || null, tracking?.number || null, tracking?.url || null, order.status),
+    guardedEvent(db, id, op, "tracking", trackingText(tracking) || null, actor),
+  ]);
+  return won ? { ok: true } : { ok: false, problem: { key: "ordering.problem.changed" } };
 }
 
 /**
@@ -999,19 +1099,19 @@ export async function salesFigures(db: Database, timeZone: string, days = 30, at
   const since = new Date(zonedTime(start, 0, timeZone)).toISOString();
   const { results } = await db
     .prepare(
-      `SELECT id, created_at, total_minor, refunded_minor, tip_minor, tax_minor, tax_included, fulfillment, payment_method, is_test FROM ordering_orders WHERE status IN (${quoted(SALE_STATUSES)}) AND created_at >= ?`,
+      `SELECT id, created_at, total_minor, refunded_minor, tip_minor, tax_minor, tax_included, fulfillment, ship_method, payment_method, is_test FROM ordering_orders WHERE status IN (${quoted(SALE_STATUSES)}) AND created_at >= ?`,
     )
     .bind(since)
-    .all<{ id: string; created_at: string; total_minor: number; refunded_minor: number; tip_minor: number; tax_minor: number; tax_included: number; fulfillment: Fulfillment; payment_method: PaymentChoice; is_test: number }>();
+    .all<{ id: string; created_at: string; total_minor: number; refunded_minor: number; tip_minor: number; tax_minor: number; tax_included: number; fulfillment: Fulfillment; ship_method: string | null; payment_method: PaymentChoice; is_test: number }>();
   const byDay = new Map<string, { date: string; orders: number; salesMinor: number }>();
   for (let i = 0; i < days; i++) {
     const date = addDays(start, i);
     byDay.set(date, { date, orders: 0, salesMinor: 0 });
   }
-  const byFulfillment: Record<Fulfillment, number> = { pickup: 0, delivery: 0, counter: 0 };
+  const byFulfillment: Record<Fulfillment, number> = { pickup: 0, delivery: 0, shipping: 0, counter: 0 };
   const byPayment: Record<PaymentChoice, number> = { card: 0, in_store: 0, counter: 0 };
   const byHour = Array.from({ length: 24 }, () => 0);
-  const hourOf = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" });
+  const hourOf = dateFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" });
   let tips = 0;
   let tax = 0;
   let refunded = 0;
@@ -1026,7 +1126,7 @@ export async function salesFigures(db: Database, timeZone: string, days = 30, at
     if (!bucket) continue;
     bucket.orders++;
     bucket.salesMinor += row.total_minor - row.refunded_minor;
-    byFulfillment[row.fulfillment]++;
+    byFulfillment[row.ship_method ? "shipping" : row.fulfillment]++;
     byPayment[row.payment_method]++;
     const hour = Number(hourOf.format(new Date(row.created_at))) % 24;
     byHour[hour] = (byHour[hour] ?? 0) + 1;

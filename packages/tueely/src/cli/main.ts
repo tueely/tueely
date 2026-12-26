@@ -46,7 +46,7 @@ async function run() {
 async function sample(out: string | null, replace: boolean) {
   const clientRoot = process.cwd();
   const site = resolveSite(await loadConfig(clientRoot));
-  const photos = photosIn(join(clientRoot, "public", "photos"));
+  const photos = filesIn(join(clientRoot, "public"), "photos", "audio", "files");
   const sql = sampleSql(site, { photos, ...(replace ? { replace: siteMigrations(clientRoot) } : {}) });
   if (photos.size === 0) console.error("The sample's photos aren't in public/photos, so it's made without them. Add your own in the admin.");
   if (!out) {
@@ -60,9 +60,9 @@ async function sample(out: string | null, replace: boolean) {
   console.log(`Sample content written to ${out}. Load it with: wrangler d1 execute DB --local --file ${out}`);
 }
 
-/** The files in public/photos, as the paths a page would use. */
-function photosIn(folder: string): ReadonlySet<string> {
-  return new Set(existsSync(folder) ? readdirSync(folder).map((file) => `/photos/${file}`) : []);
+/** The files in these folders of public, as the paths a page would use. */
+function filesIn(root: string, ...folders: readonly string[]): ReadonlySet<string> {
+  return new Set(folders.flatMap((folder) => (existsSync(join(root, folder)) ? readdirSync(join(root, folder)).map((file) => `/${folder}/${file}`) : [])));
 }
 
 /** The site's own migrations, which say what's in its database: the modules it has now and any it had before. */

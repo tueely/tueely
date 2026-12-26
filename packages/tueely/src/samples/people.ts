@@ -48,6 +48,12 @@ export function pick<Entry>(clock: SampleClock, entries: readonly (readonly [Ent
   return entries[entries.length - 1]![0];
 }
 
+/** One of these answers at random, for a question on a form. */
+export const oneOf =
+  (...answers: readonly string[]) =>
+  (clock: SampleClock): string =>
+    answers[Math.floor(clock.random() * answers.length)]!;
+
 const LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 /** Letters and digits that look like a real code, the same each time. */
 export const code = (clock: SampleClock, length: number, letters = LETTERS): string => Array.from({ length }, () => letters[Math.floor(clock.random() * letters.length)]).join("");

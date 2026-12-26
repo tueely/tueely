@@ -2,13 +2,13 @@
 // so a client's own version of this page can get the same data the same way.
 import type { ReactNode } from "react";
 import { Form, Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { siteOrigin } from "../../../core/index.js";
+import { searchable, siteOrigin } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { Button, IconSearch, Input, JsonLd, PageHeader } from "../../../ui/index.js";
+import { Button, IconSearch, Input, JsonLd, PageHeader, PAGE_TOP, SectionTabs } from "../../../ui/index.js";
 import { AddToCart, CartBar } from "../../ordering/ui.js";
 import { ItemCard } from "../item-card.js";
+import { hasLead, itemLayout, type ItemLayout } from "../layout.js";
 import { orderingExtras } from "../ordering-extras.js";
-import { SectionTabs } from "../section-tabs.js";
 import { catalogStructuredData, catalogTags, filterCatalog, listCatalog, searchCatalog, tagLabel, type CatalogItem } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
@@ -44,7 +44,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     showPrices: showPrices ?? true,
     sectionNav: sectionNav ?? false,
     searchOn: searchOn ?? false,
-    layout: layout === "list" ? ("row" as const) : ("card" as const),
+    layout: itemLayout(layout),
     words: {
       title: site.t("catalog.title"),
       intro: site.t("catalog.intro"),
@@ -80,6 +80,8 @@ function itemHrefs(href: (id: string, params?: Readonly<Record<string, string>>)
   return Object.fromEntries(items.map((item) => [item.id, href("catalog.item", { item: item.slug ?? item.id })]));
 }
 
+export const handle = PAGE_TOP;
+
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
 export default function CatalogPage() {
@@ -88,8 +90,14 @@ export default function CatalogPage() {
   const tagWords = new Map(tags.map((entry) => [entry.value, entry.label]));
   // Section ids follow the order on the page, so they're unique whatever the categories are called.
   const sectionId = (index: number) => `section-${index + 1}`;
-  const list = layout === "row" ? "grid gap-x-14 lg:grid-cols-2 [&>li:first-child]:border-t lg:[&>li:nth-child(2)]:border-t" : "grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-8";
-  const card = (item: CatalogItem) => (
+  const hasTabs = !data.results && sectionNav && categories.length > 1;
+  const grid = "grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-8";
+  const rows = "grid gap-x-14 lg:grid-cols-2 [&>li:first-child]:border-t";
+  // Both columns start with a line, unless one item goes across them.
+  const list = (items: readonly CatalogItem[], leads: boolean) => (
+    <ul className={layout === "row" ? `${rows} ${leads ? "" : "lg:[&>li:nth-child(2)]:border-t"}` : grid}>{items.map((item, place) => card(item, leads && place === 0 ? "lead" : layout))}</ul>
+  );
+  const card = (item: CatalogItem, layout: ItemLayout) => (
     <ItemCard
       key={item.id}
       item={item}
@@ -118,7 +126,7 @@ export default function CatalogPage() {
   return (
     <main className="pb-[clamp(4rem,8vw,8rem)]">
       <JsonLd data={structuredData} />
-      <PageHeader title={words.title} intro={words.intro}>
+      <PageHeader title={words.title} intro={words.intro} flush={hasTabs}>
         {data.searchOn ? (
           <Form method="get" role="search" className="flex max-w-md gap-2">
             <label className="sr-only" htmlFor="catalog-search">
@@ -142,11 +150,11 @@ export default function CatalogPage() {
               {words.clearSearch}
             </Link>
           </div>
-          <ul className={list}>{data.results.map(card)}</ul>
+          {list(data.results, false)}
         </section>
       ) : (
         <>
-          {sectionNav && categories.length > 1 ? (
+          {hasTabs ? (
             <SectionTabs label={words.categories} tabs={categories.map((category, index) => ({ id: sectionId(index), label: category.name ?? words.other }))} />
           ) : null}
 
@@ -174,11 +182,13 @@ export default function CatalogPage() {
           {categories.map((category, index) => {
             const categoryHref = category.id ? data.categoryHrefs[category.id] : undefined;
             const name = category.name ?? words.other;
+            // One category that's called what the page is called doesn't say it again.
+            const isSaid = categories.length === 1 && !category.description && searchable(name.trim()) === searchable(words.title.trim());
             return (
-              <section key={category.id ?? "other"} id={sectionId(index)} className="site-width scroll-mt-4 pt-14 lg:pt-20" aria-labelledby={`${sectionId(index)}-title`}>
-                <div className="mb-6 flex flex-wrap items-end justify-between gap-x-10 gap-y-2 lg:mb-8">
+              <section key={category.id ?? "other"} id={sectionId(index)} className={`site-width scroll-mt-4 ${isSaid ? "pt-2" : "pt-14 lg:pt-20"}`} aria-labelledby={`${sectionId(index)}-title`}>
+                <div className={isSaid ? "sr-only" : "mb-6 lg:mb-8"}>
                   <h2 id={`${sectionId(index)}-title`} className="display-md">
-                    {categoryHref ? (
+                    {categoryHref && !isSaid ? (
                       <Link to={categoryHref} className="decoration-primary decoration-[0.12em] underline-offset-[0.14em] hover:underline">
                         {name}
                       </Link>
@@ -186,9 +196,9 @@ export default function CatalogPage() {
                       name
                     )}
                   </h2>
-                  {category.description ? <p className="max-w-md text-muted-foreground">{category.description}</p> : null}
+                  {category.description ? <p className="mt-2 max-w-2xl text-lg leading-relaxed text-muted-foreground">{category.description}</p> : null}
                 </div>
-                <ul className={list}>{category.items.map(card)}</ul>
+                {list(category.items, layout === "row" && hasLead(category.items))}
               </section>
             );
           })}

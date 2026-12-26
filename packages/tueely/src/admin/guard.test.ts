@@ -11,7 +11,7 @@ import { signedIn, testContext, testDatabase } from "../testing/index.js";
 
 const config: SiteConfig = {
   site: { name: "Demo Kitchen", timezone: "America/Toronto", url: "https://demo.example" },
-  modules: createModules(FEATURE_NAMES, { catalog: { barcodes: true, pages: true }, ordering: { delivery: true, till: true }, enquiries: { quotes: true } }),
+  modules: createModules(FEATURE_NAMES, { catalog: { barcodes: true, pages: true }, ordering: { delivery: true, shipping: true, till: true }, enquiries: { quotes: true } }),
   admin: true,
 };
 const { site } = testContext(config).tueely;

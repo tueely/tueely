@@ -1,15 +1,16 @@
 // The footer: where to find the business, when it's open, every page, and
-// the sign once more, cut off by the bottom of the page.
+// the sign once more, standing on the end of the page.
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { ContactView, HoursView, NavLink, ResolvedSiteInfo } from "../core/index.js";
+import { dateFormat, type ContactView, type HoursView, type NavLink, type ResolvedSiteInfo } from "../core/index.js";
 import { IconArrowUpRight } from "./icons.js";
 import { HoursLines } from "./hours-table.js";
 import { OpenStatus } from "./open-status.js";
 import { Sign } from "./sign.js";
+import { EmailText } from "./unbroken.js";
 
 export interface SiteFooterProps {
-  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description" | "timezone">;
+  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description"> & Partial<Pick<ResolvedSiteInfo, "timezone">>;
   /** Whatever the site wants above the copyright line. */
   readonly children?: ReactNode;
   /**
@@ -29,10 +30,8 @@ export interface SiteFooterProps {
   readonly sign?: boolean;
 }
 
-// Year in the site's timezone, so server and browser agree around New Year.
-function year(site: SiteFooterProps["site"]) {
-  return new Intl.DateTimeFormat("en", { timeZone: site.timezone, year: "numeric" }).format(new Date());
-}
+/** The year where the business is, so the server and the browser agree around New Year. */
+const year = ({ timezone }: SiteFooterProps["site"]): string => dateFormat("en", { year: "numeric", ...(timezone ? { timeZone: timezone } : {}) }).format(new Date());
 
 const LINK = "tap-box underline-offset-4 hover:underline";
 const HEADING = "type-label mb-4 text-sm text-ink-foreground/70";
@@ -103,8 +102,8 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
                     </a>
                   ) : null}
                   {contact.email ? (
-                    <a href={contact.email.href} className={`w-fit break-all ${LINK}`}>
-                      {contact.email.text}
+                    <a href={contact.email.href} className={`w-fit wrap-anywhere ${LINK}`}>
+                      <EmailText>{contact.email.text}</EmailText>
                     </a>
                   ) : null}
                 </address>
@@ -119,7 +118,8 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
               {nav.length > 0 ? (
                 <nav aria-label={words.explore} className={`col-span-2 ${short ? "" : "sm:col-span-1"} ${short ? "lg:col-span-1" : ""}`}>
                   <p className={HEADING}>{words.explore}</p>
-                  <ul className={`text-[0.9375rem] ${short ? "columns-2 gap-x-10 sm:columns-3 [&>li]:mb-2.5" : many ? "columns-2 gap-x-8 [&>li]:mb-2.5 [&>li]:break-inside-avoid" : "grid gap-2.5"}`}>
+                  {/* The space under each is its own: Safari would put a margin's rest at the top of the next column. */}
+                  <ul className={`text-[0.9375rem] ${short ? "columns-2 gap-x-10 sm:columns-3 [&>li]:break-inside-avoid [&>li]:pb-2.5" : many ? "columns-2 gap-x-8 [&>li]:break-inside-avoid [&>li]:pb-2.5" : "grid gap-2.5"}`}>
                     {nav.map((entry) => (
                       <li key={entry.href}>
                         <Link to={entry.href} className={`inline-block ${LINK}`}>
@@ -151,9 +151,10 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
         ) : null}
       </div>
       {sign ? (
-        <div aria-hidden="true" className="overflow-hidden bg-primary text-primary-foreground">
+        <div aria-hidden="true" className="overflow-hidden bg-sign text-sign-foreground">
           <div className="site-width pt-[3vw]">
-            <Sign text={site.name} className="-mb-[2.2vw]" />
+            {/* Its letters stand on the end of the page. */}
+            <Sign text={site.name} className="[--sign-sunk:0.12em]" />
           </div>
         </div>
       ) : null}

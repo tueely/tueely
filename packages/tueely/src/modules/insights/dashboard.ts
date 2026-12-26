@@ -1,5 +1,5 @@
 // The week's visits, for the admin's home page.
-import { changeSince, type DashboardContext, type DashboardPart } from "../../core/index.js";
+import { changeSince, numberFormat, type DashboardContext, type DashboardPart } from "../../core/index.js";
 import { readInsights } from "./server.js";
 
 export async function insightsDashboard({ db, site, now }: DashboardContext): Promise<DashboardPart> {
@@ -10,7 +10,7 @@ export async function insightsDashboard({ db, site, now }: DashboardContext): Pr
     figures: [
       {
         label: site.t("insights.thisWeek"),
-        value: new Intl.NumberFormat(site.site.locale).format(visits),
+        value: numberFormat(site.site.locale).format(visits),
         trend: days.map((day) => day.visits),
         ...(change ? { change } : {}),
         href: site.href("insights.admin"),

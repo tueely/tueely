@@ -2,13 +2,14 @@
 import { Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { formatDate, localDate } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { IconChevronRight, PageHeader } from "../../../ui/index.js";
-import { ApplyForm } from "../apply-form.js";
+import { IconChevronRight, PageHeader, PAGE_TOP } from "../../../ui/index.js";
+import { ApplyForm, JOB_COLUMNS } from "../apply-form.js";
 import { applyWords, takeApplication } from "../page.js";
 import { listJobs } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
-  const { db, site, settings } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site, settings } = tueely;
   const { t } = site;
   const [jobs, letters] = await Promise.all([listJobs(db, { openOn: localDate(Date.now(), site.site.timezone) }), settings.get<boolean>("jobs.openLetter")]);
   return {
@@ -25,9 +26,11 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       facts: [t(`jobs.kind.${job.kind}`), job.pay, job.hours].filter(Boolean),
       closes: job.closesOn ? t("jobs.closes", { date: formatDate(job.closesOn, site.site.locale) }) : null,
     })),
-    letter: letters === false ? null : { title: t("jobs.apply.openTitle"), intro: t("jobs.apply.openIntro"), words: applyWords(site) },
+    letter: letters === false ? null : { title: t("jobs.apply.openTitle"), intro: t("jobs.apply.openIntro"), words: await applyWords(tueely) },
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
@@ -43,7 +46,7 @@ export default function JobsPage() {
         {jobs.length === 0 ? <p className="border-t-2 border-foreground pt-6 text-lg">{empty}</p> : null}
         <ul className="border-t-2 border-foreground empty:hidden">
           {jobs.map((job) => (
-            <li key={job.id} className="group relative grid items-center gap-x-12 gap-y-3 border-b border-border py-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_auto] lg:py-10">
+            <li key={job.id} className={`group relative grid items-center gap-y-3 border-b border-border py-8 lg:py-10 ${JOB_COLUMNS}`}>
               <div>
                 <h2 className="display-lg">
                   <Link to={job.href} className="decoration-4 underline-offset-8 after:absolute after:inset-0 group-hover:underline">
@@ -69,9 +72,7 @@ export default function JobsPage() {
       {letter ? (
         <section className="bg-muted">
           <div className="site-width section-pad">
-            <div className="max-w-2xl">
-              <ApplyForm words={letter.words} result={result} title={letter.title} intro={letter.intro} />
-            </div>
+            <ApplyForm wide words={letter.words} result={result} title={letter.title} intro={letter.intro} />
           </div>
         </section>
       ) : null}

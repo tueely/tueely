@@ -6,8 +6,11 @@ import type { Database } from "../../server/index.js";
 import { renderPage, rows, signedIn, testContext, testDatabase, type TestPerson } from "../../testing/index.js";
 import { blog } from "./index.js";
 import * as editor from "./routes/admin-post.js";
+import * as archivePage from "./routes/archive-page.js";
+import * as blogPage from "./routes/blog-page.js";
 import * as feed from "./routes/feed.js";
 import * as postPage from "./routes/post-page.js";
+import * as topicPage from "./routes/topic-page.js";
 import {
   canRead,
   countPosts,
@@ -15,9 +18,11 @@ import {
   deleteTopic,
   getPost,
   listAllPosts,
+  listMonths,
   listPosts,
   listTopics,
   listVersions,
+  monthSpan,
   movePost,
   nextToRead,
   postPowers,
@@ -238,6 +243,134 @@ describe("what readers get", () => {
     await deleteTopic(db, topic!.id);
     expect((await getPost(db, id))?.topicId).toBeNull();
   });
+
+  describe("on several topics", () => {
+    let recipes: string;
+    let people: string;
+    let news: string;
+    beforeEach(async () => {
+      for (const name of ["Recipes", "People", "News"]) await saveTopic(db, null, name, "");
+      [recipes, people, news] = (await listTopics(db)).map((topic) => topic.id) as [string, string, string];
+    });
+
+    it("lists a post under each of them, once", async () => {
+      const id = await publish("Bread", 60, { topicId: recipes, alsoAbout: [news, people, people, recipes, "gone"] });
+      expect(await getPost(db, id)).toMatchObject({ topicId: recipes, alsoAbout: [{ name: "People" }, { name: "News" }] });
+      for (const topic of ["recipes", "people", "news"]) expect(await listPosts(db, { topic })).toMatchObject({ total: 1, posts: [{ title: "Bread", topic: { slug: "recipes" } }] });
+      expect((await listTopics(db, { used: true })).map((topic) => topic.posts)).toEqual([1, 1, 1]);
+    });
+
+    it("leaves them alone when they aren't sent, and takes them off when they are", async () => {
+      const id = await publish("Bread", 60, { topicId: recipes, alsoAbout: [people, news] });
+      await savePost(db, id, words({ title: "Bread", topicId: recipes }), INES, 1);
+      expect((await getPost(db, id))?.alsoAbout).toHaveLength(2);
+      // The main topic is never one of the others as well.
+      await savePost(db, id, words({ title: "Bread", topicId: people }), INES, 2);
+      expect((await getPost(db, id))?.alsoAbout.map((topic) => topic.name)).toEqual(["News"]);
+      await savePost(db, id, words({ title: "Bread", topicId: people, alsoAbout: [] }), INES, 3);
+      expect((await getPost(db, id))?.alsoAbout).toEqual([]);
+    });
+
+    it("gives a post another of its topics when the main one is deleted", async () => {
+      const id = await publish("Bread", 60, { topicId: recipes, alsoAbout: [people, news] });
+      await deleteTopic(db, recipes);
+      expect(await getPost(db, id)).toMatchObject({ topicId: people, alsoAbout: [{ name: "News" }] });
+      await deletePost(db, id);
+      expect(rows(sqlite, "SELECT post_id FROM blog_post_topics")).toEqual([]);
+    });
+
+    it("offers what shares a topic after what has the same main one", async () => {
+      const id = await publish("Bread", 60, { topicId: recipes, alsoAbout: [people] });
+      await publish("Newest", 5, { topicId: news });
+      await publish("Their bread", 900, { topicId: news, alsoAbout: [people] });
+      await publish("Pasta", 9000, { topicId: recipes });
+      expect((await nextToRead(db, (await getPost(db, id))!)).map((post) => post.title)).toEqual(["Pasta", "Their bread", "Newest"]);
+    });
+  });
+
+  describe("by month", () => {
+    const at = (when: string, title: string, more: Partial<PostInput> = {}) => publish(title, (NOW - Date.parse(when)) / 60_000, more);
+
+    it("goes by the business's clock, also on the last evening of a month", async () => {
+      await at("2026-12-01T03:00:00.000Z", "Still November there");
+      await at("2026-12-01T06:00:00.000Z", "December");
+      await at("2025-07-15T12:00:00.000Z", "Last summer");
+      await at("2027-01-05T12:00:00.000Z", "Not up yet");
+      expect(await listMonths(db, TZ)).toEqual([
+        { month: "2026-12", posts: 1 },
+        { month: "2026-11", posts: 1 },
+        { month: "2025-07", posts: 1 },
+      ]);
+      const titles = async (month: string) => (await listPosts(db, { during: monthSpan(month, TZ)!, byDate: true })).posts.map((post) => post.title);
+      expect(await titles("2026-11")).toEqual(["Still November there"]);
+      expect(await titles("2026-12")).toEqual(["December"]);
+      expect(await titles("2026")).toEqual(["December", "Still November there"]);
+    });
+
+    it("is a month or a year, and nothing else", () => {
+      expect(monthSpan("2026-12", TZ)).toEqual({ from: "2026-12-01T05:00:00.000Z", until: "2027-01-01T05:00:00.000Z" });
+      expect(monthSpan("2026-07", TZ)).toEqual({ from: "2026-07-01T04:00:00.000Z", until: "2026-08-01T04:00:00.000Z" });
+      expect(monthSpan("2026", TZ)).toEqual({ from: "2026-01-01T05:00:00.000Z", until: "2027-01-01T05:00:00.000Z" });
+      for (const bad of ["", "2026-13", "2026-00", "2026-1", "26-12", "december", "2026-12-24"]) expect(monthSpan(bad, TZ)).toBeNull();
+    });
+
+    it("has pages of its own, and links to them once there are more than three", async () => {
+      const routes = [
+        { id: "blog", path: "/blog", loader: blogPage.loader, Component: blogPage.default },
+        { id: "topic", path: "/blog/topic/:topic", loader: topicPage.loader, Component: topicPage.default },
+        { id: "archive", path: "/blog/archive/:month", loader: archivePage.loader, Component: archivePage.default },
+      ];
+      const visit = async (site: Parameters<typeof testContext>[0], path: string) => {
+        const shown = await renderPage(testContext(site, { db }).context, routes, `https://demo.example${path}`);
+        if (shown instanceof Response) throw new Error("expected a page");
+        return shown;
+      };
+      const open = (path: string) => visit({ ...config, settings: { "blog.showArchive": true } }, path);
+      for (const month of ["10", "11", "12"]) await at(`2026-${month}-10T12:00:00.000Z`, `Post of ${month}`);
+      expect((await open("/blog")).html).not.toContain("/blog/archive/");
+      await at("2025-03-10T12:00:00.000Z", "A year before");
+      await at("2025-03-11T12:00:00.000Z", "A day later", { isFeatured: true });
+      const { html } = await open("/blog");
+      expect(html).toContain('aria-label="March 2025, 2 posts"');
+      expect(html).toContain('href="/blog/archive/2025"');
+
+      const march = await open("/blog/archive/2025-03");
+      expect(march.html).toContain("March 2025</h1>");
+      expect(march.html).toContain("A year before");
+      expect(march.html).not.toContain("Post of 12");
+      expect((await open("/blog/archive/2026")).html).toContain("Post of 10");
+      for (const missing of ["/blog/archive/2024", "/blog/archive/2026-01", "/blog/archive/soon", "/blog/topic/none"]) expect((await open(missing)).status).toBe(404);
+
+      // A site that hasn't asked for it has neither.
+      expect((await visit(config, "/blog")).html).not.toContain("/blog/archive/");
+      expect((await visit(config, "/blog/archive/2025-03")).status).toBe(404);
+    });
+  });
+});
+
+describe("how posts are listed", () => {
+  const routes = [{ id: "blog", path: "/blog", loader: blogPage.loader, Component: blogPage.default }];
+  const open = async (layout: string) => {
+    const { context, tueely } = testContext(config, { db });
+    await tueely.settings.set("blog.layout", layout);
+    const shown = await renderPage(context, routes, "https://demo.example/blog");
+    if (shown instanceof Response) throw new Error("expected a page");
+    return shown.html;
+  };
+
+  it("is the owner's choice, and every way shows every post", async () => {
+    await movePost(db, await write({ title: "Bread", coverUrl: "/photos/loaf.webp", excerpt: "Forty loaves a day." }), "publish");
+    await movePost(db, await write({ title: "Salt", excerpt: "Less than you think." }), "publish");
+    for (const layout of ["lead", "cards", "titles"]) {
+      const html = await open(layout);
+      // Each title once, as a link in a heading.
+      for (const title of ["Bread", "Salt"]) expect(html.match(new RegExp(`<h[23][^>]*>(<span[^>]*>)?<a[^>]*>${title}</a>(</span>)?</h[23]>`, "g"))).toHaveLength(1);
+      // Titles alone, under the month they went up in.
+      expect(html.includes("Forty loaves a day.")).toBe(layout !== "titles");
+      expect(html.includes("December 2026</h2>")).toBe(layout === "titles");
+      expect(html.includes("/photos/loaf.webp")).toBe(layout !== "titles");
+    }
+  });
 });
 
 describe("the time a post goes up", () => {
@@ -287,6 +420,17 @@ describe("the editor", () => {
     expect(await ines.open(page, "/blog/three-days-of-dough")).toMatchObject({ status: 200, html: expect.stringContaining("Flour, water, salt") });
   });
 
+  it("saves what else a post is about, also when every box is empty", async () => {
+    for (const name of ["Recipes", "People"]) await saveTopic(db, null, name, "");
+    const [recipes, people] = await listTopics(db);
+    const id = await write();
+    const ines = await signedIn(config, db, INES);
+    await ines.send(routes, `/admin/blog/${id}`, form({ topic: recipes!.id, alsoAbout: people!.id }));
+    expect(await getPost(db, id)).toMatchObject({ topicId: recipes!.id, alsoAbout: [{ id: people!.id }] });
+    await ines.send(routes, `/admin/blog/${id}`, form({ topic: recipes!.id, version: "2" }));
+    expect((await getPost(db, id))?.alsoAbout).toEqual([]);
+  });
+
   it("lets an editor schedule it, on the business's clock", async () => {
     const id = await write();
     const ines = await signedIn(config, db, INES);
@@ -309,6 +453,19 @@ describe("the site", () => {
     if (shown instanceof Response) throw new Error("expected a page");
     expect(shown.html).toContain("<strong>and</strong>");
     expect(shown.html).not.toContain("<script>alert");
+  });
+
+  it("stands a tall photo beside the title, whole, and cuts only a wide one to a strip", async () => {
+    const { context } = testContext(config, { db });
+    const open = async (coverUrl: string) => {
+      const id = await write({ title: coverUrl, coverUrl, coverAlt: "The oven" });
+      await movePost(db, id, "publish");
+      const shown = await renderPage(context, page, `https://demo.example/blog/${(await getPost(db, id))!.slug}`);
+      if (shown instanceof Response) throw new Error("expected a page");
+      return shown.html;
+    };
+    expect(await open("/media/a-880x1100.webp")).toContain("aspect-ratio:880 / 1100");
+    for (const other of ["/media/b-1600x1067.webp", "/photos/oven.webp"]) expect(await open(other)).toContain("lg:aspect-[21/9]");
   });
 
   it("puts published posts in the feed, with their text made safe", async () => {
