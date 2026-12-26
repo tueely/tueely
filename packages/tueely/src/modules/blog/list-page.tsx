@@ -27,12 +27,12 @@ export async function postListPage({ context, request }: Pick<LoaderFunctionArgs
   ]);
   const topic = topics.find((entry) => entry.slug === only.topic) ?? null;
   const during = only.month === undefined ? null : monthSpan(only.month, timezone);
-  if ((only.topic !== undefined && !topic) || (only.month !== undefined && !during)) throw missing();
+  if ((only.topic !== undefined && !topic) || (only.month !== undefined && !(during && showArchive))) throw missing();
 
   const size = perPage ?? 9;
   const [{ posts, total }, months] = await Promise.all([
     listPosts(db, { ...(topic ? { topic: topic.slug } : {}), ...(during ? { during } : {}), byDate: during !== null || layout === "titles", limit: size, offset: (page - 1) * size }),
-    showArchive === false ? [] : listMonths(db, timezone),
+    showArchive ? listMonths(db, timezone) : [],
   ]);
   const pages = Math.max(1, Math.ceil(total / size));
   // A page past the end isn't there, nor is a month nobody wrote in.

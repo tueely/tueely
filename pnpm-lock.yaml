@@ -228,8 +228,8 @@ importers:
         specifier: ^8.5.5
         version: 8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       tueely-released:
-        specifier: npm:tueely@0.3.0
-        version: tueely@0.3.0(react-dom@19.3.1(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1))
+        specifier: npm:tueely@0.4.0
+        version: tueely@0.4.0(react-dom@19.3.1(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1))
       vite:
         specifier: ^8.4.4
         version: 8.4.4(@types/node@24.19.5)(yaml@2.9.1)
@@ -1073,8 +1073,8 @@ packages:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
     engines: {node: '>=12.0.0'}
 
-  tueely@0.3.0:
-    resolution: {integrity: sha512-nZXMST1h03J1oWNNq1lKZrF3RVrNczJujEA3jh2A+sS01fs2L4Ol6ZCs1lTUM0enRuFI6uoPCGN3cNZCMCl0UQ==}
+  tueely@0.4.0:
+    resolution: {integrity: sha512-sKrJlqFw8MSf0PShwdm14T7EEMw7ynfVZQwUQIVcMUh1wPH345nSZpi2QPxhVt1c1M75scT5eem80HO99NFTUw==}
     engines: {node: '>=22.22'}
     hasBin: true
     peerDependencies:
@@ -1922,7 +1922,7 @@ snapshots:
       fdir: 6.5.0(picomatch@4.0.7)
       picomatch: 4.0.7
 
-  tueely@0.3.0(react-dom@19.3.1(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1)):
+  tueely@0.4.0(react-dom@19.3.1(react@19.3.1))(react-router@8.5.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@24.19.5)(yaml@2.9.1)):
     optionalDependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)

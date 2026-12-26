@@ -26,7 +26,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       facts: [t(`jobs.kind.${job.kind}`), job.pay, job.hours].filter(Boolean),
       closes: job.closesOn ? t("jobs.closes", { date: formatDate(job.closesOn, site.site.locale) }) : null,
     })),
-    letter: letters === false ? null : { title: t("jobs.apply.openTitle"), intro: t("jobs.apply.openIntro"), words: applyWords(tueely) },
+    letter: letters === false ? null : { title: t("jobs.apply.openTitle"), intro: t("jobs.apply.openIntro"), words: await applyWords(tueely) },
   };
 }
 

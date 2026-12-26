@@ -21,7 +21,7 @@ Names are the plain ones. A preset gives each the words of a kind of business: t
 | [`bookings`](#bookings) | A day, a time inside the opening hours, and how many people | A diary, to confirm each one, and to add those who phone |
 | [`services`](#services) | What the business does, or the classes and camps it runs: prices, days, whether there's room | A list to edit, in groups |
 | [`events`](#events) | What's on, and signing up until it's full | Each event's guest list |
-| [`blog`](#blog) | Posts by topic and by month, with a feed | Writing, reviewing, scheduling, older versions ([guide](BLOG.md)) |
+| [`blog`](#blog) | Posts by topic, with a feed; optionally an archive by month | Writing, reviewing, scheduling, older versions ([guide](BLOG.md)) |
 | [`gallery`](#gallery) | A page of photos, with the best ones on the home page | Uploading, captions, order |
 | [`reviews`](#reviews) | What customers say, and a form to say it | Reading each one before it goes up, and answering it |
 | [`enquiries`](#enquiries) | A contact form, and optionally one to ask for a price | One inbox for both |
@@ -238,7 +238,7 @@ A customer makes a card with their name and phone number, and shows its six lett
 
 ### jobs
 
-Each open job tells search engines about itself, so it turns up in job searches. With nothing open, people can still leave a letter, unless the owner switches that off. They can attach a CV, which only people who may read applications can open.
+Each open job tells search engines about itself, so it turns up in job searches. With nothing open, people can still leave a letter, unless the owner switches that off. With the setting **Let people attach a CV** they can send one along, which only people who may read applications can open.
 
 - **Pages:** `/jobs` and `/jobs/<job>`.
 - **Tables:** `jobs_openings`, `jobs_applications`.

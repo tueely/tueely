@@ -22,7 +22,7 @@ const SETTINGS: Record<string, SettingDefinition> = {
   },
   "blog.perPage": { default: 9, label: "blog.setting.perPage", section, input: { kind: "number", min: 3, max: 48 } },
   "blog.showAuthor": { default: true, label: "blog.setting.showAuthor", section },
-  "blog.showArchive": { default: true, label: "blog.setting.showArchive", hint: "blog.setting.showArchiveHint", section },
+  "blog.showArchive": { default: false, label: "blog.setting.showArchive", hint: "blog.setting.showArchiveHint", section },
 };
 
 /**
@@ -145,7 +145,7 @@ export const BLOG_VOCABULARY = {
   "blog.setting.perPage": "Posts on a page",
   "blog.setting.showAuthor": "Show who wrote each post",
   "blog.setting.showArchive": "Show the archive under the posts",
-  "blog.setting.showArchiveHint": "Every month with posts in it, once there are more than three.",
+  "blog.setting.showArchiveHint": "Every month with posts in it, once there are more than three, and a page for each.",
   "blog.setup": "Write your first post",
 
   "blog.state.draft": "Draft",

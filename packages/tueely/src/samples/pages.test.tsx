@@ -34,8 +34,9 @@ function filled(preset: PresetDefinition, settings: Readonly<Record<string, unkn
 }
 type Filled = ReturnType<typeof filled>;
 
-// As the demo has it: the menu as a list, with a bar of its sections.
-const eatery = filled(restaurant(), { "catalog.layout": "list", "catalog.sectionNav": true });
+// As the demo has it: the menu as a list with a bar of its sections, the
+// journal's archive, and a CV with an application.
+const eatery = filled(restaurant(), { "catalog.layout": "list", "catalog.sectionNav": true, "blog.showArchive": true, "jobs.askCv": true });
 const lessons = filled(school());
 
 /** One row of a table to open a page with, and the column the address has. */

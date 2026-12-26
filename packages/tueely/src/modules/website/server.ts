@@ -6,6 +6,8 @@ import { MOST_SECTION_TEXT, parseSections, readSections, type PageSection } from
 
 export { allLinks, menuLinks, siteButtons, usualButtons } from "./links.js";
 export { helpFrame } from "./help.js";
+// What a home page's links and photos can be. In "tueely" it's readAddress.
+export { readAddress as address } from "../../core/index.js";
 export { HERO_LAYOUTS, HOME_SECTIONS, readHome } from "./home.js";
 export type { HeroLayout, HomeHero, HomeSection, HomeSettings, HomeStory } from "./home.js";
 export { readSections, SECTION_KINDS, SECTION_TONES } from "./section.js";

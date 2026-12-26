@@ -133,17 +133,38 @@ describe("the pages", () => {
   it("takes an application while the job is open", async () => {
     const job = await open();
     const routes = [{ id: "job", path: "/jobs/:job", loader: jobPage.loader, action: jobPage.action, Component: jobPage.default }];
-    const send = (cv: File) => {
+    const send = (cv: File, askCv = true) => {
       const body = new FormData();
       for (const [name, value] of Object.entries(letter())) if (typeof value === "string") body.set(name, value);
       body.set("cv", cv);
-      return renderPage(testContext(config, { db }).context, routes, "https://demo.example/jobs/line-cook", { method: "POST", body, headers: { Origin: "https://demo.example" } });
+      return renderPage(testContext({ ...config, settings: { "jobs.askCv": askCv } }, { db }).context, routes, "https://demo.example/jobs/line-cook", { method: "POST", body, headers: { Origin: "https://demo.example" } });
     };
     expect(await send(new File(["MZ"], "cv.exe"))).toMatchObject({ actionData: { ok: false, field: "cv", message: "Send a PDF, a Word document or a photo." } });
     expect(await send(new File(["%PDF-1.7"], "cv.pdf"))).toMatchObject({ actionData: { ok: true } });
+    expect(rows(sqlite, "SELECT id FROM core_files")).toHaveLength(1);
+    // Where the form has no place for one, none is kept.
+    expect(await send(new File(["%PDF-1.7"], "cv.pdf"), false)).toMatchObject({ actionData: { ok: true } });
+    expect(rows(sqlite, "SELECT id FROM core_files")).toHaveLength(1);
     await setJobStatus(db, job.id, "closed");
     expect(await send(new File([], ""))).toMatchObject({ actionData: { ok: false, field: null } });
-    expect(rows(sqlite, "SELECT id FROM jobs_applications")).toHaveLength(1);
+    expect(rows(sqlite, "SELECT id FROM jobs_applications")).toHaveLength(2);
+  });
+
+  it("asks for a CV once the owner says so, and for a link either way", async () => {
+    await open();
+    const routes = [{ id: "job", path: "/jobs/:job", loader: jobPage.loader, action: jobPage.action, Component: jobPage.default }];
+    const form = async (settings: Record<string, unknown>) => {
+      const shown = await renderPage(testContext({ ...config, settings }, { db }).context, routes, "https://demo.example/jobs/line-cook");
+      if (shown instanceof Response) throw new Error("expected a page");
+      return shown.html;
+    };
+    const plain = await form({});
+    expect(plain).toContain("Link to your CV or work (optional)");
+    expect(plain).not.toContain('type="file"');
+    const asking = await form({ "jobs.askCv": true });
+    expect(asking).toContain("Your CV (optional)");
+    expect(asking).toContain("A link to your work (optional)");
+    expect(asking).toContain('type="file"');
   });
 
   it("shows applications to a manager, and not to the rest of the team", async () => {

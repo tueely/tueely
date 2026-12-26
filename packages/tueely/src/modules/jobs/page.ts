@@ -6,9 +6,15 @@ import { attachmentWords, clientIp, formText, getTueely, isBot, overLimit, sendM
 import { JOBS_VOCABULARY } from "./index.js";
 import { apply, type Job } from "./server.js";
 
-export const applyWords = (tueely: TueelyServerContext) => ({ ...wordsUnder(tueely.site.t, JOBS_VOCABULARY, "jobs.apply."), attach: attachmentWords(tueely).hint });
+/** Whether an application can come with a CV, once the owner says so. */
+const asksCv = async ({ settings }: Pick<TueelyServerContext, "settings">) => (await settings.get<boolean>("jobs.askCv")) === true;
 
-export type ApplyWords = ReturnType<typeof applyWords>;
+/** The form's wording. `attach` says what a CV can be, or is null when the form has no place for one. */
+export async function applyWords(tueely: TueelyServerContext) {
+  return { ...wordsUnder(tueely.site.t, JOBS_VOCABULARY, "jobs.apply."), attach: (await asksCv(tueely)) ? attachmentWords(tueely).hint : null };
+}
+
+export type ApplyWords = Awaited<ReturnType<typeof applyWords>>;
 
 export type ApplyResult = { readonly ok: true; readonly title: string; readonly text: string } | { readonly ok: false; readonly field: string | null; readonly message: string };
 
@@ -16,7 +22,7 @@ export async function takeApplication(context: Readonly<RouterContextProvider>, 
   const tueely = getTueely(context);
   const { db, site } = tueely;
   const form = await request.formData();
-  const cv = form.get("cv");
+  const cv = (await asksCv(tueely)) ? form.get("cv") : null;
   const name = formText(form, "name", 80);
   const done = { ok: true as const, title: site.t("jobs.apply.doneTitle", { name: name.split(" ")[0] ?? name }), text: site.t("jobs.apply.done") };
   if (isBot(form)) return done;

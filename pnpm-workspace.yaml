@@ -2,3 +2,4 @@ packages:
   - "packages/*"
 minimumReleaseAgeExclude:
   - react-router@8.5.5
+  - tueely@0.4.0

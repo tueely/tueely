@@ -14,6 +14,7 @@ For any business, not only a restaurant. A school, a charity, a studio or a shop
 - **The photo page** has its photos in full rows, those in a row as tall as each other, in the order the owner put them in. They used to run down in columns.
 - **The home page on a phone** is shorter: the hours, the address and the phone number take a line each, and more than a few services do too.
 - **Apostrophes** are curly, as in print: in the package's words, in a site's own words and in every text with bold words and links. What people type is kept as they typed it.
+- **A Share button** is on each post, event and service. A phone opens its own list of apps and people. A computer offers WhatsApp, Facebook, email and the address to copy.
 - **Pages with many dates and prices** take the server about half the time: a week of classes, a long list of recordings.
 
 **New features**, each `tueely/<name>`, in `docs/FEATURES.md`:
@@ -40,10 +41,9 @@ For any business, not only a restaurant. A school, a charity, a studio or a shop
 - **services:** days and times, a first and a last day, who it's for, how much room is left, more than one price, a list with photos, and the week at a glance, a day at a time on a phone. A class that's on several times a day is said once, with when each begins. A service's button can lead to a form with that service already chosen, and one that people can also book shows both buttons: register, or come and try it.
 - **ordering:** `ordering({ shipping: true })` sends orders by post or courier: the owner's prices for each place, an address at checkout, a packing slip, and a link to follow the parcel. A delivery that somebody else brings can have a link too.
 - **catalog:** `"catalog.layout": "covers"` shows books and posters whole, whatever their shape. With `catalog({ pages: true })`, an item can point to other shops that sell it. Searching finds names in any alphabet, on the site, at the till and in the admin.
-- **blog:** photos in a post keep their shape, stand side by side at the same height, and open larger. A post can be about more than one topic. The list has three layouts, and older posts are reached by month and year.
+- **blog:** photos in a post keep their shape, stand side by side at the same height, and open larger. A post can be about more than one topic. The list has three layouts. With `"blog.showArchive": true`, older posts are reached by month and year.
 - **reviews:** a testimonial without stars or a day shows as what was said, and a long one is cut on the home page with a link to the rest.
-- **events, blog, services:** a Share button on each.
-- **jobs:** people can attach a CV, and only staff who may read applications can open it.
+- **jobs:** with `"jobs.askCv": true` people can attach a CV, and only staff who may read applications can open it.
 - **Texts:** a paragraph in Arabic or Hebrew runs from the right. A phone number stays on one line, and shows the way it was written while its link has the country's code.
 - **For photos in a site's `public/` folder:** a name such as `room-1600x1067.webp` tells the page its size, so nothing jumps while it loads and a tall one keeps its upper part. Uploads get such names by themselves.
 

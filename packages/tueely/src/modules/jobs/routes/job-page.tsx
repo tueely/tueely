@@ -25,7 +25,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     facts: jobFacts(site, job),
     closed: open || preview ? null : t("jobs.closed"),
     back: { href: site.href("jobs.index"), label: t("jobs.back") },
-    apply: { title: t("jobs.apply.title"), words: applyWords(tueely) },
+    apply: { title: t("jobs.apply.title"), words: await applyWords(tueely) },
     structuredData: open ? jobStructuredData(site, job, request.url) : null,
   };
 }

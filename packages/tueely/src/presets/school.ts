@@ -102,6 +102,9 @@ export function school(): PresetDefinition {
       "catalog.showSoldOut": true,
       // A school's own books, mostly, and a cover isn't one with its title cut off.
       "catalog.layout": "covers",
+      // Years of news, and teachers who already have a CV.
+      "blog.showArchive": true,
+      "jobs.askCv": true,
     },
   });
 }

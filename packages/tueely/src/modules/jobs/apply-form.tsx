@@ -51,10 +51,12 @@ export function ApplyForm({ words: w, result, title, intro, wide }: ApplyFormPro
         <Field label={w["jobs.apply.message"]} hint={w["jobs.apply.messageHint"]} error={error("message")}>
           {(ids) => <TextArea {...ids} name="message" rows={6} maxLength={4000} required />}
         </Field>
-        <Field label={w["jobs.apply.cv"]} hint={w.attach} error={error("cv")}>
-          {(ids) => <AttachmentInput {...ids} name="cv" />}
-        </Field>
-        <Field label={w["jobs.apply.link"]} hint={w["jobs.apply.linkHint"]} error={error("link")}>
+        {w.attach === null ? null : (
+          <Field label={w["jobs.apply.cv"]} hint={w.attach} error={error("cv")}>
+            {(ids) => <AttachmentInput {...ids} name="cv" />}
+          </Field>
+        )}
+        <Field label={w[w.attach === null ? "jobs.apply.link" : "jobs.apply.linkWork"]} hint={w["jobs.apply.linkHint"]} error={error("link")}>
           {(ids) => <Input {...ids} name="link" type="url" placeholder="https://" maxLength={500} />}
         </Field>
         <Button size="lg" disabled={sending} className="mt-1 w-fit">

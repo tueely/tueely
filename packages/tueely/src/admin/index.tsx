@@ -2,6 +2,8 @@
 // The parts admin pages share, for the package's modules and for a site's own.
 export { BarList, ColumnChart, Figures, FigureTile, fullRows, Sparkline } from "./charts.js";
 export type { BarListProps, ColumnChartProps } from "./charts.js";
+// It began here, and any page can have one now.
+export { CopyButton } from "../ui/index.js";
 export { EditingLock } from "./editing-lock.js";
 export type { EditingLockProps } from "./editing-lock.js";
 export { OpenButton, useIsLocked } from "./locked.js";

@@ -22,6 +22,7 @@ export function jobs() {
     },
     settings: {
       "jobs.openLetter": { default: true, label: "jobs.setting.openLetter", hint: "jobs.setting.openLetterHint", section: "jobs.title" },
+      "jobs.askCv": { default: false, label: "jobs.setting.askCv", hint: "jobs.setting.askCvHint", section: "jobs.title" },
     },
     routes: [
       { id: "jobs.index", path: "jobs", file: page("jobs-page") },
@@ -98,7 +99,8 @@ export const JOBS_VOCABULARY = {
   "jobs.apply.message": "A few lines about you",
   "jobs.apply.messageHint": "What you've done, and when you could start.",
   "jobs.apply.cv": "Your CV (optional)",
-  "jobs.apply.link": "A link to your work (optional)",
+  "jobs.apply.link": "Link to your CV or work (optional)",
+  "jobs.apply.linkWork": "A link to your work (optional)",
   "jobs.apply.linkHint": "Anywhere we can open it without an account.",
   "jobs.apply.send": "Send my application",
   "jobs.apply.sending": "Sending…",
@@ -109,6 +111,8 @@ export const JOBS_VOCABULARY = {
   "jobs.permission.applications": "Read and answer job applications",
   "jobs.setting.openLetter": "Let people apply without a job in mind",
   "jobs.setting.openLetterHint": "Puts a form at the end of the jobs page.",
+  "jobs.setting.askCv": "Let people attach a CV",
+  "jobs.setting.askCvHint": "A PDF, a Word document or a photo. Only people who may read applications can open it.",
 
   "jobs.admin.about": "What's open, and who applied.",
   "jobs.admin.openings": "Jobs",

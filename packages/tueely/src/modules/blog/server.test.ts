@@ -320,12 +320,12 @@ describe("what readers get", () => {
         { id: "topic", path: "/blog/topic/:topic", loader: topicPage.loader, Component: topicPage.default },
         { id: "archive", path: "/blog/archive/:month", loader: archivePage.loader, Component: archivePage.default },
       ];
-      const { context } = testContext(config, { db });
-      const open = async (path: string) => {
-        const shown = await renderPage(context, routes, `https://demo.example${path}`);
+      const visit = async (site: Parameters<typeof testContext>[0], path: string) => {
+        const shown = await renderPage(testContext(site, { db }).context, routes, `https://demo.example${path}`);
         if (shown instanceof Response) throw new Error("expected a page");
         return shown;
       };
+      const open = (path: string) => visit({ ...config, settings: { "blog.showArchive": true } }, path);
       for (const month of ["10", "11", "12"]) await at(`2026-${month}-10T12:00:00.000Z`, `Post of ${month}`);
       expect((await open("/blog")).html).not.toContain("/blog/archive/");
       await at("2025-03-10T12:00:00.000Z", "A year before");
@@ -340,6 +340,10 @@ describe("what readers get", () => {
       expect(march.html).not.toContain("Post of 12");
       expect((await open("/blog/archive/2026")).html).toContain("Post of 10");
       for (const missing of ["/blog/archive/2024", "/blog/archive/2026-01", "/blog/archive/soon", "/blog/topic/none"]) expect((await open(missing)).status).toBe(404);
+
+      // A site that hasn't asked for it has neither.
+      expect((await visit(config, "/blog")).html).not.toContain("/blog/archive/");
+      expect((await visit(config, "/blog/archive/2025-03")).status).toBe(404);
     });
   });
 });

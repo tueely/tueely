@@ -88,7 +88,7 @@ A setting has three ways, for blogs of different kinds:
 | As cards with their photos | Posts with good photos. The cards line up, however long their titles are. |
 | Only titles, under each month | Many short posts, or an archive of years |
 
-Under the list, readers find the topics, and **Look back**: every month with something in it, once there are more than three. Each month and each year has a page of its own, at `/blog/archive/2026-12` and `/blog/archive/2026`. Another setting takes it away.
+Readers choose a topic at the top of the list. With the setting **Show the archive under the posts** they also find **Look back** under it: every month with something in it, once there are more than three. Each month and each year then has a page of its own, at `/blog/archive/2026-12` and `/blog/archive/2026`.
 
 ## For readers and search engines
 
