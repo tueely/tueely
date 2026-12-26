@@ -152,7 +152,7 @@ export default function AdminHomePage() {
 
 /** A small drawing of each layout says more than its name. */
 function LayoutPicker({ chosen, words }: { readonly chosen: HeroLayout; readonly words: Record<"website.hero.layout" | `website.hero.layout.${HeroLayout}`, string> }) {
-  const line = "absolute rounded-[2px] bg-primary-foreground";
+  const line = "absolute rounded-[2px] bg-sign-foreground";
   const photo = "absolute rounded-[3px] bg-ink/45";
   const drawings: Record<HeroLayout, React.ReactNode> = {
     photo: (
@@ -187,7 +187,7 @@ function LayoutPicker({ chosen, words }: { readonly chosen: HeroLayout; readonly
             className="cursor-pointer overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border text-sm font-semibold has-[:checked]:border-foreground has-[:checked]:ring-1 has-[:checked]:ring-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
           >
             <input type="radio" name="layout" value={layout} defaultChecked={layout === chosen} className="sr-only" />
-            <span aria-hidden="true" className="relative block h-22 overflow-hidden bg-primary">
+            <span aria-hidden="true" className="relative block h-22 overflow-hidden bg-sign">
               {drawings[layout]}
             </span>
             <span className="block px-3 py-2.5">{words[`website.hero.layout.${layout}`]}</span>

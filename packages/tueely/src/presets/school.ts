@@ -78,6 +78,8 @@ export function school(): PresetDefinition {
       "website.sections.from.services": "Which programs",
       "website.sections.from.timetable": "Which programs",
 
+      "core.signIn.about": "Programs, forms and everything on the site.",
+      "core.group.sell": "What you offer",
       "core.group.people": "People",
     },
     paths: {

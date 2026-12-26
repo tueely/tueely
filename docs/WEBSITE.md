@@ -68,8 +68,9 @@ A token is a CSS variable the package's pages are drawn with. They're all in [`t
 
 | Token | For |
 | --- | --- |
-| `--color-primary`, `--color-primary-foreground` | The sign, the main button, the link you're on, and the text on them |
+| `--color-primary`, `--color-primary-foreground` | The brand colour: the main button, blocks of colour, the link you're on, and the text on them |
 | `--color-primary-hover`, `--color-primary-soft` | The same under the pointer, and as a faint wash. They follow the brand colour by themselves. A site can set its own soft colour, which stays until the owner picks another brand colour. |
+| `--color-sign`, `--color-sign-foreground` | The sign: the board at the top of every page, the name at the foot, and the ground of a picture of a post. It's the brand colour until a site gives it one of its own, such as a pale one with a strong one for the buttons. A look the owner picks puts it back in the brand colour. |
 | `--color-link` | Links in text. Darker than the brand colour when that one is pale. |
 | `--color-background`, `--color-foreground` | The page and its text |
 | `--color-muted`, `--color-muted-foreground` | Quiet surfaces, and text that matters less |

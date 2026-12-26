@@ -105,7 +105,7 @@ describe("a site made of the package's root and entry", () => {
     const build = siteOf({ ...frame, loader }, pageInFrame, { "pages.story": { parentId: "core.page", path: "story", module: heading } });
     const at = async (path: string, settings = {}, details = {}, from = build) => {
       const { html } = await open(path, settings, {}, details, from);
-      return { header: /<header[^>]*class="[^"]*bg-primary/.test(html) ? "brand" : "plain", page: /<div class="tone-brand/.test(html) ? "painted" : "plain" };
+      return { header: /<header[^>]*class="[^"]*bg-sign/.test(html) ? "brand" : "plain", page: /<div class="tone-sign/.test(html) ? "painted" : "plain" };
     };
     expect(await at("/story")).toEqual({ header: "brand", page: "painted" });
     expect(await at("/story", {}, { pageTops: "plain" })).toEqual({ header: "plain", page: "plain" });

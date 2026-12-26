@@ -32,7 +32,7 @@ export function BackLink({ href, label, className }: { readonly href: string; re
   );
 }
 
-/** The top of a page: its name as big as a sign, and a line about it. Painted in the brand colour or plain, as the site has them: see PageTops in core/look.ts. */
+/** The top of a page: its name as big as a sign, and a line about it. On a painted board or plain, as the site has them: see PageTops in core/look.ts. */
 export function PageHeader(props: PageHeaderProps) {
   const tops = usePageTops();
   return tops === "painted" && !props.quiet ? <PaintedTop {...props} /> : <PlainTop {...props} />;
@@ -58,10 +58,10 @@ function PaintedTop({ title, intro, children, back, flush = false, className }: 
     ) : null;
   return (
     <div className={`${flush ? "" : more ? (beside ? "lg:mb-14" : "") : "mb-10 lg:mb-14"} ${className ?? ""}`}>
-      <div className="lg:tone-brand">
+      <div className="lg:tone-sign">
         <div className={`grid grid-cols-1 gap-x-16 lg:site-width lg:min-h-52 lg:items-end ${beside ? "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]" : ""}`}>
           {/* Measured by its own width: see page-sign in theme.css. */}
-          <div className="tone-brand pt-6 [container-type:inline-size] max-lg:site-gutter sm:pt-10 lg:pt-8">
+          <div className="tone-sign pt-6 [container-type:inline-size] max-lg:site-gutter sm:pt-10 lg:pt-8">
             {back ? <BackLink {...back} className="mb-7 lg:mb-9" /> : null}
             <h1 className="page-sign" style={{ "--sign-em": signWidth(typeof title === "string" ? lettering(title) : "").toFixed(3) } as CSSProperties}>
               {typeof title === "string" ? lettering(title) : title}

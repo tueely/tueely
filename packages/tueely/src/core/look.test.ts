@@ -64,7 +64,7 @@ describe("blocks of a colour in theme.css", () => {
 
   it("has a card go back from every colour a block changes", () => {
     const card = utility("on-card");
-    for (const block of ["on-block", "tone-ink", "tone-brand"]) {
+    for (const block of ["on-block", "on-paint", "tone-ink", "tone-brand", "tone-sign"]) {
       for (const token of tokens(utility(block), "color")) {
         expect(card, `${block} changes ${token}`).toContain(`--color-${token}: var(--page-${token});`);
         expect(page, `the page's own ${token}`).toContain(token);
@@ -86,7 +86,7 @@ describe("blocks of a colour in theme.css", () => {
     const src = new URL("../", import.meta.url).pathname;
     const painted = globSync("**/*.tsx", { cwd: src }).flatMap((file) =>
       (readFileSync(`${src}${file}`, "utf8").match(/["'`][^"'`\n]*["'`]/g) ?? [])
-        .filter((classes) => /\b(rounded-card|section-pad)\b/.test(classes) && /(^|[\s"'`])bg-(primary|ink)(?=[\s"'`])/.test(classes))
+        .filter((classes) => /\b(rounded-card|section-pad)\b/.test(classes) && /(^|[\s"'`])bg-(primary|sign|ink)(?=[\s"'`])/.test(classes))
         .map((classes) => `${file}: ${classes}`),
     );
     expect(painted).toEqual([]);
@@ -103,6 +103,11 @@ describe("lookCss", () => {
     expect(lookCss({ name: "harbour" })).toContain("--color-primary:#1f5fd6");
     expect(lookCss({ name: "harbour", brand: "#aa0011" })).toContain("--color-primary:#aa0011");
     expect(lookCss({ corners: "square" })).toBe(":root{--radius-card:0;--radius-photo:0;--radius-control:0}");
+  });
+
+  it("puts the sign back in the brand colour, for a site whose own CSS has another for it", () => {
+    for (const look of [{ name: "orchard" }, { brand: "#aa0011" }] as const) expect(lookCss(look)).toContain("--color-sign:var(--color-primary);--color-sign-foreground:var(--color-primary-foreground)");
+    expect(lookCss({ corners: "round" })).not.toContain("--color-sign");
   });
 
   it("makes the brand's soft and pressed colours again, or a site's own would be left beside the new one", () => {

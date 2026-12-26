@@ -153,9 +153,10 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
         ) : null}
       </div>
       {sign ? (
-        <div aria-hidden="true" className="overflow-hidden bg-primary text-primary-foreground">
+        <div aria-hidden="true" className="overflow-hidden bg-sign text-sign-foreground">
           <div className="site-width pt-[3vw]">
-            <Sign text={site.name} className="-mb-[2.2vw]" />
+            {/* Its letters stand on the end of the page. */}
+            <Sign text={site.name} className="[--sign-sunk:0.12em]" />
           </div>
         </div>
       ) : null}

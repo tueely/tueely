@@ -9,7 +9,7 @@ const draw = (props: PageHeaderProps, tops?: PageTops) => {
   const header = <PageHeader {...props} />;
   return renderToStaticMarkup(<MemoryRouter>{tops ? <PageTopsContext value={tops}>{header}</PageTopsContext> : header}</MemoryRouter>);
 };
-const isPainted = (html: string) => html.includes("tone-brand");
+const isPainted = (html: string) => html.includes("tone-sign");
 
 describe("PageHeader", () => {
   it("is painted where the frame says so, and never on a page people work on", () => {

@@ -89,7 +89,7 @@ export default function SignIn() {
 
   return (
     <main className="grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-1">
-      <div className="flex flex-col justify-between gap-12 bg-primary px-5 py-5 text-primary-foreground [--color-ring:var(--color-primary-foreground)] sm:px-8 lg:p-12">
+      <div className="flex flex-col justify-between gap-12 bg-sign px-5 py-5 text-sign-foreground [--color-ring:var(--color-sign-foreground)] sm:px-8 lg:p-12">
         <a href="/" className="type-label flex w-fit items-center gap-2 text-sm">
           <IconArrowLeft className="size-4" />
           {words.back}
@@ -97,7 +97,7 @@ export default function SignIn() {
         <div>
           {logo ? (
             <div className="mb-8 hidden lg:block">
-              <SiteLogo src={logo.src} style={logo.style} onBrand className="h-20 max-w-72" />
+              <SiteLogo src={logo.src} style={logo.style} on="sign" className="h-20 max-w-72" />
             </div>
           ) : null}
           <Sign text={siteName} lines={{ phone: 1, wide: 1 }} tallest={0.5} raise className="lg:hidden" />

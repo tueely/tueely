@@ -142,7 +142,7 @@ export default function LookPage() {
                   >
                     <input type="radio" name="tops" value={value} checked={tops === value} onChange={() => setTops(value)} className="sr-only" />
                     <span aria-hidden="true" style={preview} className="block h-28 border-b border-border bg-background text-foreground">
-                      <span className={`flex h-24 items-end px-4 [container-type:inline-size] ${value === "painted" ? "bg-primary text-primary-foreground" : "pb-3"}`}>
+                      <span className={`flex h-24 items-end px-4 [container-type:inline-size] ${value === "painted" ? "bg-sign text-sign-foreground" : "pb-3"}`}>
                         <span className={`page-sign block [--page-sign-least:1rem]! ${value === "painted" ? "[--page-sign-most:4.5rem]!" : "[--page-sign-most:3.25rem]!"}`} style={{ "--sign-em": signWidth(page).toFixed(3) } as CSSProperties}>
                           {page}
                         </span>
@@ -177,8 +177,8 @@ export default function LookPage() {
                           className="cursor-pointer overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border text-sm font-semibold has-[:checked]:border-foreground has-[:checked]:ring-1 has-[:checked]:ring-foreground has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring"
                         >
                           <input type="radio" name="logoStyle" value={style} checked={logoStyle === style} onChange={() => setLogoStyle(style)} className="sr-only" />
-                          <span style={preview} className="grid h-20 place-items-center bg-primary px-4">
-                            <SiteLogo src={logo.src} style={style} onBrand className="h-11 max-w-full" />
+                          <span style={preview} className="grid h-20 place-items-center bg-sign px-4">
+                            <SiteLogo src={logo.src} style={style} on="sign" className="h-11 max-w-full" />
                           </span>
                           <span className="block px-3 py-2.5 leading-snug">{words[`core.look.logoStyle.${style}`]}</span>
                         </label>
@@ -194,9 +194,9 @@ export default function LookPage() {
           <section aria-label={words["core.look.preview"]} className="xl:sticky xl:top-8">
             <h2 className="mb-3 text-lg font-bold leading-snug">{words["core.look.preview"]}</h2>
             <div style={preview} className="overflow-hidden rounded-[1rem] border border-border bg-background text-foreground">
-              <div className="bg-primary px-6 pb-8 pt-4 text-primary-foreground">
+              <div className="bg-sign px-6 pb-8 pt-4 text-sign-foreground">
                 <p className="mb-5 flex items-center gap-2.5">
-                  {logo ? <SiteLogo src={logo.src} style={logoStyle} onBrand className={`h-8 ${logoHasName ? "max-w-48" : "max-w-28"}`} /> : null}
+                  {logo ? <SiteLogo src={logo.src} style={logoStyle} on="sign" className={`h-8 ${logoHasName ? "max-w-48" : "max-w-28"}`} /> : null}
                   {logo && logoHasName ? null : <span className="display-xs text-[calc(1.125rem*var(--display-scale))]!">{siteName}</span>}
                   <span className={`${buttonClass("reverse", "sm")} ml-auto`}>{words["core.look.previewButton"]}</span>
                 </p>
@@ -233,9 +233,10 @@ export default function LookPage() {
 }
 
 function LookCard({ value, label, checked, onChoose, palette, variables }: { readonly value: Choice; readonly label: string; readonly checked: boolean; readonly onChoose: (value: Choice) => void; readonly palette?: Palette; readonly variables?: Readonly<Record<string, string>> }) {
+  // The site's own CSS can have a colour of its own for the sign, and that's what people know it by.
   const colours = palette ?? {
-    primary: variables?.["--color-primary"] ?? "var(--color-primary)",
-    primaryForeground: variables?.["--color-primary-foreground"] ?? "var(--color-primary-foreground)",
+    primary: variables?.["--color-sign"] ?? "var(--color-sign)",
+    primaryForeground: variables?.["--color-sign-foreground"] ?? "var(--color-sign-foreground)",
     ink: variables?.["--color-ink"] ?? "var(--color-ink)",
     accent: variables?.["--color-accent"] ?? "var(--color-accent)",
     muted: variables?.["--color-muted"] ?? "var(--color-muted)",
@@ -258,7 +259,7 @@ function LookCard({ value, label, checked, onChoose, palette, variables }: { rea
   );
 }
 
-const TOKENS = ["background", "foreground", "muted", "muted-foreground", "primary", "primary-foreground", "primary-hover", "primary-soft", "link", "accent", "accent-foreground", "ink", "ink-foreground", "border", "card"].map((name) => `--color-${name}`);
+const TOKENS = ["background", "foreground", "muted", "muted-foreground", "primary", "primary-foreground", "primary-hover", "primary-soft", "sign", "sign-foreground", "link", "accent", "accent-foreground", "ink", "ink-foreground", "border", "card"].map((name) => `--color-${name}`);
 
 /** The colours the site's own CSS has, under any look the owner chose: the look's <style> is set aside for a moment to read them. */
 function useOriginalColours(): Readonly<Record<string, string>> {

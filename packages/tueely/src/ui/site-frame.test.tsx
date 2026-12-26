@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { resolveSite } from "../core/index.js";
 import { SiteFooter } from "./site-footer.js";
 import { SiteHeader, type SiteHeaderProps } from "./site-header.js";
+import { SiteLogo } from "./site-logo.js";
 
 const { site } = resolveSite({ site: { name: "Demo Kitchen", tagline: "Since 1999", logo: "/logo.svg" }, modules: [] });
 const nav = [
@@ -51,6 +52,13 @@ describe("SiteHeader", () => {
     expect(at("plain")).not.toMatch(/bg-white|invert/);
     // On the page's own colour it's as it was drawn.
     expect(logo(render("/", { site: { ...site, logoStyle: "white" } }))).not.toMatch(/bg-white|invert/);
+  });
+
+  it("puts a logo that's shown as it is on a piece of the sign where it's dark, or a black one couldn't be seen", () => {
+    const at = (style: "tile" | "white" | "plain") => renderToStaticMarkup(<SiteLogo src="/logo.svg" on="dark" style={style} className="h-10" />);
+    expect(at("plain")).toContain("bg-(--page-sign)");
+    expect(at("tile")).toContain("bg-white");
+    expect(at("white")).toContain("invert");
   });
 
   it("leaves the name to a logo that has it", () => {

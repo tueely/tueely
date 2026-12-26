@@ -64,12 +64,12 @@ export function SiteHeader({ site, nav, actions = [], children, words = WORDS, s
       // Its height at each width is --header-height in theme.css, for what goes under it.
       {...(sticky ? { "data-sticky-header": "" } : {})}
       data-tone={tone}
-      className={`z-40 ${sticky ? "sticky top-0" : "relative"} ${brand ? "bg-primary text-primary-foreground" : "border-b border-border bg-background/95 text-foreground backdrop-blur-sm"}`}
+      className={`z-40 ${sticky ? "sticky top-0" : "relative"} ${brand ? "bg-sign text-sign-foreground" : "border-b border-border bg-background/95 text-foreground backdrop-blur-sm"}`}
     >
       <div className={`site-width flex items-center justify-between gap-4 lg:gap-8 ${sticky ? `h-16 lg:h-20 ${STATUS_LINE.sticky}` : "min-h-16 py-2.5 lg:min-h-20"} ${STATUS_LINE.bar}`}>
         {/* A long name takes a second line before it takes the links' room. */}
         <Link to="/" className="flex min-w-0 items-center gap-3 lg:max-w-1/3 lg:shrink-0">
-          {site.logo ? <SiteLogo src={site.logo} alt={logoOnly ? site.name : ""} {...(site.logoStyle ? { style: site.logoStyle } : {})} onBrand={brand} className={`h-9 lg:h-11 ${logoOnly ? "max-w-56 lg:max-w-72" : "max-w-44"}`} /> : null}
+          {site.logo ? <SiteLogo src={site.logo} alt={logoOnly ? site.name : ""} {...(site.logoStyle ? { style: site.logoStyle } : {})} on={brand ? "sign" : "page"} className={`h-9 lg:h-11 ${logoOnly ? "max-w-56 lg:max-w-72" : "max-w-44"}`} /> : null}
           {logoOnly && site.logo ? null : (
             <span className="min-w-0">
               <span className={`display-xs line-clamp-2 pt-[0.1em] sm:text-[calc(1.625rem*var(--display-scale))] ${site.name.length > 30 ? "max-sm:text-[calc(1.0625rem*var(--display-scale))]" : ""}`}>{site.name}</span>
@@ -184,7 +184,7 @@ function BarLinks({ links, shown, words, brand }: { readonly links: readonly Nav
               end={link.href === "/"}
               prefetch="intent"
               className={({ isActive }) =>
-                `type-label block whitespace-nowrap rounded-control px-3 py-2 text-[0.9375rem] leading-6 transition-colors ${isActive ? (brand ? "bg-(--page-primary-tint)" : "bg-muted") : brand ? "hover:bg-(--page-primary-tint)" : "hover:bg-muted"}`
+                `type-label block whitespace-nowrap rounded-control px-3 py-2 text-[0.9375rem] leading-6 transition-colors ${isActive ? (brand ? "bg-(--page-sign-tint)" : "bg-muted") : brand ? "hover:bg-(--page-sign-tint)" : "hover:bg-muted"}`
               }
             >
               {link.label}

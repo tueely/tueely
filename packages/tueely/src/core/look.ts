@@ -144,8 +144,9 @@ export const CORNERS: readonly Corners[] = Object.freeze(["square", "soft", "rou
 
 /**
  * The top of a page such as the menu or the contact page: "painted" is a
- * board in the brand colour with the page's name on it, like the sign at the
- * top of the home page. "plain" is the name on the page itself.
+ * board with the page's name on it, like the sign at the top of the home
+ * page. It's in the brand colour, or in the one the site's CSS has for signs.
+ * "plain" is the name on the page itself.
  */
 export type PageTops = "painted" | "plain";
 export const PAGE_TOPS: readonly PageTops[] = Object.freeze(["painted", "plain"]);
@@ -277,7 +278,9 @@ function lookTokens(look: Look): Record<string, string> {
   if (palette) {
     for (const [name, value] of Object.entries(palette)) values[`--color-${kebab(name)}`] = value;
     values["--color-ring"] = palette.link;
-    // A site can give these two values of its own in its CSS, which would be left over from another colour.
+    // A site can give these values of its own in its CSS, which would be left over from another colour.
+    values["--color-sign"] = "var(--color-primary)";
+    values["--color-sign-foreground"] = "var(--color-primary-foreground)";
     values["--color-primary-hover"] = `color-mix(in oklab, var(--color-primary) 88%, ${underMouse(palette)})`;
     values["--color-primary-soft"] = "color-mix(in oklab, var(--color-primary) 14%, var(--color-background))";
   }
@@ -301,7 +304,7 @@ export function lookCss(look: Look): string {
  */
 export const PAGE_COLOURS: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(
-    ["background", "foreground", "card", "muted", "muted-foreground", "border", "primary", "primary-foreground", "primary-hover", "primary-soft", "ink", "ink-foreground", "link", "ring"].map((name) => [`--page-${name}`, `var(--color-${name})`]),
+    ["background", "foreground", "card", "muted", "muted-foreground", "border", "primary", "primary-foreground", "primary-hover", "primary-soft", "sign", "sign-foreground", "ink", "ink-foreground", "link", "ring"].map((name) => [`--page-${name}`, `var(--color-${name})`]),
   ),
 );
 

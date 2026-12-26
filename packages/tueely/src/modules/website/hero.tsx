@@ -81,7 +81,7 @@ export function Hero({ layout, sign, text, photo, photoAlt, actions, status }: H
 }
 
 function Board({ children, className }: { readonly children: ReactNode; readonly className?: string }) {
-  return <section className={`bg-primary text-primary-foreground [--color-ring:var(--color-primary-foreground)] ${className ?? ""}`}>{children}</section>;
+  return <section className={`bg-sign text-sign-foreground [--color-ring:var(--color-sign-foreground)] ${className ?? ""}`}>{children}</section>;
 }
 
 function Actions({ actions }: { readonly actions: readonly NavLink[] }) {

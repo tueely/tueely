@@ -122,8 +122,8 @@ export function Switch({ label, hint, className, ...props }: CheckboxProps) {
 
 /**
  *   primary    the one thing to do here, in the brand colour;
- *   reverse    the same, on something in the brand colour: its two colours the other way round.
- *              In a tone-brand section "primary" does this by itself;
+ *   reverse    the same, on the sign at the top of the site: its two colours the other way round.
+ *              In a section with a tone-… of its own, "primary" does this by itself;
  *   ink        the same in the dark colour, where the brand's is too quiet, such as on a pale wash of it;
  *   secondary  something else to do here;
  *   outline    the same, on a block of colour: takes the colour of the text around it;
@@ -136,7 +136,7 @@ export type ButtonTone = "primary" | "reverse" | "secondary" | "danger" | "ghost
 export function buttonClass(tone: ButtonTone = "primary", size: "sm" | "md" | "lg" = "md"): string {
   const tones: Record<ButtonTone, string> = {
     primary: "bg-primary text-primary-foreground hover:bg-primary-hover",
-    reverse: "bg-(--page-primary-foreground) text-(--page-primary) hover:bg-(--page-primary-foreground)/88",
+    reverse: "bg-(--page-sign-foreground) text-(--page-sign) hover:bg-(--page-sign-foreground)/88",
     ink: "bg-ink text-ink-foreground hover:bg-ink/88",
     secondary: "border border-border bg-card text-foreground hover:border-muted-foreground/50 hover:bg-muted",
     outline: "border border-current bg-transparent hover:bg-current/8",

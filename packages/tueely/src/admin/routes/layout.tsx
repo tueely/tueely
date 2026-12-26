@@ -79,11 +79,10 @@ export default function AdminLayout() {
   );
 }
 
-/** The dark side takes the logo the way the brand colour does. */
 function Brand({ name, logo }: { readonly name: string; readonly logo: Logo | null }) {
   return (
     <>
-      {logo ? <SiteLogo src={logo.src} alt={logo.hasName ? name : ""} style={logo.style} onBrand className={`h-10 ${logo.hasName ? "max-w-44" : "max-w-20"}`} /> : null}
+      {logo ? <SiteLogo src={logo.src} alt={logo.hasName ? name : ""} style={logo.style} on="dark" className={`h-10 ${logo.hasName ? "max-w-44" : "max-w-20"}`} /> : null}
       {logo?.hasName ? null : <span className="display-xs line-clamp-2 pt-[0.1em]">{name}</span>}
     </>
   );

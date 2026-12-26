@@ -168,14 +168,15 @@ function readPalette(colours: PictureColours): Palette {
     context.fillRect(0, 0, 1, 1);
     return `#${[...context.getImageData(0, 0, 1, 1).data.slice(0, 3)].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
   };
-  const [background, foreground, muted, border, primary, onPrimary, ink, onInk, link] = ["background", "foreground", "muted-foreground", "border", "primary", "primary-foreground", "ink", "ink-foreground", "link"].map(token) as [string, string, string, string, string, string, string, string, string];
+  const [background, foreground, muted, border, primary, onPrimary, sign, onSign, ink, onInk, link] = ["background", "foreground", "muted-foreground", "border", "primary", "primary-foreground", "sign", "sign-foreground", "ink", "ink-foreground", "link"].map(token) as [string, string, string, string, string, string, string, string, string, string, string];
   probe.remove();
-  // A brand colour that's nearly as dark as the dark blocks can't be told from them.
-  const areApart = contrast(primary, ink) > 1.6;
+  // One that's nearly as dark as the dark blocks can't be told from them.
+  const areApart = contrast(colours === "brand" ? sign : primary, ink) > 1.6;
   const plain = { foot: background, onFoot: foreground };
   if (colours === "paper") return { ground: background, letters: foreground, quiet: muted, line: border, mark: link, foot: primary, onFoot: onPrimary, tile: background, button: primary, onButton: onPrimary };
   if (colours === "dark") return { ground: ink, letters: onInk, quiet: `${onInk}cc`, line: `${onInk}4d`, mark: contrast(primary, ink) >= 3.5 ? primary : onInk, ...(areApart ? { foot: primary, onFoot: onPrimary } : plain), tile: background, button: areApart ? primary : onInk, onButton: areApart ? onPrimary : ink };
-  return { ground: primary, letters: onPrimary, quiet: `${onPrimary}d9`, line: `${onPrimary}4d`, mark: onPrimary, ...(areApart ? { foot: ink, onFoot: onInk } : plain), tile: background, button: areApart ? ink : onPrimary, onButton: areApart ? onInk : primary };
+  // On the brand's colour is on the site's own sign.
+  return { ground: sign, letters: onSign, quiet: `${onSign}d9`, line: `${onSign}4d`, mark: onSign, ...(areApart ? { foot: ink, onFoot: onInk } : plain), tile: background, button: areApart ? ink : onSign, onButton: areApart ? onInk : sign };
 }
 
 const kept = new Map<string, Promise<HTMLImageElement | null>>();

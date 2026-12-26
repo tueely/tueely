@@ -31,7 +31,7 @@
   --color-muted: #f1eee8;
   --color-muted-foreground: #6b655c;
 
-  /* Brand colour: the sign, buttons, the active nav item */
+  /* Brand colour: buttons, blocks of colour, the active nav item */
   --color-primary: #1f5c4a;
   --color-primary-foreground: #ffffff;
   /* The same colour under the pointer, and as a faint wash. Follow the brand colour. */
@@ -41,6 +41,10 @@
   --color-link: var(--color-primary);
   /* The ring around whatever the keyboard is on. */
   --color-ring: var(--color-primary);
+
+  /* The sign: the board at the top of every page, and the name at the foot. It's in the brand colour, unless a site gives it one of its own, such as a pale one over buttons in a strong one. */
+  --color-sign: var(--color-primary);
+  --color-sign-foreground: var(--color-primary-foreground);
 
   /* A second colour for highlights and badges */
   --color-accent: #e0a23a;
@@ -102,6 +106,9 @@
     --page-primary-hover: var(--color-primary-hover);
     --page-primary-soft: var(--color-primary-soft);
     --page-primary-tint: var(--color-primary);
+    --page-sign: var(--color-sign);
+    --page-sign-foreground: var(--color-sign-foreground);
+    --page-sign-tint: var(--color-sign);
     --page-ink: var(--color-ink);
     --page-ink-foreground: var(--color-ink-foreground);
     --page-link: var(--color-link);
@@ -111,10 +118,25 @@
     --page-success: var(--color-success);
     --page-success-foreground: var(--color-success-foreground);
   }
-  /* The brand colour a shade away from the words on it: darker under white ones, paler under dark ones. */
+  /*
+   * The brand colour and the sign's, a shade away from the words on them:
+   * darker under white ones, paler under dark ones. A colour that's nearly
+   * white already gets darker too, or the shade couldn't be seen, and dark
+   * words on it have contrast to spare. Each lightness is 1 for white and 0
+   * for black: white only when the words are dark and the colour isn't pale.
+   */
   @supports (color: oklch(from red l c h)) {
     :root {
-      --page-primary-tint: color-mix(in oklab, oklch(from var(--color-primary-foreground) clamp(0, (0.6 - l) * 1000, 1) 0 0) 13%, var(--color-primary));
+      --page-primary-tint: color-mix(
+        in oklab,
+        oklch(from color-mix(in oklab, oklch(from var(--color-primary-foreground) clamp(0, (0.6 - l) * 1000, 1) 0 0), oklch(from var(--color-primary) clamp(0, (0.88 - l) * 1000, 1) 0 0)) clamp(0, (l - 0.75) * 1000, 1) 0 0) 13%,
+        var(--color-primary)
+      );
+      --page-sign-tint: color-mix(
+        in oklab,
+        oklch(from color-mix(in oklab, oklch(from var(--color-sign-foreground) clamp(0, (0.6 - l) * 1000, 1) 0 0), oklch(from var(--color-sign) clamp(0, (0.88 - l) * 1000, 1) 0 0)) clamp(0, (l - 0.75) * 1000, 1) 0 0) 13%,
+        var(--color-sign)
+      );
     }
   }
 
@@ -217,8 +239,9 @@
 }
 
 /*
- * A section of a page on the dark colour, or on the brand's. Everything in
- * it takes colours that can be read there, without knowing where it is.
+ * A section of a page on the dark colour, on the brand's or on the sign's.
+ * Everything in it takes colours that can be read there, without knowing
+ * where it is.
  *
  * What's usually in the block's own colour has its two colours the other
  * way round, so it stands out as well as the words do: a chosen time is
@@ -258,6 +281,17 @@
   --block: var(--page-primary);
   --block-foreground: var(--page-primary-foreground);
   --block-tint: var(--page-primary-tint);
+  @apply on-paint;
+}
+/* The board with a page's name on it: see page-sign. */
+@utility tone-sign {
+  --block: var(--page-sign);
+  --block-foreground: var(--page-sign-foreground);
+  --block-tint: var(--page-sign-tint);
+  @apply on-paint;
+}
+/* What the brand's colour and the sign's have in common. */
+@utility on-paint {
   @apply on-block;
   --color-card: var(--block);
   --color-muted-foreground: var(--block-foreground);
@@ -420,7 +454,9 @@
  * --sign-least that of the biggest letters, --sign-gap the room between two
  * lines as a share of their size, and --sign-tall how tall the whole sign is
  * when it's as wide as its box. Whoever draws one can say how tall it may be
- * with --sign-most, and it gets smaller to fit.
+ * with --sign-most, and it gets smaller to fit. --sign-sunk takes away what's
+ * under the last line, for letters that stand on the edge of their board:
+ * 0.12em does.
  */
 @utility sign-box {
   /* A column, so that the lines' margins add up instead of falling together. */
@@ -446,7 +482,7 @@
     margin-block-start: calc(-0.22em - var(--sign-apart) / 2);
   }
   &:last-child {
-    margin-block-end: calc(-0.1em - var(--sign-apart) / 2);
+    margin-block-end: calc(-0.1em - var(--sign-apart) / 2 - var(--sign-sunk, 0em));
   }
 }
 

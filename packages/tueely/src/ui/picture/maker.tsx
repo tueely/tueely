@@ -348,7 +348,7 @@ function Desk({ picture, desk, photos, draft, change, onPhoto }: { readonly pict
 }
 
 const SWATCHES: Readonly<Record<PictureColours, { readonly ground: string; readonly foot: string }>> = {
-  brand: { ground: "var(--page-primary)", foot: "var(--color-ink)" },
+  brand: { ground: "var(--page-sign)", foot: "var(--color-ink)" },
   paper: { ground: "var(--color-background)", foot: "var(--page-primary)" },
   dark: { ground: "var(--color-ink)", foot: "var(--page-primary)" },
 };
