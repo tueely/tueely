@@ -1,5 +1,11 @@
 # tueely
 
+## 0.4.1
+
+### Patch Changes
+
+- [#31](https://github.com/tueely/tueely/pull/31) [`9dde694`](https://github.com/tueely/tueely/commit/9dde694acd5b34ce796eb319114bcbefbc3d001f) Thanks [@reyzzprjkt](https://github.com/reyzzprjkt)! - ui: the footer's year follows the site's time zone, so it no longer changes on screen around New Year
+
 ## 0.4.0
 
 ### Minor Changes
