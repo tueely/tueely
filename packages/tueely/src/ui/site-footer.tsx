@@ -9,7 +9,7 @@ import { OpenStatus } from "./open-status.js";
 import { Sign } from "./sign.js";
 
 export interface SiteFooterProps {
-  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description">;
+  readonly site: Pick<ResolvedSiteInfo, "name" | "tagline" | "description" | "timezone">;
   /** Whatever the site wants above the copyright line. */
   readonly children?: ReactNode;
   /**
@@ -29,6 +29,11 @@ export interface SiteFooterProps {
   readonly sign?: boolean;
 }
 
+// Year in the site's timezone, so server and browser agree around New Year.
+function year(site: SiteFooterProps["site"]) {
+  return new Intl.DateTimeFormat("en", { timeZone: site.timezone, year: "numeric" }).format(new Date());
+}
+
 const LINK = "tap-box underline-offset-4 hover:underline";
 const HEADING = "type-label mb-4 text-sm text-ink-foreground/70";
 
@@ -43,7 +48,7 @@ function PlainFooter({ site, children }: SiteFooterProps) {
       <div className="site-width py-10 text-sm text-muted-foreground">
         {children}
         <p className={children ? "mt-6" : undefined}>
-          © {new Date().getFullYear()} {site.name}
+          © {year(site)} {site.name}
         </p>
       </div>
     </footer>
@@ -131,7 +136,7 @@ function FullFooter({ site, children, nav = [], contact, hours, links = [], smal
       ) : null}
       <div className="site-width flex flex-wrap items-center justify-between gap-x-8 gap-y-3 pb-8 pt-2 text-sm text-ink-foreground/70">
         <p>
-          © {new Date().getFullYear()} {site.name}
+          © {year(site)} {site.name}
         </p>
         {small.length > 0 ? (
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
