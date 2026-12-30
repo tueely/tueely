@@ -19,4 +19,12 @@ describe("catalog search", () => {
     expect(matchesSearch(["Paint", "Crown"], searchTerms("white crown"))).toBe(false);
     expect(matchesSearch(["Paint", null, undefined], searchTerms("paint"))).toBe(true);
   });
+
+  it("finds names in any alphabet", () => {
+    for (const [name, typed] of [["مقلوبة", "مقلوبة"], ["宫保鸡丁", "鸡丁"], ["Борщ с говядиной", "борщ"], ["ลาบไก่", "ลาบ"], ["Bánh mì đặc biệt", "banh mi"]] as const) {
+      expect(matchesSearch([name], searchTerms(typed)), typed).toBe(true);
+      expect(matchesSearch(["Soup of the day"], searchTerms(typed)), typed).toBe(false);
+    }
+    expect(matchesSearch(["Nonna’s ragù"], searchTerms("nonna's ragu"))).toBe(true);
+  });
 });

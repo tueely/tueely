@@ -7,7 +7,7 @@ import { staffScreen } from "../../../admin/server.js";
 import { phoneHref } from "../../../core/index.js";
 import { formText, getTueely, requireStaff } from "../../../server/index.js";
 import { Button, buttonClass, formatPrice, IconCheck, IconMapPin, IconPhone, Notice, STAFF_PAGE } from "../../../ui/index.js";
-import { advanceOrder, directionsUrl, listDeliveries, problemText, whenText } from "../server.js";
+import { addressText, advanceOrder, directionsUrl, getOrder, listDeliveries, problemText, whenText } from "../server.js";
 
 export const handle = STAFF_PAGE;
 
@@ -40,7 +40,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       status: order.status,
       customer: order.customerName,
       phone: order.customerPhone ? phoneHref(order.customerPhone) : null,
-      address: [order.address, order.addressDetails].filter(Boolean).join(", "),
+      address: addressText(site, order),
       directions: directionsUrl(order),
       due: order.promisedAt ? whenText(site, order.promisedAt, now) : null,
       notes: order.notes,
@@ -55,9 +55,9 @@ export async function action({ context, request }: ActionFunctionArgs) {
   const form = await request.formData();
   const to = formText(form, "to", 20);
   if (to !== "out_for_delivery" && to !== "completed") return { ok: false as const, message: site.t("ordering.problem.cantMove") };
-  const order = await db.prepare("SELECT fulfillment FROM ordering_orders WHERE id = ?").bind(formText(form, "id", 40)).first<{ fulfillment: string }>();
+  const order = await getOrder(db, formText(form, "id", 40));
   if (order?.fulfillment !== "delivery") return { ok: false as const, message: site.t("ordering.problem.notFound") };
-  const result = await advanceOrder(db, formText(form, "id", 40), to, staff.name);
+  const result = await advanceOrder(db, order.id, to, staff.name);
   return result.ok ? { ok: true as const } : { ok: false as const, message: problemText(site, result.problem) };
 }
 

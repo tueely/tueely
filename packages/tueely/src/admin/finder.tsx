@@ -1,30 +1,41 @@
-// Go to any admin page by typing a few letters of its name. ⌘K or Ctrl K
-// opens it from anywhere, and so does its button in the menu.
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+// "Find a page": go anywhere in the admin by typing a few letters of what
+// it's called, or of what's in it. ⌘K or Ctrl K opens it from anywhere, and so
+// does its button in the menu. See find.ts for what it knows.
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
-import { IconSearch, NamedIcon } from "../ui/index.js";
-import type { AdminFrameData, AdminLink } from "./data.js";
+import { IconButton, IconSearch, NamedIcon } from "../ui/index.js";
+import type { AdminFrameData } from "./data.js";
+import { findPages } from "./find-pages.js";
+import type { FoundPage } from "./find.js";
 
 const DIALOG = "admin-finder";
+/** The most rows at once: past that, another letter is quicker than looking. */
+const MOST = 30;
+/** How long to wait for the next letter before asking for things by that name. */
+const PAUSE_MS = 180;
 
-/** The pages whose name, group or description has every word typed. Names that start with it come first. */
-export function findPages(links: readonly (AdminLink & { readonly groupLabel: string })[], typed: string) {
-  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
-  const start = words.join(" ");
-  const rank = (label: string) => (label.toLowerCase().startsWith(start) ? 0 : label.toLowerCase().includes(start) ? 1 : 2);
-  return links
-    .filter((link) => {
-      const text = `${link.label} ${link.groupLabel} ${link.description ?? ""}`.toLowerCase();
-      return words.every((word) => text.includes(word));
-    })
-    .map((link, index) => ({ link, index }))
-    .sort((a, b) => (start ? rank(a.link.label) - rank(b.link.label) : 0) || a.index - b.index)
-    .map(({ link }) => link);
+/** What's found at the finder's address, or null when it can't be reached or answers with something else. */
+async function ask(address: string, signal?: AbortSignal): Promise<readonly FoundPage[] | null> {
+  try {
+    const response = await fetch(address, { headers: { accept: "application/json" }, ...(signal ? { signal } : {}) });
+    return response.ok ? ((await response.json()) as { found: readonly FoundPage[] }).found : null;
+  } catch {
+    return null;
+  }
 }
 
 function openFinder() {
   const dialog = document.getElementById(DIALOG);
   if (dialog instanceof HTMLDialogElement && !dialog.open) dialog.showModal();
+}
+
+/** The same on a phone, in the bar at the top. */
+export function FinderIcon({ label }: { readonly label: string }) {
+  return (
+    <IconButton aria-label={label} onClick={openFinder}>
+      <IconSearch className="size-5.5" />
+    </IconButton>
+  );
 }
 
 /** The button in the menu, with the keys that do the same. */
@@ -52,11 +63,30 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
   const id = useId();
   const [typed, setTyped] = useState("");
   const [at, setAt] = useState(0);
-  const found = findPages(
-    groups.flatMap((group) => group.links.map((link) => ({ ...link, groupLabel: group.label }))),
-    typed,
-  );
+  // The menu is here already. The rest is asked for when it opens, and things by their name as they're typed.
+  const menu = useMemo(() => groups.flatMap((group) => group.links.map((link): FoundPage => ({ kind: "menu", href: link.href, label: link.label, place: group.label, note: link.description, icon: link.icon, also: "" }))), [groups]);
+  const [pages, setPages] = useState<readonly FoundPage[] | null>(null);
+  const asked = useRef(false);
+  const [things, setThings] = useState<readonly FoundPage[]>([]);
+  const found = useMemo(() => {
+    const seen = new Set<string>();
+    return findPages([...(pages ?? menu), ...(typed.trim() ? things : [])], typed)
+      .filter(({ href, label }) => !seen.has(`${href} ${label}`) && seen.add(`${href} ${label}`))
+      .slice(0, MOST);
+  }, [pages, menu, things, typed]);
   const active = Math.min(at, found.length - 1);
+  useEffect(() => {
+    if (typed.trim().length < 2) return;
+    const waiting = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const answer = await ask(`${frame.find}?q=${encodeURIComponent(typed.trim())}`, waiting.signal);
+      if (answer) setThings(answer);
+    }, PAUSE_MS);
+    return () => {
+      window.clearTimeout(timer);
+      waiting.abort();
+    };
+  }, [typed, frame.find]);
 
   useEffect(() => {
     const listen = (event: globalThis.KeyboardEvent) => {
@@ -72,7 +102,7 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
     dialog.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [active, typed]);
 
-  const go = (link: AdminLink | undefined) => {
+  const go = (link: FoundPage | undefined) => {
     if (!link) return;
     dialog.current?.close();
     void navigate(link.href);
@@ -93,9 +123,18 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
       ref={dialog}
       id={DIALOG}
       aria-label={words.find}
+      onFocus={() => {
+        // Each time it opens, because a feature may have been switched on since.
+        if (asked.current) return;
+        asked.current = true;
+        void ask(frame.find).then(setPages);
+      }}
       onClose={() => {
+        asked.current = false;
         setTyped("");
         setAt(0);
+        setPages(null);
+        setThings([]);
       }}
       // A press beside the panel closes it: the panel itself fills the dialog.
       onClick={(event) => (event.target === dialog.current ? dialog.current.close() : null)}
@@ -128,7 +167,7 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
         <ul id={`${id}-list`} role="listbox" aria-label={words.find} className="max-h-[min(26rem,60dvh)] overflow-y-auto p-2">
           {found.map((link, index) => (
             <li
-              key={link.href}
+              key={`${link.href} ${link.label}`}
               id={`${id}-${index}`}
               role="option"
               aria-selected={index === active}
@@ -137,8 +176,13 @@ export function Finder({ frame }: { readonly frame: AdminFrameData }) {
               className={`flex cursor-pointer items-center gap-3.5 rounded-[min(var(--radius-control),0.625rem)] px-3 py-2.5 ${index === active ? "bg-primary text-primary-foreground" : ""}`}
             >
               {link.icon ? <NamedIcon name={link.icon} className="size-5 shrink-0" /> : null}
-              <span className="min-w-0 flex-1 truncate font-medium">{link.label}</span>
-              <span className={`shrink-0 text-sm ${index === active ? "opacity-75" : "text-muted-foreground"}`}>{link.groupLabel}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{link.label}</span>
+                {typed.trim() && link.note ? <span className={`block truncate text-sm max-sm:hidden ${index === active ? "opacity-85" : "text-muted-foreground"}`}>{link.note}</span> : null}
+                {/* A phone has no room beside a long name. */}
+                {typed.trim() ? <span className={`block truncate text-sm sm:hidden ${index === active ? "opacity-85" : "text-muted-foreground"}`}>{link.place}</span> : null}
+              </span>
+              <span className={`max-w-[45%] shrink-0 truncate text-sm ${typed.trim() ? "max-sm:hidden" : ""} ${index === active ? "" : "text-muted-foreground"}`}>{link.place}</span>
             </li>
           ))}
         </ul>

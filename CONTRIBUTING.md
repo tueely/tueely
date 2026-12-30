@@ -51,6 +51,7 @@ The design's tokens are in `theme.css`, the ready-made looks in `themes` and the
 - **Words are in the vocabulary.** No page has text written into it: a module lists its words, and presets and sites change them.
 - **New behaviour comes with tests.**
 - **No real business names, customer data or secrets** in code, tests or docs. Use made-up examples such as `example.com` and 555 phone numbers.
+- **Samples and examples suit every customer.** They have no alcohol or pork, no music, no holidays or birthdays, no gambling, and no photos or drawings of people or animals. A room, a table or a tool shows as much. A test reads the whole sample for these. A photo is one a business may use for nothing, with its source written down.
 
 ## Changesets
 

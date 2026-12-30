@@ -51,6 +51,33 @@ describe("catalog page", () => {
     expect(html).toContain(">Chef special</li>");
   });
 
+  it("doesn't put the page's own name over its only section", async () => {
+    /** Whether the heading is only there for screen readers. */
+    const isHidden = (html: string) => /<div class="sr-only"><h2[^>]*>(?:<[^>]+>)*Menu</.test(html);
+    sqlite.exec("DELETE FROM catalog_items WHERE category_id = 'mains'; DELETE FROM catalog_categories WHERE id = 'mains'; UPDATE catalog_categories SET name = 'Menu'");
+    expect(isHidden((await render("https://demo.example/menu")).html)).toBe(true);
+    sqlite.exec("INSERT INTO catalog_categories (id, name, position) VALUES ('mains', 'Mains', 2); UPDATE catalog_items SET category_id = 'mains' WHERE id = 'wings'");
+    expect(isHidden((await render("https://demo.example/menu")).html)).toBe(false);
+  });
+
+  it("starts an odd number of items in two columns with a big one, so that none is left alone", async () => {
+    /** The items that go across both columns. */
+    const leads = async (settings: Record<string, unknown> = { "catalog.layout": "list" }, url = "https://demo.example/menu") =>
+      [...(await render(url, settings)).html.matchAll(/<li class="([^"]*)">.*?<h3[^>]*>(.*?)<\/h3>/gs)].filter((match) => match[1]!.includes("lg:col-span-2")).map((match) => match[2]!.replace(/<[^>]+>/g, ""));
+    sqlite.exec("INSERT INTO catalog_items (id, category_id, name, price_minor, position) VALUES ('soup', 'starters', 'Soup', 900, 3)");
+    // It takes a photo to be big.
+    expect(await leads()).toEqual([]);
+    sqlite.exec("UPDATE catalog_items SET image_url = '/samosa.jpg' WHERE id = 'samosa'");
+    expect(await leads()).toEqual(["Samosa"]);
+    // Cards stand four to a row, and what someone looked for comes as it's found.
+    expect(await leads({})).toEqual([]);
+    expect(await leads({ "catalog.layout": "list", "catalog.search": true }, "https://demo.example/menu?q=s")).toEqual([]);
+    sqlite.exec("UPDATE catalog_items SET is_sold_out = 1 WHERE id = 'samosa'");
+    expect(await leads()).toEqual([]);
+    sqlite.exec("UPDATE catalog_items SET is_sold_out = 0; DELETE FROM catalog_items WHERE id = 'soup'");
+    expect(await leads()).toEqual([]);
+  });
+
   it("offers a filter link for each tag, and All", async () => {
     const { html } = await render("https://demo.example/menu");
     expect(html).toContain('<nav aria-label="Filter"');

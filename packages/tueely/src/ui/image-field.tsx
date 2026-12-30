@@ -18,12 +18,16 @@ export interface ImageFieldProps {
   readonly shape?: string;
   /** "contain" shows all of it, for a logo. Default "cover". */
   readonly fit?: "cover" | "contain";
+  /** Set for a picture people send to each other, such as a flyer: it's kept as a JPEG, which every app takes. */
+  readonly toSend?: boolean;
+  /** Only a file, and no address: for a picture that's kept with one thing, and deleted when that is. */
+  readonly uploadsOnly?: boolean;
   /** The id of the form it belongs to, when it's on another part of the page. */
   readonly form?: string;
   readonly className?: string;
 }
 
-export function ImageField({ name, label, current, words, error, shape = "aspect-[3/2]", fit = "cover", form, className }: ImageFieldProps) {
+export function ImageField({ name, label, current, words, error, shape = "aspect-[3/2]", fit = "cover", toSend = false, uploadsOnly = false, form, className }: ImageFieldProps) {
   const id = useId();
   const file = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -41,7 +45,7 @@ export function ImageField({ name, label, current, words, error, shape = "aspect
   const choose = async (chosen: File | undefined) => {
     if (!chosen || !file.current) return;
     setBusy(true);
-    const small = await shrinkPhoto(chosen);
+    const small = await shrinkPhoto(chosen, { toSend });
     setBusy(false);
     // The form sends what's in the file box, so the smaller photo goes in it.
     const box = new DataTransfer();
@@ -100,8 +104,8 @@ export function ImageField({ name, label, current, words, error, shape = "aspect
         ) : null}
       </div>
       {removed ? <input form={form} type="hidden" name={`${name}Remove`} value="1" /> : null}
-      <div className="mt-2 flex items-center gap-2">
-        <Input form={form} name={`${name}Url`} defaultValue={current ?? ""} key={current ?? ""} aria-label={words.url} placeholder={words.url} className="sm:h-9! sm:text-sm!" />
+      <div className={`flex items-center gap-2 ${uploadsOnly && !shown ? "" : "mt-2"}`}>
+        {uploadsOnly ? null : <Input form={form} name={`${name}Url`} defaultValue={current ?? ""} key={current ?? ""} aria-label={words.url} placeholder={words.url} className="sm:h-9! sm:text-sm!" />}
         {shown ? (
           <button
             type="button"

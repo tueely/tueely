@@ -7,13 +7,15 @@ import {
   localDate,
   localMinutes,
   readLook,
+  siteLogo,
+  TEST_SITE_ROUTE,
   type AdminGroup,
   type DashboardChart,
   type DashboardFigure,
   type DashboardList,
   type IconName,
 } from "../core/index.js";
-import { getTueely, listTeam, requireStaff, type StaffMember } from "../server/index.js";
+import { getTueely, isOpenSite, lastCopied, listTeam, publicName, requireStaff, testSide, type StaffMember } from "../server/index.js";
 import { wordsFor, wordsUnder } from "./parts.js";
 
 export interface AdminLink {
@@ -59,7 +61,7 @@ export async function adminLinks(context: Readonly<RouterContextProvider>, staff
 }
 
 /** Words every admin page's parts use: the save button, the photo field, the editor. See useAdminWords. */
-const SHARED = ["core.admin.save", "core.admin.saved", "core.admin.none", "core.admin.optional", "core.admin.leave", "core.admin.up", "core.admin.down", "core.error.text"] as const;
+const SHARED = ["core.admin.backTo", "core.admin.save", "core.admin.saved", "core.admin.none", "core.admin.optional", "core.admin.leave", "core.admin.up", "core.admin.down", "core.admin.drag", "core.admin.show", "core.admin.remove", "core.admin.noAccessTitle", "core.admin.backHome", "core.notFound.title", "core.error.title", "core.error.text"] as const;
 
 /** For the admin frame's loader. */
 export async function adminFrame(context: Readonly<RouterContextProvider>, request: Request) {
@@ -68,17 +70,25 @@ export async function adminFrame(context: Readonly<RouterContextProvider>, reque
   const [links, look] = await Promise.all([adminLinks(context, staff), settings.get<unknown>("core.look")]);
   return {
     siteName: site.site.name,
-    logo: readLook(look).logo ?? site.site.logo ?? null,
-    staff: { name: staff.name, role: site.t(`core.role.${staff.role}`) },
+    logo: siteLogo(site.site, readLook(look)),
+    // One's own address is always whole, also on a test site where others' are shortened.
+    staff: { name: staff.name.includes("@") ? staff.email : staff.name, role: site.t(`core.role.${staff.role}`), href: site.href("core.you") },
     links,
     /** The same links, under headings, in the order the day goes. */
     groups: ADMIN_GROUPS.map((group) => ({ group, label: site.t(`core.group.${group}`), links: links.filter((link) => link.group === group) })).filter((group) => group.links.length > 0),
     home: site.href("core.admin"),
+    /** On the test site: what says so beside the business's name. null on the real one. */
+    testSite: site.env === "dev" ? site.t("core.testSite.badge") : null,
     signOut: site.href("core.signOut"),
     upload: site.href("core.upload"),
+    uploadFile: site.href("core.uploadFile"),
+    /** Where "Find a page" looks. */
+    find: site.href("core.find"),
+    /** Where <EditingLock> says a page is open. */
+    editing: site.href("core.editing"),
     /** The Look page: left out of the menu on a site that doesn't draw the look. See useDrawsLook. */
     look: site.href("core.look"),
-    shared: { ...wordsFor(site.t, SHARED), ...wordsUnder(site.t, CORE_VOCABULARY, "core.photo.", "core.editor.") } as Readonly<Record<string, string>>,
+    shared: { ...wordsFor(site.t, SHARED), ...wordsUnder(site.t, CORE_VOCABULARY, "core.photo.", "core.file.", "core.editor.", "core.editing.") } as Readonly<Record<string, string>>,
     words: {
       admin: site.t("core.admin.title"),
       home: site.t("core.admin.home"),
@@ -138,9 +148,17 @@ async function setupSteps(context: Readonly<RouterContextProvider>, staff: Staff
     { label: "core.setup.business", route: "core.business", permission: "core.business", done: async () => Boolean(site.site.contact?.phone || site.site.contact?.address || site.site.contact?.email) },
     { label: "core.setup.hours", route: "core.hours", permission: "core.hours", done: async () => site.openingHours !== null || Boolean(await settings.get("core.hours")) },
     { label: "core.setup.look", route: "core.look", permission: "core.look", done: async () => Boolean(site.site.logo) || Object.keys(readLook(await settings.get("core.look"))).length > 0 },
-    { label: "core.setup.team", route: "core.team", permission: "core.team", done: async () => (await listTeam(tueely)).length > 0 },
+    // Anyone is an owner on an open test site.
+    ...(isOpenSite(tueely) ? [] : [{ label: "core.setup.team", route: "core.team", permission: "core.team", done: async () => (await listTeam(tueely)).length > 1 }]),
   ];
-  const steps = [...own, ...site.modules.flatMap((mod) => mod.setup ?? [])].filter((step) => staff.permissions.has(step.permission));
+  const ofModules = site.modules.flatMap((mod) => mod.setup ?? []);
+  // On a new real site, the test site has most of the rest: that's the first thing to do, until something was taken over or written here.
+  const isWritten = async () => (await lastCopied(tueely)).toReal !== null || (await Promise.all(ofModules.map((step) => step.done(reader)))).some(Boolean);
+  const first = testSide(tueely) ? [{ label: "core.setup.testSite", route: TEST_SITE_ROUTE, permission: "core.testSite", done: isWritten }] : [];
+  // The last thing before a site is there for everyone, on one that began out of sight. It's gone once it's done.
+  const isHidden = site.env === "prod" && (await settings.get("core.showInSearch")) === false;
+  const last = isHidden ? [{ label: "core.setup.showInSearch", route: "core.settings", permission: "core.settings", done: async () => false }] : [];
+  const steps = [...first, ...own, ...ofModules, ...last].filter((step) => staff.permissions.has(step.permission));
   return Promise.all(
     steps.map(async (step) => ({
       label: site.t(step.label),
@@ -159,8 +177,8 @@ export function adminGreeting(context: Readonly<RouterContextProvider>, staff: S
   const now = new Date();
   const hour = Math.floor(localMinutes(now, site.site.timezone) / 60);
   const greeting = site.t(hour < 5 || hour >= 17 ? "core.dashboard.evening" : hour < 12 ? "core.dashboard.morning" : "core.dashboard.afternoon");
-  // Only someone on the team has a name. The access code is anyone's, and an email isn't a name.
-  const name = staff.id && !staff.name.includes("@") ? staff.name.split(" ")[0] : null;
+  // An address isn't a name.
+  const name = publicName(staff.name).split(" ")[0];
   return { title: name ? site.t("core.dashboard.greeting", { greeting, name }) : greeting, date: formatDate(localDate(now, site.site.timezone), site.site.locale) };
 }
 

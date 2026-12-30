@@ -1,170 +1,146 @@
-// Staff sign-in: with Google, the shared access code, or a PIN, whichever
-// the site turned on. Shown full screen, outside the site's own frame, with
-// the business's sign beside it.
-import { useState } from "react";
+// Staff sign-in: with Google, and no other way. Shown full screen, outside
+// the site's own frame, with the business's sign beside it.
+import { useEffect, useRef, type RefObject } from "react";
 import { Form, redirect, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import {
-  formChecked,
-  formText,
-  getStaff,
-  getTueely,
-  safeNext,
-  signInForDevelopment,
-  signInOptions,
-  signInWithCode,
-  signInWithPin,
-  type SignInProblem,
-} from "../../server/index.js";
-import { readLook } from "../../core/index.js";
-import { Button, buttonClass, Checkbox, Field, IconArrowLeft, IconUndo2, Input, Notice, Sign, STAFF_PAGE } from "../../ui/index.js";
+import { isEmailAddress, readLook, siteLogo } from "../../core/index.js";
+import { formText, getStaff, getTueely, isOpenSite, safeNext, signInOnOwnComputer, signInWay, staffSecrets } from "../../server/index.js";
+import { Button, buttonClass, Field, IconArrowLeft, IconButton, IconClose, Input, Notice, rememberStaff, Sign, SiteLogo, STAFF_PAGE } from "../../ui/index.js";
+import { wordsFor } from "../parts.js";
 
 export const handle = STAFF_PAGE;
 
-const PROBLEMS: readonly string[] = ["wrong", "wrongPin", "tooMany", "paused", "notSetUp", "notStaff", "expired", "failed", "signedOut"];
+const PROBLEMS: readonly string[] = ["tooMany", "notStaff", "paused", "expired", "failed", "signedOut"];
+/** Where anyone makes a Google account with the address they have. */
+const MAKE_ACCOUNT = "https://accounts.google.com/signup";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   const tueely = getTueely(context);
-  const { site } = tueely;
-  const url = new URL(request.url);
-  const next = safeNext(url.searchParams.get("next"), site.href("core.admin"));
+  const { site, db } = tueely;
+  const { searchParams } = new URL(request.url);
+  const next = safeNext(searchParams.get("next"), site.href("core.admin"));
   if (await getStaff(context, request)) throw redirect(next);
-  const options = signInOptions(tueely, request);
-  const error = url.searchParams.get("error");
-  const email = url.searchParams.get("email")?.slice(0, 254) ?? "";
-  const message =
-    error && PROBLEMS.includes(error) ? site.t(error === "signedOut" ? "core.signIn.signedOut" : `core.signIn.${error}`, { email }) : null;
+  const way = signInWay(tueely, request);
+  const secrets = staffSecrets(tueely.env);
+  // Without an owner nobody could let anyone in: ADMIN_EMAILS names the first.
+  const hasOwner = isOpenSite(tueely) || secrets.adminEmails.length > 0 || (await db.prepare("SELECT 1 AS found FROM core_staff WHERE role = 'owner' AND google_id IS NOT NULL LIMIT 1").first()) !== null;
+  const missing = way === "local" ? [] : [...(secrets.googleClientId ? [] : ["GOOGLE_CLIENT_ID"]), ...(secrets.googleClientSecret ? [] : ["GOOGLE_CLIENT_SECRET"]), ...(hasOwner ? [] : ["ADMIN_EMAILS"])];
+  // Anyone can write a link to this page, so of what's in it only an address is repeated.
+  const problem = searchParams.get("error") ?? "";
+  const email = searchParams.get("email") ?? "";
+  // Accounts used here before, to press instead of type. Only on a developer's own computer.
+  const before = way === "local" ? (await db.prepare("SELECT email, name FROM core_staff WHERE email IS NOT NULL ORDER BY last_seen_at DESC, email LIMIT 8").all<{ email: string; name: string }>()).results : [];
   return {
     siteName: site.site.name,
-    logo: readLook(await tueely.settings.get("core.look")).logo ?? site.site.logo ?? null,
+    logo: siteLogo(site.site, readLook(await tueely.settings.get("core.look"))),
     next,
-    options,
-    anyWay: options.google || options.code || options.pin || options.dev,
+    way,
     googleHref: `${site.href("core.google")}?next=${encodeURIComponent(next)}`,
-    message,
-    messageTone: error === "signedOut" ? ("success" as const) : ("danger" as const),
-    words: {
-      title: site.t("core.signIn.title"),
-      google: site.t("core.signIn.google"),
-      code: site.t("core.signIn.code"),
-      codeHint: site.t("core.signIn.codeHint"),
-      pin: site.t("core.signIn.pin"),
-      submit: site.t("core.signIn.submit"),
-      dev: site.t("core.signIn.dev"),
-      or: site.t("core.signIn.or"),
-      trust: site.t("core.signIn.trust"),
-      notSetUp: site.t("core.signIn.notSetUp"),
-      about: site.t("core.signIn.about"),
-      clear: site.t("core.signIn.clear"),
-      back: site.t("core.signIn.back"),
-    },
+    before,
+    message: PROBLEMS.includes(problem) && (email === "" || isEmailAddress(email)) ? site.t(`core.signIn.${problem}`, { email }) : null,
+    messageTone: problem === "signedOut" ? ("success" as const) : ("danger" as const),
+    about: site.t(isOpenSite(tueely) ? "core.signIn.testOpen" : site.env === "dev" ? "core.signIn.test" : "core.signIn.about"),
+    notSetUp: missing.length > 0 ? site.t("core.signIn.notSetUp", { missing: missing.join(", ") }) : null,
+    words: wordsFor(site.t, [
+      "core.signIn.title",
+      "core.signIn.google",
+      "core.signIn.address",
+      "core.signIn.makeAccount",
+      "core.signIn.back",
+      "core.signIn.local",
+      "core.signIn.localAbout",
+      "core.signIn.localEmail",
+      "core.signIn.localBefore",
+      "core.nav.close",
+    ]),
   };
 }
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => [
-  { title: loaderData ? `${loaderData.words.title} | ${loaderData.siteName}` : "Sign in" },
+  { title: loaderData ? `${loaderData.words["core.signIn.title"]} | ${loaderData.siteName}` : "Sign in" },
   { name: "robots", content: "noindex, nofollow" },
 ];
 
+/** Only for a developer's own computer. With Google, its own page does everything: see google.tsx. */
 export async function action({ context, request }: ActionFunctionArgs) {
   const { site } = getTueely(context);
   const form = await request.formData();
-  const next = safeNext(formText(form, "next", 500), site.href("core.admin"));
-  const intent = formText(form, "intent", 10);
-  const result =
-    intent === "code"
-      ? await signInWithCode(context, request, formText(form, "code", 200))
-      : intent === "pin"
-        ? await signInWithPin(context, request, formText(form, "pin", 20), { trust: formChecked(form, "trust") })
-        : intent === "dev"
-          ? await signInForDevelopment(context, request)
-          : ({ ok: false, problem: "wrong" } as const);
-  if (result.ok) throw redirect(next, { headers: result.headers });
-  return { intent, message: site.t(`core.signIn.${result.problem satisfies SignInProblem}`) };
+  const email = formText(form, "email", 254);
+  const result = await signInOnOwnComputer(context, request, email);
+  if (result.ok) throw redirect(safeNext(formText(form, "next", 500), site.href("core.admin")), { headers: result.headers });
+  return { message: site.t(`core.signIn.${result.problem}`, { email, missing: "" }) };
 }
 
 export default function SignIn() {
-  const { siteName, logo, next, options, anyWay, googleHref, message, messageTone, words } = useLoaderData<typeof loader>();
+  const { siteName, logo, way, googleHref, about, notSetUp, message, messageTone, words: w, ...data } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  const busy = useNavigation().state !== "idle";
+  const accounts = useRef<HTMLDialogElement>(null);
+  // Whoever sees this page isn't signed in, or not any more.
+  useEffect(() => rememberStaff(false), []);
+  // What it says is on the page, under the dialog.
+  useEffect(() => {
+    if (result) accounts.current?.close();
+  }, [result]);
+  const button = `${buttonClass("secondary", "lg")} w-full`;
 
   return (
     <main className="grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-1">
-      <div className="flex flex-col justify-between gap-12 bg-primary px-5 py-5 text-primary-foreground [--color-ring:var(--color-primary-foreground)] sm:px-8 lg:p-12">
+      <div className="flex flex-col justify-between gap-12 bg-sign px-5 py-5 text-sign-foreground [--color-ring:var(--color-sign-foreground)] sm:px-8 lg:p-12">
         <a href="/" className="type-label flex w-fit items-center gap-2 text-sm">
           <IconArrowLeft className="size-4" />
-          {words.back}
+          {w["core.signIn.back"]}
         </a>
         <div>
-          {logo ? <img src={logo} alt="" className="mb-8 hidden h-20 w-auto max-w-56 object-contain object-left lg:block" /> : null}
+          {logo ? (
+            <div className="mb-8 hidden lg:block">
+              <SiteLogo src={logo.src} style={logo.style} on="sign" className="h-20 max-w-72" />
+            </div>
+          ) : null}
           <Sign text={siteName} lines={{ phone: 1, wide: 1 }} tallest={0.5} raise className="lg:hidden" />
-          <Sign text={siteName} lines={{ phone: 1, wide: 3 }} tallest={1.1} raise className="hidden lg:block" />
+          {/* Under a logo there's less of the window left for it. */}
+          <Sign text={siteName} lines={{ phone: 1, wide: 3 }} tallest={logo ? 0.9 : 1.1} raise className="hidden lg:block" />
         </div>
       </div>
 
       <div className="flex items-start justify-center bg-background px-5 py-10 sm:px-8 lg:items-center">
         <div className="flex w-full max-w-sm flex-col gap-6">
           <header>
-            <h1 className="display-md">{words.title}</h1>
-            <p className="mt-2 leading-relaxed text-muted-foreground">{words.about}</p>
+            <h1 className="display-md">{w["core.signIn.title"]}</h1>
+            <p className="mt-2 leading-relaxed text-muted-foreground">{about}</p>
           </header>
 
           {result?.message ? <Notice tone="danger">{result.message}</Notice> : message ? <Notice tone={messageTone}>{message}</Notice> : null}
-          {anyWay ? null : <Notice>{words.notSetUp}</Notice>}
 
-          {options.google ? (
-            <a href={googleHref} className={`${buttonClass("secondary", "lg")} w-full`}>
-              <GoogleMark />
-              {words.google}
-            </a>
-          ) : null}
-
-          {options.code ? (
-            <>
-              {options.google ? <Divider word={words.or} /> : null}
-              <Form method="post" className="flex flex-col gap-4">
-                <input type="hidden" name="intent" value="code" />
-                <input type="hidden" name="next" value={next} />
-                <Field label={words.code} hint={words.codeHint}>
-                  {(ids) => <Input {...ids} name="code" type="password" autoComplete="current-password" required className="h-13!" />}
-                </Field>
-                <Button size="lg" disabled={busy}>
-                  {words.submit}
-                </Button>
-              </Form>
-            </>
-          ) : null}
-
-          {options.pin ? (
-            <>
-              {options.google || options.code ? <Divider word={words.or} /> : null}
-              <PinPad next={next} words={words} busy={busy} />
-            </>
-          ) : null}
-
-          {options.dev ? (
-            <Form method="post" className="border-t border-border pt-4">
-              <input type="hidden" name="intent" value="dev" />
-              <input type="hidden" name="next" value={next} />
-              <Button tone="ghost" className="w-full" disabled={busy}>
-                {words.dev}
-              </Button>
-            </Form>
-          ) : null}
+          {notSetUp ? (
+            <Notice>{notSetUp}</Notice>
+          ) : (
+            <div className="grid gap-4">
+              {way === "google" ? (
+                <a href={googleHref} className={button}>
+                  <GoogleMark />
+                  {w["core.signIn.google"]}
+                </a>
+              ) : (
+                <button type="button" onClick={() => accounts.current?.showModal()} className={button}>
+                  <GoogleMark />
+                  {w["core.signIn.google"]}
+                </button>
+              )}
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {w["core.signIn.address"]}{" "}
+                <a href={MAKE_ACCOUNT} target="_blank" rel="noopener noreferrer" className="font-semibold text-link underline underline-offset-4">
+                  {w["core.signIn.makeAccount"]}
+                </a>
+              </p>
+            </div>
+          )}
         </div>
       </div>
+      {way === "local" ? <OwnComputer dialog={accounts} {...data} words={w} /> : null}
     </main>
   );
 }
 
-function Divider({ word }: { word: string }) {
-  return (
-    <div className="flex items-center gap-4 text-sm text-muted-foreground">
-      <span className="h-px flex-1 bg-border" />
-      {word}
-      <span className="h-px flex-1 bg-border" />
-    </div>
-  );
-}
+type Data = Awaited<ReturnType<typeof loader>>;
 
 /** Google's own mark, in its own colours, as its sign-in guidelines ask. */
 function GoogleMark() {
@@ -178,50 +154,41 @@ function GoogleMark() {
   );
 }
 
-/** Big buttons for a touch screen, and the box still takes typing. */
-function PinPad({ next, words, busy }: { next: string; words: { pin: string; submit: string; trust: string; clear: string }; busy: boolean }) {
-  const [pin, setPin] = useState("");
-  const press = (digit: string) => setPin((current) => (current.length < 8 ? current + digit : current));
-  const key = "grid h-14 cursor-pointer place-items-center rounded-[min(var(--radius-control),0.875rem)] text-xl font-semibold transition-colors active:translate-y-px";
-  const digitKey = `${key} border border-border bg-card hover:border-muted-foreground/50 hover:bg-muted`;
+/** Stands in for Google's own page on a developer's computer: any address, and nobody checks. */
+function OwnComputer({ dialog, next, before, words: w }: { readonly dialog: RefObject<HTMLDialogElement | null>; readonly next: string; readonly before: Data["before"]; readonly words: Data["words"] }) {
+  const busy = useNavigation().state !== "idle";
   return (
-    <Form method="post" className="flex flex-col gap-4" onSubmit={() => setPin("")}>
-      <input type="hidden" name="intent" value="pin" />
-      <input type="hidden" name="next" value={next} />
-      <Field label={words.pin}>
-        {(ids) => (
-          <Input
-            {...ids}
-            name="pin"
-            type="password"
-            inputMode="numeric"
-            autoComplete="off"
-            pattern="[0-9]{4,8}"
-            maxLength={8}
-            required
-            value={pin}
-            onChange={(event) => setPin(event.target.value.replace(/\D/g, "").slice(0, 8))}
-            className="h-14! text-center text-2xl! tracking-[0.5em]"
-          />
-        )}
-      </Field>
-      <div className="grid grid-cols-3 gap-2">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
-          <button key={digit} type="button" onClick={() => press(digit)} className={digitKey}>
-            {digit}
-          </button>
-        ))}
-        <button type="button" onClick={() => setPin((current) => current.slice(0, -1))} aria-label={words.clear} className={`${key} text-muted-foreground hover:bg-muted`}>
-          <IconUndo2 className="size-6" />
-        </button>
-        <button type="button" onClick={() => press("0")} className={digitKey}>
-          0
-        </button>
-        <Button disabled={busy || pin.length < 4} className="h-14 text-base">
-          {words.submit}
-        </Button>
+    <dialog ref={dialog} aria-labelledby="own-computer" className="tueely-dialog m-auto w-[min(26rem,calc(100vw-2rem))] max-w-none rounded-[min(var(--radius-card),1rem)] bg-card p-6 text-foreground shadow-2xl">
+      <div className="flex items-start justify-between gap-4">
+        <h2 id="own-computer" className="text-lg font-bold">
+          {w["core.signIn.local"]}
+        </h2>
+        <IconButton aria-label={w["core.nav.close"]} onClick={() => dialog.current?.close()} className="-mr-2 -mt-2">
+          <IconClose className="size-5" />
+        </IconButton>
       </div>
-      <Checkbox name="trust" label={words.trust} />
-    </Form>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{w["core.signIn.localAbout"]}</p>
+      <Form method="post" className="mt-5 grid gap-4">
+        <input type="hidden" name="next" value={next} />
+        <Field label={w["core.signIn.localEmail"]}>{(ids) => <Input {...ids} name="email" type="email" autoComplete="email" autoFocus required maxLength={254} />}</Field>
+        <Button disabled={busy}>{w["core.signIn.title"]}</Button>
+      </Form>
+      {before.length > 0 ? (
+        <Form method="post" className="mt-6 border-t border-border pt-4">
+          <input type="hidden" name="next" value={next} />
+          <h3 className="mb-2 text-sm font-semibold">{w["core.signIn.localBefore"]}</h3>
+          <ul className="-mx-2">
+            {before.map((account) => (
+              <li key={account.email}>
+                <button name="email" value={account.email} disabled={busy} className="block w-full cursor-pointer truncate rounded-[0.625rem] px-2 py-2 text-left text-[0.9375rem] hover:bg-muted">
+                  {account.email}
+                  {account.name === account.email ? null : <span className="text-muted-foreground"> {account.name}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Form>
+      ) : null}
+    </dialog>
   );
 }

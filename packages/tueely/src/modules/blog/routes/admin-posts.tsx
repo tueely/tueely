@@ -2,7 +2,7 @@
 // published; editors see everyone's, starting with what's waiting for them.
 import { Form, Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, FilterTabs, wordsUnder } from "../../../admin/index.js";
-import { formatDate, localDate } from "../../../core/index.js";
+import { dateFormat, formatDate, localDate } from "../../../core/index.js";
 import { getTueely, requireStaff } from "../../../server/index.js";
 import { Badge, buttonClass, IconPlus, IconSearch, IconTag, Input, Photo } from "../../../ui/index.js";
 import { BLOG_VOCABULARY } from "../index.js";
@@ -18,17 +18,17 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const { searchParams } = new URL(request.url);
   const seesAll = staff.permissions.has("blog.edit") || staff.permissions.has("blog.publish");
   // Views this person has. Drafts are between a writer and the editors.
-  const views: readonly (PostState | "all" | "mine")[] = seesAll ? ["all", ...(staff.id ? (["mine"] as const) : []), ...POST_STATES] : ["mine", "published"];
+  const views: readonly (PostState | "all" | "mine")[] = seesAll ? ["all", "mine", ...POST_STATES] : ["mine", "published"];
   const asked = searchParams.get("view") as PostState | "all" | "mine" | null;
   const view = asked && views.includes(asked) ? asked : views[0]!;
   const search = (searchParams.get("q") ?? "").trim().slice(0, 100);
   const now = Date.now();
   const [posts, counts] = await Promise.all([
-    listAllPosts(db, { search, now, ...(view === "mine" ? { staffId: staff.id ?? "" } : view === "all" ? {} : { state: view }) }),
+    listAllPosts(db, { search, now, ...(view === "mine" ? { staffId: staff.id } : view === "all" ? {} : { state: view }) }),
     seesAll ? countPosts(db, now) : null,
   ]);
   const { locale, timezone } = site.site;
-  const when = (instant: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(instant));
+  const when = (instant: string) => dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(instant));
   const href = site.href("blog.admin");
   return {
     words: wordsUnder(site.t, BLOG_VOCABULARY, "blog.admin."),

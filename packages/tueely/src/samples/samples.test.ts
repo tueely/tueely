@@ -83,6 +83,26 @@ describe("sample content", () => {
     for (const code of codes) expect([...code].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10).toBe(0);
   });
 
+  // Every new site starts from this, so it has to suit whoever opens it.
+  it("serves no alcohol and no pork, plays no music, and keeps nobody's holidays", () => {
+    const off = [
+      /\b(?:alcohol\w*|liquors?|liqueurs?|wines?|winer(?:y|ies)|beers?|brewer(?:y|ies)|ciders?|ales?|lagers?|cocktails?|negronis?|spritz|vermouth|prosecco|champagne|sangria|gin|rum|vodka|tequila|mezcal|whisk(?:e)?y|bourbon|brandy|limoncello|amaro|grappa|barolo|chianti|pinot|merlot|bartenders?|sommeliers?|corkage|pubs?)\b/gi,
+      /\b(?:pork|ham|bacon|prosciutto|pancetta|guanciale|salam[ei]|pepperoni|sausages?|chorizo|nduja|mortadella|lard|porchetta|carbonara|amatriciana)\b/gi,
+      /\b(?:music\w*|songs?|jazz|piano|guitars?|violins?|drums?|choirs?|concerts?|orchestras?|singers?|singing|karaoke|vinyl|acoustic|open mic)\b/gi,
+      /\b(?:christmas\w*|xmas|easter|halloween|valentine\w*|thanksgiving|new year\w*|diwali|hanukkah|santa|carols?|birthdays?|horoscopes?|lotter(?:y|ies)|raffles?|casinos?|gambl\w*|theatres?|cinemas?|danc(?:e|es|ing))\b/gi,
+    ];
+    const written = moments.map((now) => sampleSql(everything, { now })).join("\n");
+    expect(off.flatMap((words) => written.match(words) ?? [])).toEqual([]);
+  });
+
+  // A photo of somebody needs their yes, and dates sooner than a photo of a room.
+  it("shows no people and no animals in its photos", () => {
+    const written = moments.flatMap((now) => sampleTables(everything, now).flatMap(({ rows }) => rows)).map((row) => JSON.stringify(row)).join("\n");
+    const alts = [...written.matchAll(/"(?:alt|image_alt|photoAlt)":"([^"]*)"/g), ...written.matchAll(/!\[([^\]]*)\]/g)].map((match) => match[1]!.replace(/\$\d+ a person/, ""));
+    expect(alts.length).toBeGreaterThan(40);
+    expect(alts.filter((alt) => /\b(?:people|persons?|m[ae]n|wom[ae]n|child(?:ren)?|kids?|cooks?|chefs?|bakers?|hands?|faces?|dogs?|cats?|birds?|owls?|horses?)\b/i.test(alt))).toEqual([]);
+  });
+
   it("only writes to the tables of modules the site has", () => {
     const small = site(createModules(["catalog", "gallery"]));
     const { sqlite } = testDatabase("catalog", "gallery");
@@ -112,6 +132,14 @@ describe("fitting the sample to a site", () => {
     const home = readHome(JSON.parse(rows<{ value: string }>(sqlite, "SELECT value FROM core_settings WHERE key = 'website.home'")[0]!.value));
     expect(home.hero.photo).toBe("/photos/oven.webp");
     expect(home.story).toMatchObject({ photos: [], link: { href: "/about" } });
+  });
+
+  it("uses a photo whose name says its size, in a field and in a text", () => {
+    const { sql } = fill({ ...base, preset: restaurant(), modules: createModules(["blog"]) }, new Set(["/photos/loaf-880x880.webp", "/photos/oven-1800x1125.webp", "/photos/dough.webp"]));
+    expect([...new Set(sql.match(/\/photos\/[\w-]+\.webp/g))].sort()).toEqual(["/photos/dough.webp", "/photos/loaf-880x880.webp", "/photos/oven-1800x1125.webp"]);
+    // Of the two side by side, the one there's a file for.
+    expect(sql).toContain('](/photos/oven-1800x1125.webp "Second forty of ninety.")');
+    expect(sql).not.toContain("patterned plate");
   });
 
   it("links to the site's own addresses, and not to pages it doesn't have", () => {

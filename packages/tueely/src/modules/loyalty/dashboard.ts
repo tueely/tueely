@@ -1,5 +1,5 @@
 // How the reward cards are doing, for the admin's home page.
-import { changeSince, type DashboardContext, type DashboardPart } from "../../core/index.js";
+import { changeSince, numberFormat, type DashboardContext, type DashboardPart } from "../../core/index.js";
 
 export async function loyaltyDashboard({ db, site, now }: DashboardContext): Promise<DashboardPart> {
   const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
@@ -17,7 +17,7 @@ export async function loyaltyDashboard({ db, site, now }: DashboardContext): Pro
     figures: [
       {
         label: site.t("loyalty.admin.stamped"),
-        value: new Intl.NumberFormat(site.site.locale).format(row.week),
+        value: numberFormat(site.site.locale).format(row.week),
         note: site.t("loyalty.admin.cards", { count: row.cards }),
         ...(change ? { change } : {}),
         href: site.href("loyalty.admin"),

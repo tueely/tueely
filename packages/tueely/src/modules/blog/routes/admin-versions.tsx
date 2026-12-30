@@ -1,5 +1,6 @@
 // How a post read before each change. Look at one, and bring it back.
 import { Link, redirect, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { dateFormat } from "../../../core/index.js";
 import { ActionButton, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, wordsUnder } from "../../../admin/index.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
 import { Markdown } from "../../../ui/index.js";
@@ -16,7 +17,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   if (!post) throw new Response(site.t("blog.problem.notFound"), { status: 404 });
   const powers = postPowers(staff, post);
   if (!powers.edit && !powers.publish) throw new Response(site.t("blog.problem.notAllowed"), { status: 403 });
-  const when = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+  const when = dateFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
   const href = site.href("blog.adminVersions", { id });
   const asked = new URL(request.url).searchParams.get("version");
   const shown = versions.find((version) => version.id === asked) ?? null;

@@ -3,7 +3,7 @@
 // payment method.
 import { Form, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, adminTable, BarList, ColumnChart, EmptyState, Figures, FilterTabs, wordsFor } from "../../../admin/index.js";
-import { changeSince, isLocalDate, localDate, scaleSteps, type DashboardFigure } from "../../../core/index.js";
+import { changeSince, dateFormat, isLocalDate, localDate, numberFormat, scaleSteps, type DashboardFigure } from "../../../core/index.js";
 import { getTueely, requireStaff } from "../../../server/index.js";
 import { Button, Field, formatPrice, Input } from "../../../ui/index.js";
 import { orderCount, salesChart } from "../dashboard.js";
@@ -50,8 +50,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const day = requested && isLocalDate(requested) && requested <= today ? requested : today;
   const [figures, cash, config] = await Promise.all([salesFigures(db, timezone, length), cashUp(db, timezone, day), orderingConfig(tueely)]);
   const method = (name: string) => (name === "mobile" ? config.mobileMoneyName : t(`ordering.method.${name}`));
-  const hour = new Intl.DateTimeFormat(locale, { hour: "numeric", timeZone: "UTC" });
-  const percent = new Intl.NumberFormat(locale, { style: "percent" });
+  const hour = dateFormat(locale, { hour: "numeric", timeZone: "UTC" });
+  const percent = numberFormat(locale, { style: "percent" });
   const change = changeSince(figures.last7.salesMinor, figures.previous7.salesMinor, (by) => t("ordering.sales.vsPrevious", { change: by }));
   const tiles: DashboardFigure[] = [
     { label: t("ordering.sales.salesToday"), value: money(figures.today.salesMinor), note: orderCount(site, figures.today.orders) },
@@ -84,7 +84,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
               scale: scaleSteps(Math.max(...figures.byHour)).map((value) => ({ value, text: String(value) })),
             },
             top: figures.topItems.map((item) => ({ id: item.name, label: item.name, value: item.quantity, text: t("ordering.sales.sold", { count: item.quantity }), note: formatPrice(item.salesMinor, currency, locale, { whole: true }) })),
-            how: (["pickup", "delivery", "counter"] as const).filter((key) => figures.byFulfillment[key] > 0).map((key) => share(key, t(`ordering.fulfillment.${key}`), figures.byFulfillment[key])),
+            how: (["pickup", "delivery", "shipping", "counter"] as const).filter((key) => figures.byFulfillment[key] > 0).map((key) => share(key, t(`ordering.fulfillment.${key}`), figures.byFulfillment[key])),
             // Pickup and delivery together: "Card, online", "In person", "At the till".
             paid: (["card", "in_store", "counter"] as const)
               .filter((key) => figures.byPayment[key] > 0)

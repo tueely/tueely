@@ -2,16 +2,15 @@
  * "Sign in with Google", with the authorization code flow and PKCE. The
  * site sends the browser to Google; Google sends it back with a code; the
  * Worker swaps the code for an ID token straight from Google's token
- * endpoint, over HTTPS, and reads the verified email from it.
+ * endpoint, over HTTPS, and reads whose account it is from that.
  *
  * What the round trip needs to remember (state, nonce, PKCE verifier, where
- * to go after) is in a short-lived cookie signed with SESSION_SECRET.
+ * to go after) is in a short-lived cookie that only this site can set.
  */
 import type { RouterContextProvider } from "react-router";
 import { getTueely } from "./context.js";
-import { base64url, fromBase64url, hmac, randomToken, safeEqual } from "./crypto.js";
-import { clientIp, isLimited, recordAttempt } from "./rate-limit.js";
-import { safeNext, signInOptions, signInWithEmail, staffSecrets, type SignInResult } from "./staff.js";
+import { base64url, fromBase64url, randomToken, safeEqual } from "./crypto.js";
+import { cookieName, isTooMany, readCookie, safeNext, secureFlag, signInWay, signInWithGoogleAccount, staffSecrets, type GoogleAccount, type SignInProblem } from "./staff.js";
 
 const COOKIE = "tueely_google";
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -36,8 +35,8 @@ function callbackUrl(request: Request): string {
 /** Sends the browser to Google. Returns null when Google sign-in isn't set up. */
 export async function startGoogleSignIn(context: Readonly<RouterContextProvider>, request: Request, next: string | null): Promise<Response | null> {
   const tueely = getTueely(context);
-  const secrets = staffSecrets(tueely.env);
-  if (!signInOptions(tueely, request).google || !secrets.sessionSecret || !secrets.googleClientId) return null;
+  const { googleClientId } = staffSecrets(tueely.env);
+  if (signInWay(tueely, request) !== "google" || !googleClientId) return null;
   const pending: Pending = {
     state: randomToken(16),
     nonce: randomToken(16),
@@ -48,86 +47,78 @@ export async function startGoogleSignIn(context: Readonly<RouterContextProvider>
   const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pending.verifier))));
   const url = new URL(AUTHORIZE);
   url.search = new URLSearchParams({
-    client_id: secrets.googleClientId,
+    client_id: googleClientId,
     redirect_uri: callbackUrl(request),
     response_type: "code",
-    scope: "openid email profile",
+    scope: "openid email",
     state: pending.state,
     nonce: pending.nonce,
     code_challenge: challenge,
     code_challenge_method: "S256",
     prompt: "select_account",
   }).toString();
-  const payload = base64url(new TextEncoder().encode(JSON.stringify(pending)));
-  const signature = await hmac(secrets.sessionSecret, `google:${payload}`);
-  const path = new URL(request.url).pathname;
-  return new Response(null, {
-    status: 302,
-    headers: {
-      Location: url.toString(),
-      "Set-Cookie": `${COOKIE}=${payload}.${signature}; Path=${path}; Max-Age=${MAX_AGE}; HttpOnly; SameSite=Lax${secure(request)}`,
-    },
-  });
+  const value = base64url(new TextEncoder().encode(JSON.stringify(pending)));
+  return new Response(null, { status: 302, headers: { Location: url.toString(), "Set-Cookie": cookie(request, value, MAX_AGE) } });
 }
 
-export type GoogleResult = (SignInResult & { readonly next: string }) | { readonly ok: false; readonly problem: "expired" | "failed" | "notStaff" | "tooMany" | "notSetUp"; readonly email?: string; readonly next: string };
+export type GoogleResult =
+  | { readonly ok: true; readonly headers: Headers; readonly next: string }
+  | { readonly ok: false; readonly problem: SignInProblem | "expired" | "failed"; readonly email?: string; readonly next: string };
 
 /** Finishes the round trip when Google sends the browser back with ?code= and ?state=. */
 export async function finishGoogleSignIn(context: Readonly<RouterContextProvider>, request: Request): Promise<GoogleResult> {
   const tueely = getTueely(context);
-  const secrets = staffSecrets(tueely.env);
+  const { googleClientId, googleClientSecret } = staffSecrets(tueely.env);
   const fallback = tueely.site.href("core.admin");
-  if (!signInOptions(tueely, request).google || !secrets.sessionSecret || !secrets.googleClientId || !secrets.googleClientSecret) {
-    return { ok: false, problem: "notSetUp", next: fallback };
-  }
-  const ip = clientIp(request);
-  if (await isLimited(tueely.db, { bucket: "core.signIn", key: ip, limit: 10, windowMinutes: 15 })) return { ok: false, problem: "tooMany", next: fallback };
+  if (!googleClientId || !googleClientSecret) return { ok: false, problem: "notSetUp", next: fallback };
+  if (await isTooMany(tueely, request)) return { ok: false, problem: "tooMany", next: fallback };
 
-  const pending = await readPending(request, secrets.sessionSecret);
-  const url = new URL(request.url);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
+  const pending = readPending(request);
+  const { searchParams } = new URL(request.url);
+  const code = searchParams.get("code");
+  const state = searchParams.get("state");
   if (!pending || Date.now() - pending.at > MAX_AGE * 1000 || !state || !safeEqual(state, pending.state)) {
     return { ok: false, problem: "expired", next: fallback };
   }
-  if (!code) return { ok: false, problem: "failed", next: pending.next };
+  const next = safeNext(pending.next, fallback);
+  if (!code) return { ok: false, problem: "failed", next };
 
   const response = await fetch(TOKEN, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: secrets.googleClientId,
-      client_secret: secrets.googleClientSecret,
+      client_id: googleClientId,
+      client_secret: googleClientSecret,
       redirect_uri: callbackUrl(request),
       grant_type: "authorization_code",
       code_verifier: pending.verifier,
     }),
   });
-  if (!response.ok) return { ok: false, problem: "failed", next: pending.next };
-  const tokens = (await response.json()) as { id_token?: unknown };
-  const email = typeof tokens.id_token === "string" ? verifiedEmail(tokens.id_token, secrets.googleClientId, pending.nonce) : null;
-  if (!email) {
-    await recordAttempt(tueely.db, { bucket: "core.signIn", key: ip });
-    return { ok: false, problem: "failed", next: pending.next };
+  const tokens = response.ok ? ((await response.json()) as { id_token?: unknown }) : {};
+  const account = typeof tokens.id_token === "string" ? googleAccount(tokens.id_token, googleClientId, pending.nonce) : null;
+  if (!account) {
+    if (!response.ok) console.error(`Google didn't take the sign-in's code (${response.status}): check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, and that ${callbackUrl(request)} is one of the client's redirect addresses.`);
+    await isTooMany(tueely, request, { add: true });
+    return { ok: false, problem: "failed", next };
   }
-  const result = await signInWithEmail(tueely, request, email);
+  const result = await signInWithGoogleAccount(tueely, request, account);
   if (!result.ok) {
-    await recordAttempt(tueely.db, { bucket: "core.signIn", key: ip });
-    return { ok: false, problem: "notStaff", email, next: pending.next };
+    await isTooMany(tueely, request, { add: true });
+    return { ok: false, problem: result.problem, email: account.email, next };
   }
-  result.headers.append("Set-Cookie", `${COOKIE}=; Path=${url.pathname}; Max-Age=0; HttpOnly; SameSite=Lax${secure(request)}`);
-  return { ...result, next: pending.next };
+  result.headers.append("Set-Cookie", cookie(request, "", 0));
+  return { ok: true, headers: result.headers, next };
 }
 
 /**
- * The email in an ID token that came straight from Google's token endpoint
+ * The account in an ID token that came straight from Google's token endpoint
  * over HTTPS, which OpenID Connect allows in place of checking its
  * signature. Its claims are still checked: who issued it, for which app,
  * that it's current, that it answers this sign-in, and that Google
- * verified the email.
+ * verified the address.
  */
-export function verifiedEmail(idToken: string, clientId: string, nonce: string, now = Date.now()): string | null {
+export function googleAccount(idToken: string, clientId: string, nonce: string, now = Date.now()): GoogleAccount | null {
   const payload = idToken.split(".")[1];
   if (!payload) return null;
   let claims: Record<string, unknown>;
@@ -142,25 +133,23 @@ export function verifiedEmail(idToken: string, clientId: string, nonce: string, 
   if (typeof claims.exp !== "number" || claims.exp * 1000 < now) return null;
   if (claims.nonce !== nonce) return null;
   if (claims.email_verified !== true && claims.email_verified !== "true") return null;
-  return typeof claims.email === "string" ? claims.email.toLowerCase() : null;
+  if (typeof claims.sub !== "string" || !claims.sub || typeof claims.email !== "string") return null;
+  return { id: claims.sub, email: claims.email.toLowerCase() };
 }
 
-async function readPending(request: Request, secret: string): Promise<Pending | null> {
-  const cookie = (request.headers.get("Cookie") ?? "")
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(`${COOKIE}=`));
-  const value = cookie?.slice(COOKIE.length + 1) ?? "";
-  const [payload, signature] = value.split(".");
-  if (!payload || !signature || !safeEqual(signature, await hmac(secret, `google:${payload}`))) return null;
+function readPending(request: Request): Pending | null {
+  const value = readCookie(request, cookieName(request, COOKIE));
+  if (!value) return null;
   try {
-    return JSON.parse(new TextDecoder().decode(fromBase64url(payload))) as Pending;
+    const pending = JSON.parse(new TextDecoder().decode(fromBase64url(value))) as Partial<Pending> | null;
+    const { state, nonce, verifier, next, at } = pending ?? {};
+    if (typeof state !== "string" || typeof nonce !== "string" || typeof verifier !== "string" || typeof next !== "string" || typeof at !== "number") return null;
+    return { state, nonce, verifier, next, at };
   } catch {
     return null;
   }
 }
 
-function secure(request: Request): string {
-  return new URL(request.url).protocol === "https:" ? "; Secure" : "";
+function cookie(request: Request, value: string, seconds: number): string {
+  return `${cookieName(request, COOKIE)}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${secureFlag(request)}`;
 }
-

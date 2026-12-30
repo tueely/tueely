@@ -28,15 +28,21 @@ export function sqlContains(column: string, words = "?"): string {
 /**
  * An address for a row, made from its name: "pizza-night", or
  * "pizza-night-2" when another row has that one. `otherwise` is used when
- * the name has no letters or digits to make one from.
+ * the name has no letters or digits to make one from. `within` is for rows
+ * whose address starts with another's: only that one's have to differ.
  */
-export async function freeSlug(db: Database, table: string, text: string, { id, otherwise, taken = [] }: { readonly id?: string | null; readonly otherwise: string; readonly taken?: Iterable<string> }): Promise<string> {
-  known(table);
+export async function freeSlug(
+  db: Database,
+  table: string,
+  text: string,
+  { id, otherwise, taken = [], within }: { readonly id?: string | null; readonly otherwise: string; readonly taken?: Iterable<string>; readonly within?: { readonly column: string; readonly value: string } },
+): Promise<string> {
+  known(table, ...(within ? [within.column] : []));
   const wanted = slugify(text) || otherwise;
   // The full stop comes right after the hyphen, so what starts with "x-" is from "x-" up to "x.". D1 wouldn't take a long title with LIKE.
   const { results } = await db
-    .prepare(`SELECT slug FROM ${table} WHERE id != ? AND (slug = ? OR (slug >= ? || '-' AND slug < ? || '.'))`)
-    .bind(id ?? "", wanted, wanted, wanted)
+    .prepare(`SELECT slug FROM ${table} WHERE id != ? AND (slug = ? OR (slug >= ? || '-' AND slug < ? || '.'))${within ? ` AND ${within.column} = ?` : ""}`)
+    .bind(id ?? "", wanted, wanted, wanted, ...(within ? [within.value] : []))
     .all<{ slug: string }>();
   const used = new Set([...taken, ...results.map((row) => row.slug)]);
   if (!used.has(wanted)) return wanted;
@@ -64,4 +70,19 @@ export async function moveRow(db: Database, table: string, id: string, direction
   [ids[at], ids[to]] = [ids[to]!, ids[at]!];
   // Number them all again, so ties sort themselves out.
   await db.batch(ids.map((entry, index) => db.prepare(`UPDATE ${table} SET position = ? WHERE id = ?`).bind(index + 1, entry)));
+}
+
+/**
+ * Puts a row where another one is, and moves those between them along. For a
+ * list that shows only some of the table: one place up in it can be several
+ * in the whole.
+ */
+export async function placeRow(db: Database, table: string, id: string, at: string, { tie }: { readonly tie: string }): Promise<void> {
+  known(table, tie);
+  const { results } = await db.prepare(`SELECT id FROM ${table} ORDER BY position, ${tie}`).all<{ id: string }>();
+  const ids = results.map((row) => row.id);
+  const [from, to] = [ids.indexOf(id), ids.indexOf(at)];
+  if (from < 0 || to < 0 || from === to) return;
+  const placed = ids.toSpliced(from, 1).toSpliced(to, 0, id);
+  await db.batch(placed.map((entry, index) => db.prepare(`UPDATE ${table} SET position = ? WHERE id = ?`).bind(index + 1, entry)));
 }

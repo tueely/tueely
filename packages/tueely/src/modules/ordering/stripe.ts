@@ -1,13 +1,14 @@
 // Stripe, over its REST API with fetch: no SDK, so it runs on Workers.
 // Customers pay on Stripe's own Checkout page; a webhook confirms it.
 // The keys are secrets: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.
+import { siteEnv } from "../../core/index.js";
 import { hmac, safeEqual } from "../../server/index.js";
 
 const API = "https://api.stripe.com/v1";
 const VERSION = "2024-06-20";
 
 export interface StripeKeys {
-  /** sk_live_… or sk_test_…, or a restricted rk_ key. null when not set. */
+  /** sk_live_… or sk_test_…, or a restricted rk_ key. null when not set, and for a live one on the test site: nobody pays for real there. */
   readonly secretKey: string | null;
   readonly webhookSecret: string | null;
   /** Test keys: orders are marked as tests and left out of sales. */
@@ -15,7 +16,8 @@ export interface StripeKeys {
 }
 
 export function stripeKeys(env: Readonly<Record<string, unknown>>): StripeKeys {
-  const secret = typeof env.STRIPE_SECRET_KEY === "string" && /^(sk|rk)_(live|test)_\w{10,}$/.test(env.STRIPE_SECRET_KEY) ? env.STRIPE_SECRET_KEY : null;
+  const takes = siteEnv(env) === "dev" ? /^(sk|rk)_test_\w{10,}$/ : /^(sk|rk)_(live|test)_\w{10,}$/;
+  const secret = typeof env.STRIPE_SECRET_KEY === "string" && takes.test(env.STRIPE_SECRET_KEY) ? env.STRIPE_SECRET_KEY : null;
   const webhook = typeof env.STRIPE_WEBHOOK_SECRET === "string" && env.STRIPE_WEBHOOK_SECRET.startsWith("whsec_") ? env.STRIPE_WEBHOOK_SECRET : null;
   return { secretKey: secret, webhookSecret: webhook, isTest: secret !== null && secret.includes("_test_") };
 }

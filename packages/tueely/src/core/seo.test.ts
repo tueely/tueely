@@ -96,6 +96,13 @@ describe("pageMetaTags", () => {
 });
 
 describe("businessStructuredData", () => {
+  it("gives a phone number written the local way its country's code", () => {
+    const phone = (written: string) => businessStructuredData(site({ locale: "en-CA", contact: { phone: written } }), "https://demo.example").telephone;
+    expect(phone("(416) 555-0123")).toBe("+14165550123");
+    expect(phone("+44 20 7946 0958")).toBe("+44 20 7946 0958");
+    expect(phone("Ask at the bar")).toBe("Ask at the bar");
+  });
+
   it("describes the business as schema.org sees it", () => {
     const data = businessStructuredData(
       site({
@@ -159,6 +166,10 @@ describe("sitemap.xml and robots.txt", () => {
 
   it("lets every crawler in and points to the sitemap", () => {
     expect(robotsTxt("https://demo.example")).toBe("User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n");
+  });
+
+  it("lets them in, but points them nowhere, on a site they shouldn't show", () => {
+    expect(robotsTxt("https://demo.example", false)).toBe("User-agent: *\nAllow: /\n");
   });
 });
 

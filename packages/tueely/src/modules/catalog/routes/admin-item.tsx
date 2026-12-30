@@ -1,12 +1,15 @@
 // One item in the admin: everything about it, and its choices. /admin/catalog/item/new adds one.
+import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, PhotoField, SaveBar, UnsavedGuard, wordsFor } from "../../../admin/index.js";
+import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, fillWords, JsonField, newRowId, PhotoField, RowsEditor, SaveBar, stay, UnsavedGuard, wordsFor } from "../../../admin/index.js";
 import { currencyDigits } from "../../../core/index.js";
-import { formInteger, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
-import { buttonClass, Field, IconChevronDown, IconExternalLink, Input, Select, Switch, TextArea } from "../../../ui/index.js";
+import { formInteger, getTueely, logActivity, photoProblem, readImageField, requireStaff, staffPicture } from "../../../server/index.js";
+import { Button, buttonClass, Field, formatPrice, IconChevronDown, IconExternalLink, IconPlus, Input, PictureButton, Select, Switch, TextArea } from "../../../ui/index.js";
 import { editorGroups, formChecked, formOptional, formText, optionalCount, optionalMoney, readOptionGroups, readTags } from "../admin-form.js";
 import type { CatalogOptions } from "../index.js";
 import { OptionGroupsEditor } from "../option-groups-editor.js";
+import { usesPrices } from "../prices.js";
+import { hasHalfSeller, MOST_SELLERS, readSellers, type Seller } from "../sellers.js";
 import { deleteItem, getItemForAdmin, listCategoriesForAdmin, nextPosition, saveItem, type AdminItem } from "../server.js";
 
 const WORDS = [
@@ -54,6 +57,11 @@ const WORDS = [
   "catalog.field.lowStockAtHint",
   "catalog.field.maxPerOrder",
   "catalog.field.bin",
+  "catalog.sellers.title",
+  "catalog.sellers.about",
+  "catalog.sellers.name",
+  "catalog.sellers.url",
+  "catalog.sellers.add",
   "catalog.options.title",
   "catalog.options.hint",
   "catalog.options.group",
@@ -76,37 +84,53 @@ async function load(context: LoaderFunctionArgs["context"], request: Request, id
   const staff = await requireStaff(context, request, "catalog.edit");
   const { site, db } = getTueely(context);
   const options = (site.modules.find((mod) => mod.name === "catalog")?.options ?? {}) as CatalogOptions;
+  const hasPrices = await usesPrices(getTueely(context));
   const found = id && id !== "new" ? await getItemForAdmin(db, id) : null;
   if (id !== "new" && !found) throw new Response(site.t("catalog.admin.notFound"), { status: 404 });
-  return { staff, site, db, options, found, canSeeCosts: options.stock === true && staff.permissions.has("catalog.costs") };
+  return { staff, site, db, options, found, hasPrices, isSold: site.has("ordering"), canSeeCosts: options.stock === true && staff.permissions.has("catalog.costs") };
 }
 
 export async function loader({ context, request, params }: LoaderFunctionArgs) {
-  const { site, db, options, found, canSeeCosts } = await load(context, request, params.id);
-  const { currency } = site.site;
+  const { staff, site, db, options, found, hasPrices, isSold, canSeeCosts } = await load(context, request, params.id);
+  const { currency, locale } = site.site;
   const digits = currencyDigits(currency);
   const amount = (minor: number | null | undefined) => (minor === null || minor === undefined ? "" : (minor / 10 ** digits).toFixed(digits));
   const categories = await listCategoriesForAdmin(db);
   const item = found?.item ?? null;
+  const menu = site.href("catalog.index");
+  const see = item?.slug && item.isVisible && site.hasRoute("catalog.item") ? site.href("catalog.item", { item: item.slug }) : null;
   return {
     isNew: !item,
     item: item ? { ...item, price: amount(item.priceMinor), wasPrice: amount(item.wasPriceMinor), cost: canSeeCosts ? amount(item.costMinor) : "" } : null,
     groups: editorGroups(found?.groups ?? [], currency),
     categories: categories.map((category) => ({ id: category.id, name: category.name })),
     options: { stock: options.stock === true, barcodes: options.barcodes === true, pages: options.pages === true },
+    hasPrices,
+    isSold,
     canSeeCosts,
     // The count itself changes on the stock page, where every change is kept.
     stockNow: item && item.stockCount !== null ? site.t("catalog.field.stockNow", { count: item.stockCount }) : null,
     saved: new URL(request.url).searchParams.get("saved") === "1",
     currency,
-    see: item?.slug && item.isVisible && site.hasRoute("catalog.item") ? site.href("catalog.item", { item: item.slug }) : null,
+    see,
+    // Without a page of its own, people find it on the menu.
+    picture:
+      item &&
+      (await staffPicture(context, request, staff, {
+        path: see ?? menu,
+        list: see ? menu : null,
+        title: item.name,
+        line: [item.brand, hasPrices ? [formatPrice(item.priceMinor, currency, locale), item.unitLabel].filter(Boolean).join(" ") : null].filter(Boolean).join(", "),
+        text: item.description,
+        photos: [item.imageUrl],
+      })),
     back: site.href("catalog.admin"),
     words: wordsFor(site.t, WORDS),
   };
 }
 
 export async function action({ context, request, params }: ActionFunctionArgs) {
-  const { staff, site, db, options, found, canSeeCosts } = await load(context, request, params.id);
+  const { staff, site, db, options, found, hasPrices, isSold, canSeeCosts } = await load(context, request, params.id);
   const tueely = getTueely(context);
   const { currency } = site.site;
   const form = await request.formData();
@@ -122,12 +146,13 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
   if (!image.ok) return { ok: false as const, message: photoProblem(tueely, image.problem), field: "photo" };
   const groups = readOptionGroups(formText(form, "groups", 50_000), currency);
   const tags = readTags(formText(form, "tags", 500));
-  const price = optionalMoney(form, "price", currency);
-  const wasPrice = optionalMoney(form, "wasPrice", currency);
+  // What a site doesn't ask for stays as it was, for when it does.
+  const price = hasPrices ? optionalMoney(form, "price", currency) : (found?.item.priceMinor ?? 0);
+  const wasPrice = hasPrices ? optionalMoney(form, "wasPrice", currency) : (found?.item.wasPriceMinor ?? null);
   const cost = canSeeCosts ? optionalMoney(form, "cost", currency) : (found?.item.costMinor ?? null);
   const startingStock = optionalCount(form, "startingStock");
   const lowStockAt = optionalCount(form, "lowStockAt");
-  const maxPerOrder = optionalCount(form, "maxPerOrder");
+  const maxPerOrder = isSold ? optionalCount(form, "maxPerOrder") : (found?.item.maxPerOrder ?? null);
   const categoryId = formText(form, "categoryId", 40) || null;
   // A new item goes at the end of its category unless a place is given.
   const position = formInteger(form, "position") ?? found?.item.position ?? (await nextPosition(db, { category: categoryId }));
@@ -140,6 +165,8 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
   if (maxPerOrder === undefined || maxPerOrder === 0) return problem("catalog.admin.badCount", "maxPerOrder");
   if (!tags) return problem("catalog.admin.badTags", "tags");
   if (!groups) return problem("catalog.admin.badChoices");
+  const sellers = formText(form, "sellers", 10_000);
+  if (options.pages && hasHalfSeller(sellers)) return problem("catalog.sellers.bad");
 
   const keep = (key: keyof AdminItem) => (found ? found.item[key] : null);
   const result = await saveItem(
@@ -154,7 +181,7 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
       costMinor: cost,
       imageUrl: image.url,
       brand: formOptional(form, "brand", 80),
-      unitLabel: formOptional(form, "unitLabel", 40),
+      unitLabel: hasPrices ? formOptional(form, "unitLabel", 40) : (keep("unitLabel") as string | null),
       sku: formOptional(form, "sku", 60),
       barcode: options.barcodes ? formOptional(form, "barcode", 60) : (keep("barcode") as string | null),
       slug: options.pages ? formOptional(form, "slug", 80) : (keep("slug") as string | null),
@@ -163,13 +190,14 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
       isVisible: formChecked(form, "isVisible"),
       isFeatured: formChecked(form, "isFeatured"),
       isSoldOut: formChecked(form, "isSoldOut"),
-      isOrderable: formChecked(form, "isOrderable"),
+      isOrderable: isSold ? formChecked(form, "isOrderable") : (found?.item.isOrderable ?? true),
       isArchived: formChecked(form, "isArchived"),
       trackStock: options.stock ? formChecked(form, "trackStock") : found?.item.stockCount !== null && found?.item.stockCount !== undefined,
       startingStock,
       lowStockAt: options.stock ? lowStockAt : (keep("lowStockAt") as number | null),
       maxPerOrder,
       binLocation: options.stock ? formOptional(form, "binLocation", 60) : (keep("binLocation") as string | null),
+      ...(options.pages ? { sellers: readSellers(sellers) } : {}),
     },
     groups,
     { actor: staff.name },
@@ -184,7 +212,7 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
 const MORE = ["maxPerOrder", "sku", "barcode", "slug", "tags"];
 
 export default function AdminItemPage() {
-  const { isNew, item, groups, categories, options, stockNow, canSeeCosts, saved, currency, see, back, words: w } = useLoaderData<typeof loader>();
+  const { isNew, item, groups, categories, options, stockNow, hasPrices, isSold, canSeeCosts, saved, currency, see, picture, back, words: w } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
   const optional = (label: string) => `${label} (${w["core.admin.optional"]})`;
   const errorFor = (name: string) => (result && result.field === name ? { error: result.message } : {});
@@ -195,11 +223,16 @@ export default function AdminItemPage() {
       title={isNew ? w["catalog.admin.addItem"] : (item?.name ?? w["catalog.admin.editItem"])}
       back={{ href: back, label: w["catalog.admin.title"] }}
       actions={
-        see ? (
-          <a href={see} className={buttonClass("secondary", "sm")}>
-            <IconExternalLink className="size-4" />
-            {w["catalog.admin.see"]}
-          </a>
+        item ? (
+          <>
+            {see ? (
+              <a href={see} className={buttonClass("secondary", "sm")}>
+                <IconExternalLink className="size-4" />
+                {w["catalog.admin.see"]}
+              </a>
+            ) : null}
+            <PictureButton picture={picture} tone="secondary" size="sm" />
+          </>
         ) : undefined
       }
     >
@@ -215,12 +248,16 @@ export default function AdminItemPage() {
               <Field label={optional(w["catalog.field.description"])} className="sm:col-span-2">
                 {(ids) => <TextArea {...ids} name="description" defaultValue={item?.description ?? ""} maxLength={2000} rows={3} />}
               </Field>
-              <Field label={`${w["catalog.field.price"]} (${currency})`} {...errorFor("price")}>
-                {(ids) => <Input {...ids} name="price" inputMode="decimal" defaultValue={item?.price ?? ""} required className="type-figures" />}
-              </Field>
-              <Field label={optional(w["catalog.field.wasPrice"])} hint={w["catalog.field.wasPriceHint"]} {...errorFor("wasPrice")}>
-                {(ids) => <Input {...ids} name="wasPrice" inputMode="decimal" defaultValue={item?.wasPrice ?? ""} className="type-figures" />}
-              </Field>
+              {hasPrices ? (
+                <>
+                  <Field label={`${w["catalog.field.price"]} (${currency})`} {...errorFor("price")}>
+                    {(ids) => <Input {...ids} name="price" inputMode="decimal" defaultValue={item?.price ?? ""} required className="type-figures" />}
+                  </Field>
+                  <Field label={optional(w["catalog.field.wasPrice"])} hint={w["catalog.field.wasPriceHint"]} {...errorFor("wasPrice")}>
+                    {(ids) => <Input {...ids} name="wasPrice" inputMode="decimal" defaultValue={item?.wasPrice ?? ""} className="type-figures" />}
+                  </Field>
+                </>
+              ) : null}
               {canSeeCosts ? (
                 <Field label={optional(w["catalog.field.cost"])} hint={w["catalog.field.costHint"]} className="sm:col-span-2 sm:max-w-[calc(50%-0.625rem)]" {...errorFor("cost")}>
                   {(ids) => <Input {...ids} name="cost" inputMode="decimal" defaultValue={item?.cost ?? ""} className="type-figures" />}
@@ -237,7 +274,7 @@ export default function AdminItemPage() {
                 min: w["catalog.options.min"],
                 max: w["catalog.options.max"],
                 choice: w["catalog.options.choice"],
-                price: w["catalog.options.price"],
+                price: hasPrices ? w["catalog.options.price"] : null,
                 default: w["catalog.options.default"],
                 available: w["catalog.options.available"],
                 addGroup: w["catalog.options.addGroup"],
@@ -247,6 +284,8 @@ export default function AdminItemPage() {
               }}
             />
           </AdminSection>
+
+          {options.pages ? <SellersSection initial={item?.sellers ?? []} words={w} /> : null}
 
           <details key={result && result.field && MORE.includes(result.field) ? "open" : "closed"} open={Boolean(result?.field && MORE.includes(result.field))} className="group rounded-[min(var(--radius-card),1rem)] border border-border bg-card">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
@@ -258,9 +297,11 @@ export default function AdminItemPage() {
                 {(ids) => <Input {...ids} name="tags" defaultValue={item?.tags.join(", ") ?? ""} maxLength={500} />}
               </Field>
               <Field label={w["catalog.field.brand"]}>{(ids) => <Input {...ids} name="brand" defaultValue={item?.brand ?? ""} maxLength={80} />}</Field>
-              <Field label={w["catalog.field.unit"]} hint={w["catalog.field.unitHint"]}>
-                {(ids) => <Input {...ids} name="unitLabel" defaultValue={item?.unitLabel ?? ""} maxLength={40} />}
-              </Field>
+              {hasPrices ? (
+                <Field label={w["catalog.field.unit"]} hint={w["catalog.field.unitHint"]}>
+                  {(ids) => <Input {...ids} name="unitLabel" defaultValue={item?.unitLabel ?? ""} maxLength={40} />}
+                </Field>
+              ) : null}
               <Field label={w["catalog.field.sku"]} {...errorFor("sku")}>
                 {(ids) => <Input {...ids} name="sku" defaultValue={item?.sku ?? ""} maxLength={60} />}
               </Field>
@@ -274,9 +315,11 @@ export default function AdminItemPage() {
                   {(ids) => <Input {...ids} name="slug" defaultValue={item?.slug ?? ""} maxLength={80} />}
                 </Field>
               ) : null}
-              <Field label={w["catalog.field.maxPerOrder"]} {...errorFor("maxPerOrder")}>
-                {(ids) => <Input {...ids} name="maxPerOrder" type="number" min={1} defaultValue={item?.maxPerOrder ?? ""} />}
-              </Field>
+              {isSold ? (
+                <Field label={w["catalog.field.maxPerOrder"]} {...errorFor("maxPerOrder")}>
+                  {(ids) => <Input {...ids} name="maxPerOrder" type="number" min={1} defaultValue={item?.maxPerOrder ?? ""} />}
+                </Field>
+              ) : null}
               <Field label={w["catalog.field.position"]} hint={w["catalog.field.positionHint"]}>
                 {(ids) => <Input {...ids} name="position" type="number" defaultValue={item?.position ?? ""} />}
               </Field>
@@ -303,9 +346,9 @@ export default function AdminItemPage() {
                 )}
               </Field>
               <Switch name="isVisible" value="1" label={w["catalog.field.visible"]} defaultChecked={item?.isVisible ?? true} />
-              <Switch name="isOrderable" value="1" label={w["catalog.field.orderable"]} hint={w["catalog.field.orderableHint"]} defaultChecked={item?.isOrderable ?? true} />
+              {isSold ? <Switch name="isOrderable" value="1" label={w["catalog.field.orderable"]} hint={w["catalog.field.orderableHint"]} defaultChecked={item?.isOrderable ?? true} /> : null}
               <Switch name="isFeatured" value="1" label={w["catalog.field.featured"]} hint={w["catalog.field.featuredHint"]} defaultChecked={item?.isFeatured ?? false} />
-              <Switch name="isSoldOut" value="1" label={w["catalog.field.soldOut"]} hint={w["catalog.field.soldOutHint"]} defaultChecked={item?.isSoldOut ?? false} />
+              <Switch name="isSoldOut" value="1" label={w["catalog.field.soldOut"]} {...(isSold ? { hint: w["catalog.field.soldOutHint"] } : {})} defaultChecked={item?.isSoldOut ?? false} />
               {isNew ? null : <Switch name="isArchived" value="1" label={w["catalog.field.archived"]} hint={w["catalog.field.archivedHint"]} defaultChecked={item?.isArchived ?? false} />}
             </div>
           </AdminSection>
@@ -337,6 +380,30 @@ export default function AdminItemPage() {
         ) : null}
       </SaveBar>
     </AdminPage>
+  );
+}
+
+/** Other shops that sell it. Only for sites where an item has a page to put them on. */
+function SellersSection({ initial, words: w }: { readonly initial: readonly Seller[]; readonly words: ReturnType<typeof useLoaderData<typeof loader>>["words"] }) {
+  const [sellers, setSellers] = useState<readonly Seller[]>(initial);
+  return (
+    <AdminSection title={w["catalog.sellers.title"]} description={w["catalog.sellers.about"]} flush>
+      <JsonField name="sellers" value={sellers} />
+      <RowsEditor rows={sellers} onChange={setSellers} name={(seller, index) => seller.name || `${index + 1}`}>
+        {(seller, change) => (
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <Input value={seller.name} onChange={(event) => change({ name: event.target.value })} onKeyDown={stay} maxLength={80} aria-label={w["catalog.sellers.name"]} placeholder={w["catalog.sellers.name"]} />
+            <Input value={seller.url} onChange={(event) => change({ url: event.target.value })} onKeyDown={stay} maxLength={500} inputMode="url" aria-label={w["catalog.sellers.url"]} placeholder={w["catalog.sellers.url"]} />
+          </div>
+        )}
+      </RowsEditor>
+      <div className={`p-4 sm:px-6 sm:py-5 ${sellers.length > 0 ? "border-t border-border" : ""}`}>
+        <Button type="button" tone="secondary" disabled={sellers.length >= MOST_SELLERS} onClick={() => setSellers([...sellers, { id: newRowId(), name: "", url: "" }])}>
+          <IconPlus className="size-4.5" />
+          {w["catalog.sellers.add"]}
+        </Button>
+      </div>
+    </AdminSection>
   );
 }
 

@@ -1,4 +1,8 @@
 packages:
   - "packages/*"
+# What the package works with is in its devDependencies when a test needs it.
+# The rest, such as wrangler, is for a client's folder.
+autoInstallPeers: false
 minimumReleaseAgeExclude:
   - react-router@8.5.5
+  - tueely@0.4.0

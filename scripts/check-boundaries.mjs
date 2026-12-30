@@ -36,17 +36,19 @@ const RULES = {
   server: { areas: ["core"], packages: ["react-router"] },
   ui: { areas: ["core"], packages: ["react", "react-router"] },
   presets: { areas: ["core"], packages: [] },
-  admin: { areas: ["core", "server", "ui"], packages: ["react", "react-router"] },
+  // react-dom: what opens over a page is drawn outside that page's form.
+  admin: { areas: ["core", "server", "ui"], packages: ["react", "react-dom", "react-router"] },
   module: { areas: ["core", "server", "ui", "admin"], packages: ["react", "react-router"] },
-  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer.
-  site: { areas: ["core", "server", "ui", "admin"], modules: ["newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
+  // The frame around every page: the cart in the header, the owner's menu, the newsletter in the footer, the player.
+  site: { areas: ["core", "server", "ui", "admin"], modules: ["channels", "newsletter", "ordering", "website"], packages: ["react", "react-dom", "react-router"] },
   features: { areas: ["core"], modules: "all", packages: [] },
   // Example content for a new site: plain data, turned into SQL.
   samples: { areas: ["core"], packages: [], tables: "all" },
   node: { areas: [], packages: ["node:"] },
   routes: { areas: ["core", "node"], packages: ["node:"] },
   vite: { areas: ["node"], packages: ["vite", "node:"] },
-  cli: { areas: ["core", "node", "samples"], packages: ["node:"] },
+  // `features`: a new client starts with some of them.
+  cli: { areas: ["core", "features", "node", "samples"], packages: ["node:"] },
   // Helpers for the package's own tests. Never built or published.
   testing: { areas: ["core", "server", "node"], packages: ["node:", "react", "react-dom", "react-router"], tables: "all" },
 };
@@ -88,7 +90,7 @@ export function findProblems(srcDir, migrationsDir = join(srcDir, "../migrations
       }
     }
 
-    for (const specifier of importsOf(code)) {
+    for (const specifier of importsOf(area === "cli" ? withoutTexts(code) : code)) {
       if (!specifier.startsWith(".")) {
         const allowed = rule.packages.some((pkg) => (pkg.endsWith(":") ? specifier.startsWith(pkg) : packageName(specifier) === pkg));
         if (!allowed) problems.push(`${from}: imports "${specifier}", which ${area} may not use`);
@@ -174,6 +176,35 @@ function declaredModules(sourceRoot, area) {
 /** Comments are full of example imports. */
 function withoutComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+}
+
+/** Takes out the strings of several lines. In the command's own code, each is the text of a file it writes for a client. */
+function withoutTexts(source) {
+  let out = "";
+  for (let at = 0; at < source.length; at++) {
+    const end = source[at] === "`" ? endOfTemplate(source, at) : at;
+    const text = source.slice(at, end + 1);
+    if (!text.includes("\n") || end === at) out += text;
+    at = end;
+  }
+  return out;
+}
+
+/** Where the string that starts with the backtick at `start` ends, past any others inside its ${…}. */
+function endOfTemplate(source, start) {
+  for (let at = start + 1; at < source.length; at++) {
+    if (source[at] === "\\") at++;
+    else if (source[at] === "`") return at;
+    else if (source.startsWith("${", at)) {
+      at += 2;
+      for (let depth = 1; at < source.length; at++) {
+        if (source[at] === "`") at = endOfTemplate(source, at);
+        else if (source[at] === "{") depth++;
+        else if (source[at] === "}" && --depth === 0) break;
+      }
+    }
+  }
+  return source.length - 1;
 }
 
 function importsOf(code) {

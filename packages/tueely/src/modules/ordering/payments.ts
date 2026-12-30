@@ -3,11 +3,23 @@
 // Stripe and here, and the order's stock goes back. If Stripe took the
 // money after all, the order is marked paid instead.
 import { overLimit, type TueelyServerContext } from "../../server/index.js";
+import { mailAboutPaidOrder } from "./mail.js";
 import { expireOrder, listStalePayments, markPaid } from "./orders.js";
 import { expireCheckoutSession, getCheckoutSession, StripeError, stripeKeys } from "./stripe.js";
 
 /** How long a card checkout can stay unpaid before it's closed here: Stripe's 30 minutes, and time for its webhook. */
 export const UNPAID_MINUTES = 45;
+
+/**
+ * Marks a card order paid, and sends the emails about it: this is when an
+ * order paid online really comes in. False when it was already paid, or
+ * had closed.
+ */
+export async function settlePaid(tueely: TueelyServerContext, orderId: string, payment: Parameters<typeof markPaid>[2]): Promise<boolean> {
+  const paid = await markPaid(tueely.db, orderId, payment);
+  if (paid) await mailAboutPaidOrder(tueely, orderId);
+  return paid;
+}
 
 /** Enough of an unpaid card order to close it. */
 export interface UnpaidCheckout {
@@ -28,7 +40,7 @@ export async function releaseCheckout(tueely: TueelyServerContext, order: Unpaid
     try {
       const session = await getCheckoutSession(keys, order.stripeSession);
       if (session.payment_status === "paid") {
-        await markPaid(tueely.db, order.id, { paymentIntent: session.payment_intent, sessionId: session.id, amountMinor: session.amount_total ?? order.totalMinor });
+        await settlePaid(tueely, order.id, { paymentIntent: session.payment_intent, sessionId: session.id, amountMinor: session.amount_total ?? order.totalMinor });
         return false;
       }
       if (session.status === "open") await expireCheckoutSession(keys, session.id);

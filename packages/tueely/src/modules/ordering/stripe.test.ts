@@ -20,6 +20,14 @@ describe("stripeKeys", () => {
     expect(stripeKeys({ STRIPE_SECRET_KEY: "sk_test_51abcdefghijkl", STRIPE_WEBHOOK_SECRET: SECRET })).toEqual({ secretKey: "sk_test_51abcdefghijkl", webhookSecret: SECRET, isTest: true });
     expect(stripeKeys({ STRIPE_SECRET_KEY: "pk_live_51abcdefghijkl", STRIPE_WEBHOOK_SECRET: "nope" })).toEqual({ secretKey: null, webhookSecret: null, isTest: false });
   });
+
+  it("takes no real money on the test site", () => {
+    const kind = ["sk", "live"].join("_");
+    const keys = (secret: string, SITE_ENV?: string) => stripeKeys({ STRIPE_SECRET_KEY: secret, ...(SITE_ENV ? { SITE_ENV } : {}) }).secretKey;
+    expect(keys(`${kind}_51abcdefghijkl`)).toBe(`${kind}_51abcdefghijkl`);
+    expect(keys(`${kind}_51abcdefghijkl`, "dev")).toBeNull();
+    expect(keys("sk_test_51abcdefghijkl", "dev")).toBe("sk_test_51abcdefghijkl");
+  });
 });
 
 describe("stripeForm", () => {

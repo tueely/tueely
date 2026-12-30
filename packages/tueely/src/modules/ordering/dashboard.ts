@@ -1,5 +1,5 @@
 // Sales, the last two weeks and what sells best, for the admin's home page.
-import { changeSince, currencyDigits, scaleSteps, type DashboardChart, type DashboardContext, type DashboardPart, type ResolvedSite } from "../../core/index.js";
+import { changeSince, currencyDigits, dateFormat, numberFormat, scaleSteps, type DashboardChart, type DashboardContext, type DashboardPart, type ResolvedSite } from "../../core/index.js";
 import { formatPrice } from "../../ui/index.js";
 import { salesFigures, type DayFigures } from "./orders.js";
 
@@ -12,8 +12,8 @@ export function orderCount(site: ResolvedSite, count: number): string {
 export function salesChart(site: ResolvedSite, days: readonly DayFigures[]): Pick<DashboardChart, "valueLabel" | "points" | "scale"> {
   const { currency, locale } = site.site;
   const unit = 10 ** currencyDigits(currency);
-  const label = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
-  const short = new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 });
+  const label = dateFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  const short = numberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 });
   return {
     valueLabel: site.t("ordering.sales.sales"),
     points: days.map((day) => ({

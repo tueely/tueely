@@ -32,7 +32,9 @@ export const ADJUSTABLE_ROLES: readonly AdjustableRole[] = Object.freeze(["manag
  * four roles and other tables refer to it, so it can't be rebuilt to take
  * more. Editors and writers are kept in the `level` column beside it, with
  * the least trusted role in `role`: a site that goes back to an older
- * release gives them less access, never more.
+ * release gives them less access, never more. `level` also marks owners who
+ * are only that for as long as something else says so: see roleNow in
+ * server/staff.ts.
  */
 export function storedRole(role: StaffRole): { readonly role: "owner" | "manager" | "staff" | "driver"; readonly level: "editor" | "writer" | null } {
   return role === "editor" || role === "writer" ? { role: "driver", level: role } : { role, level: null };

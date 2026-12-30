@@ -3,7 +3,7 @@
 import { Link, useLoaderData, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { markdownText } from "../../../core/index.js";
 import { getPageMeta, getTueely } from "../../../server/index.js";
-import { buttonClass, JsonLd, Markdown, PageHeader, Questions } from "../../../ui/index.js";
+import { buttonClass, JsonLd, Markdown, PageHeader, PAGE_TOP, Questions } from "../../../ui/index.js";
 import { listFaqs, shownFaqs } from "../server.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
@@ -22,6 +22,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     ask: site.hasRoute("enquiries.contact") ? { href: site.href("enquiries.contact"), label: site.t("enquiries.contact.title") } : null,
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 

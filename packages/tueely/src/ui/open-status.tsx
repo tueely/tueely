@@ -11,8 +11,8 @@ export function OpenStatus({ status, className }: OpenStatusProps) {
     <p data-open-status="" className={`flex flex-wrap items-baseline gap-x-1.5 text-sm ${className ?? ""}`}>
       <span aria-hidden="true" className={`mr-0.5 size-2.5 shrink-0 self-center rounded-full ${status.open ? "bg-success ring-3 ring-success/25" : "bg-current opacity-45"}`} />
       <span className="font-semibold">{status.label}</span>
-      {status.detail ? <span className="opacity-80">{status.detail}</span> : null}
-      {status.note ? <span className="opacity-80">({status.note})</span> : null}
+      {status.detail ? <span>{status.detail}</span> : null}
+      {status.note ? <span>({status.note})</span> : null}
     </p>
   );
 }

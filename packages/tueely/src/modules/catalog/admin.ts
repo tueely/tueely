@@ -2,6 +2,7 @@
 import { slugify } from "../../core/index.js";
 import { newId, type Database } from "../../server/index.js";
 import { listOptionGroups, type OptionGroup } from "./options.js";
+import { readSellers, type Seller } from "./sellers.js";
 import { parseTags, TAG } from "./tags.js";
 
 export interface AdminCategory {
@@ -43,6 +44,8 @@ export interface AdminItem {
   readonly lowStockAt: number | null;
   readonly maxPerOrder: number | null;
   readonly binLocation: string | null;
+  /** Other shops that sell it. */
+  readonly sellers: readonly Seller[];
 }
 
 interface AdminItemRow {
@@ -70,11 +73,12 @@ interface AdminItemRow {
   low_stock_at: number | null;
   max_per_order: number | null;
   bin_location: string | null;
+  sellers: string | null;
 }
 
 const ADMIN_ITEM_COLUMNS =
   "id, category_id, name, description, price_minor, was_price_minor, cost_minor, image_url, brand, unit_label, sku, barcode, slug, tags, " +
-  "position, is_visible, is_featured, is_sold_out, is_orderable, is_archived, stock_count, low_stock_at, max_per_order, bin_location";
+  "position, is_visible, is_featured, is_sold_out, is_orderable, is_archived, stock_count, low_stock_at, max_per_order, bin_location, sellers";
 
 function toAdminItem(row: AdminItemRow): AdminItem {
   return {
@@ -102,6 +106,7 @@ function toAdminItem(row: AdminItemRow): AdminItem {
     lowStockAt: row.low_stock_at,
     maxPerOrder: row.max_per_order,
     binLocation: row.bin_location,
+    sellers: readSellers(row.sellers),
   };
 }
 
@@ -183,6 +188,8 @@ export interface ItemInput {
   readonly lowStockAt: number | null;
   readonly maxPerOrder: number | null;
   readonly binLocation: string | null;
+  /** Other shops that sell it, for its page to link to. Left as they are when this is left out. */
+  readonly sellers?: readonly Seller[];
 }
 
 export interface OptionGroupInput {
@@ -302,6 +309,9 @@ export async function saveItem(
         .prepare("INSERT INTO catalog_stock_movements (item_id, change, stock_after, reason, actor, created_at) VALUES (?, ?, ?, 'count', ?, ?)")
         .bind(itemId, input.startingStock ?? 0, input.startingStock ?? 0, actor, now),
     );
+  }
+  if (input.sellers) {
+    statements.push(db.prepare("UPDATE catalog_items SET sellers = ? WHERE id = ?").bind(input.sellers.length > 0 ? JSON.stringify(input.sellers) : null, itemId));
   }
   // Choices are replaced whole, keeping the ids of those that were there.
   statements.push(db.prepare("DELETE FROM catalog_option_groups WHERE item_id = ?").bind(itemId));

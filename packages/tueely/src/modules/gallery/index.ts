@@ -21,7 +21,7 @@ export function gallery() {
       { id: "gallery.admin", path: "admin/gallery", file: page("admin-gallery"), area: "admin" },
     ],
     nav: [{ route: "gallery.index", label: "gallery.title" }],
-    adminNav: [{ route: "gallery.admin", label: "gallery.admin.title", description: "gallery.admin.about", permission: "gallery.manage", group: "website", icon: "photo" }],
+    adminNav: [{ route: "gallery.admin", label: "gallery.admin.title", description: "gallery.admin.about", also: "gallery.admin.also", permission: "gallery.manage", group: "website", icon: "photo" }],
     setup: [
       {
         label: "gallery.setup",
@@ -30,7 +30,9 @@ export function gallery() {
         done: async ({ db }) => (await db.prepare("SELECT 1 AS found FROM gallery_photos LIMIT 1").first()) !== null,
       },
     ],
+    editors: { "gallery.index": { route: "gallery.admin", permission: "gallery.manage" } },
     migrations: "migrations/gallery",
+    content: [{ table: "gallery_photos", title: "gallery.admin.title", name: ["caption", "alt"], edit: { route: "gallery.admin", permission: "gallery.manage" } }],
     vocabulary: GALLERY_VOCABULARY,
   });
 }
@@ -48,6 +50,7 @@ export const GALLERY_VOCABULARY = {
 
   "gallery.admin.title": "Photos",
   "gallery.admin.about": "The gallery, and the photos featured on the home page.",
+  "gallery.admin.also": "photos, pictures, images, gallery",
   "gallery.admin.intro": "Photos on the gallery page, in this order. Featured ones also show on the home page.",
   "gallery.admin.add": "Add a photo",
   "gallery.admin.edit": "Change this photo",

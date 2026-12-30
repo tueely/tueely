@@ -35,7 +35,7 @@ describe("getSiteData", () => {
     const data = await getSiteData(contextFor(config), new Request("https://demo.example/"));
     expect(data.site.name).toBe("Demo Kitchen");
     expect(data.nav).toEqual([]);
-    expect(data.hours?.status).toEqual({ open: true, label: "Open now", detail: "until 2:30 p.m." });
+    expect(data.hours?.status).toEqual({ open: true, label: "Open now", detail: "until 2:30\u00a0p.m." });
     expect(data.hours?.week[1]).toMatchObject({ name: "Tuesday", isToday: true });
     expect(data.contact?.phone).toEqual({ label: "Phone", text: "+1 416 555 0123", href: "tel:+14165550123" });
     expect(data.structuredData).toMatchObject({ "@type": "LocalBusiness", url: "https://demo.example/", telephone: "+1 416 555 0123" });
@@ -46,7 +46,7 @@ describe("getSiteData", () => {
     expect((await getSiteData(contextFor(config))).hours?.status).toEqual({
       open: false,
       label: "Closed now",
-      detail: "opens tomorrow at 11:30 a.m.",
+      detail: "opens tomorrow at 11:30\u00a0a.m.",
     });
   });
 
@@ -65,6 +65,12 @@ describe("getPageMeta", () => {
     expect(tags).toContainEqual({ tagName: "link", rel: "canonical", href: "https://demo.example/menu" });
   });
 
+  it("is the page's address, not its data's, for someone who came from another page of the site", () => {
+    const canonical = (path: string) => getPageMeta(contextFor(config), new Request(`https://demo.example${path}`), { title: "Menu" }).find((tag) => "rel" in tag && tag.rel === "canonical");
+    expect(canonical("/menu.data?_routes=catalog.index")).toMatchObject({ href: "https://demo.example/menu" });
+    expect(canonical("/_.data")).toMatchObject({ href: "https://demo.example/" });
+  });
+
   it("prefers the site's url to the address the request came in on", () => {
     const context = contextFor({ ...config, site: { ...config.site, url: "https://demo.example" } });
     const tags = getPageMeta(context, new Request("https://tueely-demo.workers.dev/visit"), { title: "Visit" });
@@ -77,12 +83,12 @@ describe("getSiteData: the owner's changes", () => {
     vi.useFakeTimers({ now: new Date("2026-12-22T12:00:00-05:00") }); // a Tuesday, at lunch
     const { context, tueely } = testContext(config);
     await tueely.settings.set("core.hours", { tue: "09:00-11:00", wed: "09:00-11:00" });
-    await tueely.settings.set("core.specialHours", [{ date: "2026-12-25", hours: "closed", note: "Christmas Day" }]);
-    await tueely.settings.set("core.announcement", "  Closed Christmas Day.  ");
+    await tueely.settings.set("core.specialHours", [{ date: "2026-12-31", hours: "closed", note: "Staff training" }]);
+    await tueely.settings.set("core.announcement", "  Closed next Thursday.  ");
     const data = await getSiteData(context);
-    expect(data.hours?.status).toMatchObject({ open: false, detail: "opens tomorrow at 9:00 a.m." });
-    expect(data.hours?.changes.map((day) => day.note)).toEqual(["Christmas Day"]);
-    expect(data.announcement).toBe("Closed Christmas Day.");
+    expect(data.hours?.status).toMatchObject({ open: false, detail: "opens tomorrow at 9:00\u00a0a.m." });
+    expect(data.hours?.changes.map((day) => day.note)).toEqual(["Staff training"]);
+    expect(data.announcement).toBe("Closed next Thursday.");
     expect(data.structuredData).toMatchObject({
       openingHoursSpecification: [
         { dayOfWeek: "Tuesday", opens: "09:00" },

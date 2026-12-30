@@ -1,6 +1,9 @@
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Database } from "../../server/index.js";
 import { testDatabase } from "../../testing/index.js";
+import { PhotoGrid } from "./ui.js";
 import { addPhoto, deletePhoto, listFeaturedPhotos, listPhotos, movePhoto, updatePhoto, type PhotoInput } from "./server.js";
 
 let db: Database;
@@ -39,5 +42,16 @@ describe("gallery photos", () => {
     expect((await deletePhoto(db, added.id))?.caption).toBe("Our front door");
     expect(await deletePhoto(db, added.id)).toBeNull();
     expect(await updatePhoto(db, added.id, photo("front"))).toBe(false);
+  });
+});
+
+describe("the grid of photos", () => {
+  it("keeps the order they're in, and gives each the room its shape needs", () => {
+    const words = { open: "Show larger: {alt}", close: "Close", previous: "Previous", next: "Next", photoOf: "Photo {number} of {count}" };
+    const photos = ["/photos/room-1600x1067.webp", "/photos/herbs-800x1000.webp", "/media/old.jpg", "/photos/street-4000x500.webp"].map((imageUrl, index) => ({ id: String(index), imageUrl, alt: `${index}`, caption: null }));
+    const html = renderToString(createElement(PhotoGrid, { photos, words }));
+    // One whose name doesn't say is taken for three by two, and a very wide one is cut.
+    expect([...html.matchAll(/--shape:([\d.]+)/g)].map((match) => Number(Number(match[1]).toFixed(2)))).toEqual([1.5, 0.8, 1.5, 3]);
+    expect([...html.matchAll(/Show larger: (\d)/g)].map((match) => match[1])).toEqual(["0", "1", "2", "3"]);
   });
 });

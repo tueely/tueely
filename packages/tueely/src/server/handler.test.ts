@@ -25,6 +25,26 @@ const worker = (options: Partial<TueelyHandlerOptions> = {}) =>
     ...options,
   });
 
+describe("createTueelyHandler: one address", () => {
+  const goes = async (address: string, url: string, init?: RequestInit) => {
+    const site = defineConfig({ ...config, site: { name: "Demo", url, testUrl: "https://test.example" } });
+    const response = await worker({ config: site }).fetch(new Request(address, init), env, ctx).catch(() => null);
+    return response?.status === 301 ? response.headers.get("Location") : null;
+  };
+
+  it("sends www. to the site's own address, with the rest of what was asked", async () => {
+    expect(await goes("https://www.demo.example/menu?q=tea", "https://demo.example")).toBe("https://demo.example/menu?q=tea");
+    expect(await goes("https://demo.example/", "https://www.demo.example")).toBe("https://www.demo.example/");
+  });
+
+  it("leaves every other address alone, and a form that's sent", async () => {
+    expect(await goes("https://demo.example/menu", "https://demo.example")).toBeNull();
+    expect(await goes("https://demo.workers.example/menu", "https://demo.example")).toBeNull();
+    expect(await goes("http://localhost:5174/menu", "https://demo.example")).toBeNull();
+    expect(await goes("https://www.demo.example/menu", "https://demo.example", { method: "POST" })).toBeNull();
+  });
+});
+
 describe("createTueelyHandler: robots.txt and sitemap.xml", () => {
   it("serves robots.txt pointing at the sitemap", async () => {
     const response = await worker().fetch(new Request("https://demo.example/robots.txt"), env, ctx);
@@ -58,8 +78,8 @@ describe("createTueelyHandler: robots.txt and sitemap.xml", () => {
   });
 
   it("uses the site's url even when the request came in on another address", async () => {
-    const response = await worker().fetch(new Request("https://tueely-demo.workers.dev/robots.txt"), env, ctx);
-    expect(await response.text()).toContain("Sitemap: https://demo.example/sitemap.xml");
+    const response = await worker().fetch(new Request("https://tueely-demo.workers.dev/sitemap.xml"), env, ctx);
+    expect(await response.text()).toContain("<loc>https://demo.example/visit</loc>");
   });
 
   it("adds the same security headers as every other response", async () => {
@@ -170,8 +190,74 @@ describe("createTueelyHandler: what stays out of caches", () => {
   });
 });
 
+describe("createTueelyHandler: a site that isn't for search engines yet", () => {
+  const hidden = { ...config, settings: { "core.showInSearch": false } };
+  /** What /menu and robots.txt say to them, with what the owner saved. */
+  const said = async (site: typeof config, saved?: boolean, origin = "https://demo.example") => {
+    const { db, sqlite } = testDatabase();
+    if (saved !== undefined) sqlite.prepare("INSERT INTO core_settings (key, value) VALUES ('core.showInSearch', ?)").run(JSON.stringify(saved));
+    const open = (path: string) => worker({ config: site, build: () => page() }).fetch(new Request(`${origin}${path}`), { DB: db }, ctx);
+    return [(await open("/menu")).headers.get("X-Robots-Tag"), await (await open("/robots.txt")).text()];
+  };
+  const LEFT_OUT = ["noindex, nofollow", "User-agent: *\nAllow: /\n"];
+  const SHOWN = [null, "User-agent: *\nAllow: /\n\nSitemap: https://demo.example/sitemap.xml\n"];
+
+  it("asks them on every page to leave it out, and lets them in to read that", async () => {
+    expect(await said(hidden)).toEqual(LEFT_OUT);
+    expect(await said(config)).toEqual(SHOWN);
+  });
+
+  it("goes by what the owner saved, whatever the config starts with", async () => {
+    expect(await said(hidden, true)).toEqual(SHOWN);
+    expect(await said(config, false)).toEqual(LEFT_OUT);
+  });
+
+  it("leaves it out at Cloudflare's address too, unless that's the only one it has", async () => {
+    const theirs = "https://tueely-demo-prod.somebody.workers.dev";
+    expect(await said(config, true, theirs)).toEqual(LEFT_OUT);
+    const alone = { ...config, site: { name: "Demo" } };
+    expect(await said(alone, true, theirs)).toEqual([null, SHOWN[1]!.replace("https://demo.example", theirs)]);
+  });
+
+  it("leaves out its second address, which shows the same site", async () => {
+    const two = { ...config, site: { ...config.site, secondUrl: "https://demo.main.example" } };
+    expect(await said(two, true, "https://demo.main.example")).toEqual(LEFT_OUT);
+    expect(await said(two, true)).toEqual(SHOWN);
+  });
+
+  it("goes by the config while there's no table to read", async () => {
+    const robots = async (site: typeof config, bindings: object) => (await worker({ config: site }).fetch(new Request("https://demo.example/robots.txt"), bindings, ctx)).text();
+    for (const bindings of [env, {}]) {
+      expect(await robots(hidden, bindings)).toBe(LEFT_OUT[1]);
+      expect(await robots(config, bindings)).toBe(SHOWN[1]);
+    }
+  });
+});
+
+describe("createTueelyHandler: the test site", () => {
+  const two = { ...config, site: { ...config.site, testUrl: "https://test.demo.example" } };
+  const { db, sqlite } = testDatabase();
+  sqlite.exec("INSERT INTO core_settings (key, value) VALUES ('core.showInSearch', 'true')");
+  const open = async (host: string, path: string, SITE_ENV?: string) => {
+    const response = await worker({ config: two, build: () => page() }).fetch(new Request(`https://${host}${path}`), { DB: db, SITE_ENV }, ctx);
+    return { robots: response.headers.get("X-Robots-Tag"), text: await response.text() };
+  };
+
+  it("is never for search engines, whatever was saved or copied to it", async () => {
+    expect((await open("test.demo.example", "/menu", "dev")).robots).toBe("noindex, nofollow");
+    expect((await open("test.demo.example", "/robots.txt", "dev")).text).not.toContain("Sitemap");
+    for (const env of ["prod", undefined]) expect((await open("demo.example", "/menu", env)).robots).toBeNull();
+  });
+
+  it("links to itself, wherever it was opened", async () => {
+    expect((await open("test.demo.example", "/sitemap.xml", "dev")).text).toContain("<loc>https://test.demo.example/menu</loc>");
+    expect((await open("localhost:5173", "/sitemap.xml", "dev")).text).toContain("<loc>https://localhost:5173/menu</loc>");
+    expect((await open("worker.example", "/sitemap.xml", "prod")).text).toContain("<loc>https://demo.example/menu</loc>");
+  });
+});
+
 describe("createTueelyHandler: telling modules about visits", () => {
-  async function visits(request: Request, status = 200) {
+  async function visits(request: Request, status = 200, path = "/menu") {
     const seen: string[] = [];
     const waited: Promise<unknown>[] = [];
     const listener = defineModule({
@@ -183,13 +269,20 @@ describe("createTueelyHandler: telling modules about visits", () => {
       },
     });
     const { db } = testDatabase();
-    await worker({ config: { ...config, modules: [catalog, listener] }, build: () => page(status) }).fetch(request, { DB: db }, { waitUntil: (promise) => waited.push(promise) });
+    await worker({ config: { ...config, modules: [catalog, listener] }, build: () => page(status, path) }).fetch(request, { DB: db }, { waitUntil: (promise) => waited.push(promise) });
     await Promise.all(waited);
     return seen;
   }
 
   it("counts a page someone opened, after they have it", async () => {
     expect(await visits(new Request("https://demo.example/menu?utm_source=flyer"))).toEqual(["/menu"]);
+  });
+
+  it("counts one opened from another page of the site as the same page", async () => {
+    expect(await visits(new Request("https://demo.example/menu.data"))).toEqual(["/menu"]);
+    expect(await visits(new Request("https://demo.example/_.data"), 200, "/")).toEqual(["/"]);
+    // Only part of what's on it: they were there already.
+    expect(await visits(new Request("https://demo.example/menu.data?_routes=catalog.index"))).toEqual([]);
   });
 
   it("doesn't count one fetched ahead of a click, or one that isn't there", async () => {

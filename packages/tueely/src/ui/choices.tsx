@@ -11,17 +11,19 @@ const radio = "absolute inset-0 size-full cursor-pointer appearance-none rounded
 
 export interface ChoiceProps extends Omit<ComponentProps<"input">, "type"> {
   readonly children: ReactNode;
+  /** A checkbox when more than one can be chosen. Default "radio". */
+  readonly type?: "radio" | "checkbox";
   /** Read out in place of what's in it. */
   readonly label?: string;
 }
 
 /** A short choice: "7:30 p.m.", "4". */
-export function Choice({ children, label, className, ...input }: ChoiceProps) {
+export function Choice({ children, label, className, type = "radio", ...input }: ChoiceProps) {
   return (
     <label
       className={`${box} inline-flex min-h-11 items-center justify-center rounded-[min(var(--radius-control),0.875rem)] px-4 text-center text-[0.9375rem] font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-ink-foreground ${className ?? ""}`}
     >
-      <input type="radio" {...(label ? { "aria-label": label } : {})} {...input} className={radio} />
+      <input type={type} {...(label ? { "aria-label": label } : {})} {...input} className={radio} />
       {children}
     </label>
   );

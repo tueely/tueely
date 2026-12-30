@@ -3,9 +3,10 @@
 // a sale here lowers the stock the website shows at once.
 import { localeRegion, normalizePhone } from "../../core/index.js";
 import type { Statement, StaffMember, TueelyServerContext } from "../../server/index.js";
-import { activityStatement, approveWithPin, newId, randomToken } from "../../server/index.js";
+import { activityStatement, newId, randomToken } from "../../server/index.js";
 import { formatPrice } from "../../ui/index.js";
 import { getOrderableItems, priceChoices, takeStock, type ChosenOption } from "../catalog/server.js";
+import { returnApproval, spendApproval } from "./approvals.js";
 import type { OrderingConfig } from "./config.js";
 import { getOrder, isPracticeName, orderCode, recordRefund, receiptLabel, withLines, type OrderRow, type OrderWithLines, type PaymentMethod, type Problem } from "./orders.js";
 import { computeTotals } from "./pricing.js";
@@ -41,13 +42,13 @@ export interface SaleInput {
   readonly customerName?: string;
   readonly customerPhone?: string;
   readonly payments: readonly TillPaymentInput[];
-  /** A manager's PIN, when the cashier can't give the discount. */
-  readonly approvalPin?: string;
+  /** What a manager allowed, when the cashier can't give the discount. See approvals.ts. */
+  readonly approvalId?: string;
 }
 
 export type SaleResult =
   | { readonly ok: true; readonly orderId: string; readonly token: string; readonly receiptNo: number; readonly changeMinor: number; readonly totalMinor: number; readonly duplicate?: boolean }
-  | { readonly ok: false; readonly problem: Problem; readonly needsApproval?: boolean };
+  | { readonly ok: false; readonly problem: Problem };
 
 const CLIENT_REF = /^[A-Za-z0-9_-]{8,64}$/;
 const NEXT_RECEIPT = "(SELECT COALESCE(MAX(receipt_no), 0) + 1 FROM ordering_orders)";
@@ -117,7 +118,7 @@ async function existingSale(tueely: TueelyServerContext, clientRef: string) {
  * receipt number. The goods are in the customer's hand, so the sale stands
  * even when the stock count says there were none left.
  */
-export async function recordSale(tueely: TueelyServerContext, config: OrderingConfig, request: Request, staff: StaffMember, input: SaleInput): Promise<SaleResult> {
+export async function recordSale(tueely: TueelyServerContext, config: OrderingConfig, staff: StaffMember, input: SaleInput): Promise<SaleResult> {
   const { db, site } = tueely;
   const { currency, locale } = site.site;
   if (!CLIENT_REF.test(input.clientRef)) return { ok: false, problem: { key: "ordering.till.problem.incomplete" } };
@@ -147,13 +148,6 @@ export async function recordSale(tueely: TueelyServerContext, config: OrderingCo
 
   const subtotal = lines.reduce((sum, line) => sum + line.unitPriceMinor * line.quantity, 0);
   const discount = discountAmount(subtotal, input.discount);
-  let approver: string | null = null;
-  if (discount > 0 && !staff.permissions.has("ordering.discounts")) {
-    if (!input.approvalPin) return { ok: false, problem: { key: "ordering.till.problem.discountNeedsPin" }, needsApproval: true };
-    const approval = await approveWithPin(tueely, request, input.approvalPin, "ordering.discounts");
-    if (!approval.ok) return { ok: false, problem: { key: `ordering.till.problem.approval.${approval.problem}` }, needsApproval: true };
-    approver = approval.name;
-  }
   const totals = computeTotals({ lines, pricing: { ...config.pricing, tips: false, delivery: null }, distanceKm: null, isDelivery: false, discountMinor: discount });
   const checked = checkPayments(totals.totalMinor, input.payments);
   if (!checked.ok) return checked;
@@ -162,6 +156,10 @@ export async function recordSale(tueely: TueelyServerContext, config: OrderingCo
   const typedPhone = String(input.customerPhone ?? "").trim();
   const customerPhone = typedPhone ? normalizePhone(typedPhone, localeRegion(locale)) : null;
   if (typedPhone && !customerPhone) return { ok: false, problem: { key: "ordering.till.problem.phone" } };
+
+  const needsApproval = discount > 0 && !staff.permissions.has("ordering.discounts");
+  const approver = needsApproval && input.approvalId ? await spendApproval(db, input.approvalId, { kind: "discount", ref: input.clientRef, amountMinor: discount }) : null;
+  if (needsApproval && !approver) return { ok: false, problem: { key: "ordering.till.problem.discountNeedsApproval" } };
 
   const id = newId();
   const token = randomToken(18);
@@ -208,12 +206,16 @@ export async function recordSale(tueely: TueelyServerContext, config: OrderingCo
       await takeStock(db, stock, { reason: "sale", allowNegative: true, ref: receiptLabel(receiptNo), actor: staff.name });
       return { ok: true, orderId: id, token, receiptNo, changeMinor: checked.changeMinor, totalMinor: totals.totalMinor };
     } catch (error) {
-      if (!String(error).includes("UNIQUE")) throw error;
+      if (!String(error).includes("UNIQUE")) {
+        if (approver && input.approvalId) await returnApproval(db, input.approvalId);
+        throw error;
+      }
       const duplicate = await existingSale(tueely, input.clientRef);
       if (duplicate) return { ok: true, orderId: duplicate.id, token: duplicate.token, receiptNo: duplicate.receipt_no, changeMinor: 0, totalMinor: duplicate.total_minor, duplicate: true };
       // Otherwise the code clashed, or two tills took the same receipt number: again.
     }
   }
+  if (approver && input.approvalId) await returnApproval(db, input.approvalId);
   return { ok: false, problem: { key: "ordering.till.problem.notSaved" } };
 }
 
@@ -270,30 +272,25 @@ export interface TillRefundInput {
   readonly reference: string;
   readonly restock: boolean;
   readonly reason: string;
-  readonly approvalPin?: string;
+  /** What a manager allowed, when the cashier can't give refunds. See approvals.ts. */
+  readonly approvalId?: string;
 }
 
-/** Money given back in person. A cashier without the refunds permission needs a manager's PIN. */
-export async function refundInPerson(
-  tueely: TueelyServerContext,
-  request: Request,
-  staff: StaffMember,
-  input: TillRefundInput,
-): Promise<{ ok: true } | { ok: false; problem: Problem; needsApproval?: boolean }> {
+/** Money given back in person. A cashier without the refunds permission needs a manager to allow it. */
+export async function refundInPerson(tueely: TueelyServerContext, staff: StaffMember, input: TillRefundInput): Promise<{ ok: true } | { ok: false; problem: Problem }> {
   const { db, site } = tueely;
   const { currency, locale } = site.site;
   if (!(["cash", "card", "mobile"] as readonly string[]).includes(input.method)) return { ok: false, problem: { key: "ordering.till.problem.method" } };
-  let approver: string | null = null;
-  if (!staff.permissions.has("ordering.refunds")) {
-    if (!input.approvalPin) return { ok: false, problem: { key: "ordering.till.problem.refundNeedsPin" }, needsApproval: true };
-    const approval = await approveWithPin(tueely, request, input.approvalPin, "ordering.refunds");
-    if (!approval.ok) return { ok: false, problem: { key: `ordering.till.problem.approval.${approval.problem}` }, needsApproval: true };
-    approver = approval.name;
-  }
   const order = await getOrder(db, input.orderId);
   if (!order || order.paidMinor === 0) return { ok: false, problem: { key: "ordering.till.problem.notPaid" } };
+  const needsApproval = !staff.permissions.has("ordering.refunds");
+  const approver = needsApproval && input.approvalId ? await spendApproval(db, input.approvalId, { kind: "refund", ref: order.id, amountMinor: input.amountMinor }) : null;
+  if (needsApproval && !approver) return { ok: false, problem: { key: "ordering.till.problem.refundNeedsApproval" } };
   const result = await recordRefund(db, { ...input, actor: staff.name }, order.refundedMinor);
-  if (!result.ok) return result;
+  if (!result.ok) {
+    if (approver && input.approvalId) await returnApproval(db, input.approvalId);
+    return result;
+  }
   const label = order.receiptNo !== null ? receiptLabel(order.receiptNo) : order.code;
   await activityStatement(db, {
     actor: approver ?? staff.name,

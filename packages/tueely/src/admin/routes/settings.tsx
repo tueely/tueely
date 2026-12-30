@@ -1,34 +1,20 @@
 // Settings: every setting a module offers the owner, in sections, asked for
 // in the way the setting says. Each value is checked before anything is saved.
 import { Form, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { checkSetting, readSettingText, settingInput, settingText, type ResolvedSetting, type ResolvedSite, type SettingInput } from "../../core/index.js";
+import { checkSetting, readSettingText, settingText, type SettingInput } from "../../core/index.js";
 import { getTueely, logActivity, requireStaff } from "../../server/index.js";
 import { Field, Input, Select, Switch, TextArea } from "../../ui/index.js";
 import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, SaveBar } from "../parts.js";
-
-/** The settings the screen shows: those with a label and an input. */
-function editable(site: ResolvedSite): Array<[string, ResolvedSetting, SettingInput]> {
-  const list: Array<[string, ResolvedSetting, SettingInput]> = [];
-  for (const [key, definition] of site.settings) {
-    const input = settingInput(definition);
-    if (definition.label && input) list.push([key, definition, input]);
-  }
-  return list;
-}
-
-function sectionOf(definition: ResolvedSetting): string {
-  return definition.section ?? (definition.module === "core" ? "core.setting.website" : `${definition.module}.title`);
-}
+import { listedSettings } from "../setting-list.js";
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
   await requireStaff(context, request, "core.settings");
   const { site, settings } = getTueely(context);
   const { currency } = site.site;
-  const sections = new Map<string, Array<Record<string, unknown>>>();
-  for (const [key, definition, input] of editable(site)) {
+  const sections = new Map<string, { id: string; title: string; fields: SettingField[] }>();
+  for (const { key, definition, input, section, sectionId } of listedSettings(site)) {
     const value = await settings.get(key);
-    const section = sectionOf(definition);
-    const fields = sections.get(section) ?? [];
+    const fields = sections.get(section)?.fields ?? [];
     fields.push({
       key,
       label: site.t(definition.label ?? key),
@@ -41,10 +27,10 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       unit: input.kind === "number" && input.unit ? site.t(input.unit) : input.kind === "percent" ? "%" : input.kind === "money" ? currency : null,
       choices: input.kind === "choice" ? input.choices.map((choice) => ({ value: choice.value, label: site.t(choice.label) })) : [],
     });
-    sections.set(section, fields);
+    sections.set(section, { id: sectionId, title: site.t(section), fields });
   }
   return {
-    sections: [...sections].map(([title, fields]) => ({ id: title.replace(/[^a-zA-Z]+/g, "-"), title: site.t(title), fields: fields as unknown as SettingField[] })),
+    sections: [...sections.values()],
     words: {
       title: site.t("core.admin.settings"),
       about: site.t("core.admin.settingsAbout"),
@@ -75,7 +61,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
   const errors: Record<string, string> = {};
   const changes: Array<[string, unknown, string]> = [];
 
-  for (const [key, definition, input] of editable(site)) {
+  for (const { key, definition, input } of listedSettings(site)) {
     // Only settings that were on the form: a switch left off sends nothing, so each sends a marker.
     if (form.get(`shown:${key}`) === null) continue;
     const raw = form.get(`s:${key}`);

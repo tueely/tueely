@@ -27,12 +27,13 @@ export interface TueelyRouteEntry {
  * visitors see come as one entry, "core.page", with every page inside it.
  * With the admin on, its pages come the same way, in its own frame.
  *
- * On a site whose app/root.tsx passes on the package's ErrorBoundary, a
+ * `root` is the site's folder, and `app` its app folder when that's somewhere
+ * else. On a site whose app/root.tsx passes on the package's ErrorBoundary, a
  * mistake or a missing page shows between the site's header and footer. A site
  * with an ErrorBoundary of its own gets all of them, and an address nothing is
  * at is left to it too.
  */
-export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { root?: string } = {}): TueelyRouteEntry[] {
+export function tueelyRoutes(config: SiteConfig, { root = process.cwd(), app = resolve(root, "app") }: { root?: string; app?: string } = {}): TueelyRouteEntry[] {
   const site = resolveSite(config);
   const fileOf = (route: Pick<ResolvedRoute, "id" | "file" | "module">) =>
     assertExists(
@@ -43,7 +44,7 @@ export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { roo
   const entry = (route: ResolvedRoute): TueelyRouteEntry =>
     route.resolvedPath === "" ? { id: route.id, index: true, file: fileOf(route) } : { id: route.id, path: route.resolvedPath, file: fileOf(route) };
 
-  const inFrame = showsPackageErrors(root);
+  const inFrame = showsPackageErrors(app);
   const pages = site.routes.filter((route) => route.area === "site").map(entry);
 
   const entries: TueelyRouteEntry[] = [
@@ -76,8 +77,8 @@ export function tueelyRoutes(config: SiteConfig, { root = process.cwd() }: { roo
 }
 
 /** Whether the site's root layout passes on the package's error page: `export { ErrorBoundary } from "tueely/site"`. */
-function showsPackageErrors(root: string): boolean {
-  const file = ["root.tsx", "root.jsx", "root.ts", "root.js"].map((name) => resolve(root, "app", name)).find(existsSync);
+function showsPackageErrors(app: string): boolean {
+  const file = ["root.tsx", "root.jsx", "root.ts", "root.js"].map((name) => resolve(app, name)).find(existsSync);
   if (!file) return false;
   const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   return /\bexport\s*\{[^}]*\bErrorBoundary\b(?!\s+as\b)[^}]*\}\s*from\s*["']tueely\/site["']/.test(code);

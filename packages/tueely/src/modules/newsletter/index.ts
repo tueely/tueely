@@ -23,9 +23,10 @@ export function newsletter() {
       { id: "newsletter.admin", path: "admin/subscribers", file: page("admin-subscribers"), area: "admin" },
       { id: "newsletter.export", path: "admin/subscribers/csv", file: page("admin-export"), area: "staff" },
     ],
-    adminNav: [{ route: "newsletter.admin", label: "newsletter.admin.title", description: "newsletter.admin.about", permission: "newsletter.manage", group: "people", icon: "send" }],
+    adminNav: [{ route: "newsletter.admin", label: "newsletter.admin.title", description: "newsletter.admin.about", also: "newsletter.admin.also", permission: "newsletter.manage", group: "people", icon: "send" }],
     dashboard: [{ permission: "newsletter.manage", load: async (context) => (await import("./dashboard.js")).newsletterDashboard(context) }],
     migrations: "migrations/newsletter",
+    stays: ["newsletter_subscribers"],
     vocabulary: NEWSLETTER_VOCABULARY,
   });
 }
@@ -55,6 +56,7 @@ export const NEWSLETTER_VOCABULARY = {
 
   "newsletter.admin.title": "Subscribers",
   "newsletter.admin.about": "People who asked to hear from you.",
+  "newsletter.admin.also": "newsletter, mailing list, emails, subscribers",
   "newsletter.admin.none": "Nobody yet. The form is at the foot of every page, and on a page you can link to.",
   "newsletter.admin.noneFound": "Nobody with that name or email.",
   "newsletter.admin.on": "On the list",
@@ -65,6 +67,8 @@ export const NEWSLETTER_VOCABULARY = {
   "newsletter.admin.howText": "Download the list and bring it into the tool you send with. The last column is each person's own link to leave: put it at the end of every email. People who left are never in the download.",
   "newsletter.admin.add": "Add someone",
   "newsletter.admin.addHint": "Only someone who asked you to, in person or on paper.",
+  "newsletter.admin.email": "Their email",
+  "newsletter.admin.name": "Their first name (optional)",
   "newsletter.admin.addIt": "Add to the list",
   "newsletter.admin.remove": "Take off the list",
   "newsletter.admin.erase": "Erase",

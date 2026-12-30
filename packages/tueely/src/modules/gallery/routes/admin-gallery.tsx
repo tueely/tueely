@@ -1,9 +1,9 @@
 // The photos: add, caption, feature on the home page, order, hide, delete.
-import { useEffect, useRef, useState } from "react";
-import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, MoveButtons, PhotoField, useAdminWords, wordsFor } from "../../../admin/index.js";
+import { useEffect, useState } from "react";
+import { Form, useActionData, useLoaderData, useNavigation, useSearchParams, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { ActionNotice, AdminDialog, AdminErrorBoundary, AdminPage, AdminSection, DialogBody, DialogFoot, EmptyState, MoveButtons, PhotoField, useAdminWords, wordsFor } from "../../../admin/index.js";
 import { formChecked, formText, getTueely, logActivity, photoProblem, readImageField, requireStaff } from "../../../server/index.js";
-import { Badge, Button, Field, IconButton, IconClose, IconPlus, IconStar, Input, Notice, Switch } from "../../../ui/index.js";
+import { Badge, Button, Field, IconPlus, IconStar, Input, Notice, Switch } from "../../../ui/index.js";
 import { addPhoto, deletePhoto, getPhoto, listPhotos, movePhoto, updatePhoto, type GalleryPhoto, type PhotoInput } from "../server.js";
 
 export { AdminErrorBoundary as ErrorBoundary };
@@ -27,7 +27,6 @@ const WORDS = [
   "gallery.admin.hidden",
   "gallery.admin.featuredBadge",
   "gallery.admin.empty",
-  "core.nav.close",
 ] as const;
 
 export async function loader({ context, request }: LoaderFunctionArgs) {
@@ -89,8 +88,11 @@ type Words = Awaited<ReturnType<typeof loader>>["words"];
 export default function AdminGalleryPage() {
   const { words: w, photos } = useLoaderData<typeof loader>();
   const result = useActionData<typeof action>();
-  // The photo being changed, or "new".
+  // The photo being changed, or "new". A page that shows it can lead right to it.
+  const [search] = useSearchParams();
+  const asked = search.get("photo");
   const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => setOpen(asked), [asked]);
   useEffect(() => {
     if (result?.ok) setOpen(null);
   }, [result]);
@@ -112,7 +114,7 @@ export default function AdminGalleryPage() {
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 2xl:grid-cols-5 xl:grid-cols-4">
           {photos.map((photo, index) => (
             <li key={photo.id} className="relative flex flex-col overflow-hidden rounded-[min(var(--radius-card),0.875rem)] border border-border bg-card">
-              <button type="button" onClick={() => setOpen(photo.id)} aria-label={`${w["gallery.admin.edit"]}: ${photo.caption ?? photo.alt}`} className="group cursor-pointer overflow-hidden text-left outline-offset-[-3px]">
+              <button type="button" onClick={() => setOpen(photo.id)} aria-label={`${w["gallery.admin.edit"]}: ${photo.caption || photo.alt}`} className="group cursor-pointer overflow-hidden text-left outline-offset-[-3px]">
                 <img src={photo.imageUrl} alt="" loading="lazy" className={`aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${photo.isVisible ? "" : "opacity-40"}`} />
               </button>
               <div className="pointer-events-none absolute left-2.5 top-2.5 flex gap-1.5">
@@ -125,8 +127,8 @@ export default function AdminGalleryPage() {
                 {photo.isVisible ? null : <Badge className="bg-card!">{w["gallery.admin.hidden"]}</Badge>}
               </div>
               <div className="flex items-center justify-end gap-1 py-1.5 pl-3.5 pr-1.5 max-sm:flex-wrap max-sm:pt-2.5">
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold max-sm:basis-full max-sm:pr-2">{photo.caption ?? photo.alt}</span>
-                <MoveButtons across id={photo.id} name={photo.caption ?? photo.alt} first={index === 0} last={index === photos.length - 1} />
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold max-sm:basis-full max-sm:pr-2">{photo.caption || photo.alt}</span>
+                <MoveButtons across id={photo.id} name={photo.caption || photo.alt} first={index === 0} last={index === photos.length - 1} />
               </div>
             </li>
           ))}
@@ -139,32 +141,15 @@ export default function AdminGalleryPage() {
 
 /** One photo with everything about it, over the page. */
 function PhotoDialog({ photo, words: w, problem, onClose }: { readonly photo: GalleryPhoto | null; readonly words: Words; readonly problem: string | null; readonly onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const word = useAdminWords();
   const busy = useNavigation().state !== "idle";
   // A problem from before it was opened belongs to another photo.
   const [stale] = useState(problem);
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      aria-label={photo ? w["gallery.admin.edit"] : w["gallery.admin.add"]}
-      onClose={onClose}
-      onClick={(event) => (event.target === dialog.current ? dialog.current.close() : null)}
-      className="tueely-dialog m-auto max-h-[calc(100dvh-2rem)] w-[min(50rem,calc(100vw-2rem))] max-w-none overflow-y-auto rounded-[min(var(--radius-card),1rem)] bg-card p-0 text-foreground shadow-2xl"
-    >
+    <AdminDialog wide title={photo ? w["gallery.admin.edit"] : w["gallery.admin.add"]} onClose={onClose}>
       <Form method="post" encType="multipart/form-data" preventScrollReset>
         {photo ? <input type="hidden" name="id" value={photo.id} /> : null}
-        <header className="flex items-center justify-between gap-4 border-b border-border px-5 py-3 sm:px-6">
-          <h2 className="text-lg font-bold">{photo ? w["gallery.admin.edit"] : w["gallery.admin.add"]}</h2>
-          <IconButton aria-label={w["core.nav.close"]} onClick={() => dialog.current?.close()} className="-mr-2">
-            <IconClose className="size-5" />
-          </IconButton>
-        </header>
-        <div className="grid gap-6 p-5 sm:grid-cols-2 sm:p-6">
+        <DialogBody className="gap-6 sm:grid-cols-2">
           <PhotoField name="image" label={w["gallery.admin.photo"]} current={photo?.imageUrl ?? null} shape="aspect-square" />
           <div className="grid content-start gap-5">
             {problem && problem !== stale ? <Notice tone="danger">{problem}</Notice> : null}
@@ -178,8 +163,8 @@ function PhotoDialog({ photo, words: w, problem, onClose }: { readonly photo: Ga
             <Switch name="visible" value="1" label={w["gallery.admin.visible"]} defaultChecked={photo?.isVisible ?? true} />
             <Switch name="featured" value="1" label={w["gallery.admin.featured"]} defaultChecked={photo?.isFeatured ?? false} />
           </div>
-        </div>
-        <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-card px-5 py-3.5 sm:px-6">
+        </DialogBody>
+        <DialogFoot>
           <Button name="intent" value={photo ? "save" : "add"} disabled={busy}>
             {photo ? word("core.admin.save") : w["gallery.admin.add"]}
           </Button>
@@ -198,8 +183,8 @@ function PhotoDialog({ photo, words: w, problem, onClose }: { readonly photo: Ga
               {w["gallery.admin.delete"]}
             </Button>
           ) : null}
-        </footer>
+        </DialogFoot>
       </Form>
-    </dialog>
+    </AdminDialog>
   );
 }

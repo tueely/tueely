@@ -65,7 +65,7 @@ describe("bookingCalendar", () => {
     expect(calendar.days.slice(0, 2).map((day) => day.label)).toEqual(["Today", "Tomorrow"]);
     // Wednesday and Thursday have the same hours, so the same list.
     expect(calendar.days[1]!.times).toBe(calendar.days[2]!.times);
-    expect(calendar.times[calendar.days[1]!.times]![0]).toEqual({ value: 660, label: "11:00 a.m." });
+    expect(calendar.times[calendar.days[1]!.times]![0]).toEqual({ value: 660, label: "11:00\u00a0a.m." });
   });
 });
 
@@ -98,7 +98,7 @@ describe("createBooking", () => {
   });
 
   it("follows a day the owner closed, and the switch to stop taking requests", async () => {
-    await tueely.settings.set("core.specialHours", [{ date: "2026-12-24", hours: "closed", note: "Christmas Eve" }]);
+    await tueely.settings.set("core.specialHours", [{ date: "2026-12-24", hours: "closed", note: "Staff training" }]);
     expect(await createBooking(tueely, input({ date: "2026-12-24" }))).toMatchObject({ ok: false, problem: { key: "bookings.problem.closedDay" } });
     await tueely.settings.set("bookings.open", false);
     expect(await createBooking(tueely, input())).toMatchObject({ ok: false, problem: { key: "bookings.problem.closed" } });
@@ -135,7 +135,7 @@ describe("the booking page", () => {
     expect(page.html).toMatch(/<input type="radio"[^>]*name="time"[^>]*value="1140"/);
     const sent = await post(fields);
     if (sent instanceof Response) throw new Error("expected a page");
-    expect(sent.actionData).toMatchObject({ ok: true, message: expect.stringContaining("2 people on Wednesday, December 23, 7:00 p.m.") });
+    expect(sent.actionData).toMatchObject({ ok: true, message: expect.stringContaining("2 people on Wednesday, December 23, 7:00\u00a0p.m.") });
     expect(rows(sqlite, "SELECT name, time FROM bookings_requests")).toEqual([{ name: "Priya Shah", time: "19:00" }]);
   });
 

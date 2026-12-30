@@ -1,5 +1,5 @@
 // Module shape.
-import { defineModule } from "../../core/index.js";
+import { defineModule, editorId } from "../../core/index.js";
 import type { Database } from "../../server/index.js";
 
 const page = (file: string) => `dist/modules/jobs/routes/${file}.js`;
@@ -22,6 +22,7 @@ export function jobs() {
     },
     settings: {
       "jobs.openLetter": { default: true, label: "jobs.setting.openLetter", hint: "jobs.setting.openLetterHint", section: "jobs.title" },
+      "jobs.askCv": { default: false, label: "jobs.setting.askCv", hint: "jobs.setting.askCvHint", section: "jobs.title" },
     },
     routes: [
       { id: "jobs.index", path: "jobs", file: page("jobs-page") },
@@ -36,6 +37,7 @@ export function jobs() {
         route: "jobs.admin",
         label: "jobs.title",
         description: "jobs.admin.about",
+        also: "jobs.admin.also",
         permission: "jobs.edit",
         group: "people",
         icon: "briefcase",
@@ -44,7 +46,18 @@ export function jobs() {
         count: async (db: Database) => (await db.prepare("SELECT COUNT(*) AS count FROM jobs_applications WHERE status = 'new'").first<{ count: number }>())?.count ?? 0,
       },
     ],
+    mails: [
+      { key: "jobs.received", to: "business", label: "jobs.mail.received", subject: "jobs.mail.receivedSubject", button: "jobs.mail.open" },
+      { key: "jobs.reply", to: "visitor", label: "jobs.mail.received", subject: "jobs.mail.replySubject", text: "jobs.mail.replyText" },
+    ],
+    adminTabs: [{ route: "jobs.applications", label: "jobs.admin.applications", also: "jobs.admin.applicationsAlso", permission: "jobs.applications" }],
+    editors: {
+      "jobs.index": { route: "jobs.admin", permission: "jobs.edit" },
+      "jobs.job": { route: "jobs.adminJob", permission: "jobs.edit", find: editorId("jobs_openings", "job") },
+    },
     migrations: "migrations/jobs",
+    content: [{ table: "jobs_openings", title: "jobs.admin.openings", name: ["title"], unique: ["slug"], page: { route: "jobs.job", param: "job" }, edit: { route: "jobs.adminJob", permission: "jobs.edit" } }],
+    stays: ["jobs_applications"],
     vocabulary: JOBS_VOCABULARY,
     sitemapPaths: async (db, href) => {
       const { results } = await db.prepare("SELECT slug, title FROM jobs_openings WHERE status = 'open'").all<{ slug: string; title: string }>();
@@ -54,6 +67,15 @@ export function jobs() {
 }
 
 export const JOBS_VOCABULARY = {
+  "jobs.mail.received": "Someone applies for a job",
+  "jobs.mail.receivedSubject": "{name} would like to work with you",
+  "jobs.mail.job": "For",
+  "jobs.mail.cv": "CV",
+  "jobs.mail.link": "Their link",
+  "jobs.mail.open": "Read all applications",
+  "jobs.mail.replySubject": "We've got your application",
+  "jobs.mail.replyText": "Thanks for writing to us. We read every application, and we'll be in touch if it's a match.",
+
   "jobs.title": "Jobs",
   "jobs.about": "List open jobs and take applications on your website. Each job shows up in job searches too.",
   "jobs.heading": "Work with us",
@@ -66,6 +88,7 @@ export const JOBS_VOCABULARY = {
   "jobs.kind.casual": "Casual",
   "jobs.kind.season": "For the season",
   "jobs.kind.trainee": "Training given",
+  "jobs.picture": "We're hiring",
   "jobs.fact.kind": "Kind of job",
   "jobs.fact.pay": "Pay",
   "jobs.fact.hours": "Hours",
@@ -83,7 +106,9 @@ export const JOBS_VOCABULARY = {
   "jobs.apply.phone": "Phone (optional)",
   "jobs.apply.message": "A few lines about you",
   "jobs.apply.messageHint": "What you've done, and when you could start.",
+  "jobs.apply.cv": "Your CV (optional)",
   "jobs.apply.link": "Link to your CV or work (optional)",
+  "jobs.apply.linkWork": "A link to your work (optional)",
   "jobs.apply.linkHint": "Anywhere we can open it without an account.",
   "jobs.apply.send": "Send my application",
   "jobs.apply.sending": "Sending…",
@@ -94,10 +119,15 @@ export const JOBS_VOCABULARY = {
   "jobs.permission.applications": "Read and answer job applications",
   "jobs.setting.openLetter": "Let people apply without a job in mind",
   "jobs.setting.openLetterHint": "Puts a form at the end of the jobs page.",
+  "jobs.setting.askCv": "Let people attach a CV",
+  "jobs.setting.askCvHint": "A PDF, a Word document or a photo. Only people who may read applications can open it.",
 
   "jobs.admin.about": "What's open, and who applied.",
+
+  "jobs.admin.also": "jobs, careers, vacancies, openings, hiring, join our team",
   "jobs.admin.openings": "Jobs",
   "jobs.admin.applications": "Applications",
+  "jobs.admin.applicationsAlso": "applicants, CVs, resumes, who applied",
   "jobs.admin.newApplications": "New applications",
   "jobs.admin.add": "Add a job",
   "jobs.admin.none": "No jobs yet. Add one and it's on your website once you open it.",
@@ -123,7 +153,8 @@ export const JOBS_VOCABULARY = {
   "jobs.admin.anyJob": "No job in mind",
   "jobs.admin.for": "For {job}",
   "jobs.admin.received": "Sent {when}",
-  "jobs.admin.cv": "Open their CV or work",
+  "jobs.admin.cv": "Open their CV",
+  "jobs.admin.link": "Open their link",
   "jobs.admin.erase": "Delete",
   "jobs.admin.eraseConfirm": "Delete what {name} sent? This can't be undone.",
   "jobs.admin.state.new": "New",

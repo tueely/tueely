@@ -1,7 +1,7 @@
 // The counter's side of the reward cards: type a code, press one button.
 import { Form, Link, redirect, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { ActionButton, ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, EmptyState, fillWords, useAdminWords, wordsUnder } from "../../../admin/index.js";
-import { formatPhone, localeRegion, siteOrigin } from "../../../core/index.js";
+import { dateFormat, formatPhone, localeRegion, siteOrigin } from "../../../core/index.js";
 import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
 import { Badge, Button, Field, IconClose, IconGift, IconPlus, IconSearch, Input } from "../../../ui/index.js";
 import { LOYALTY_VOCABULARY } from "../index.js";
@@ -22,8 +22,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const chosen = asked ?? (search && cards[0]?.code === readCardCode(search) ? cards[0] : null);
   const events = chosen ? await listCardEvents(db, chosen.id, 6) : [];
   const region = localeRegion(site.site.locale);
-  const day = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
-  const moment = new Intl.DateTimeFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
+  const day = dateFormat(site.site.locale, { dateStyle: "medium", timeZone: site.site.timezone });
+  const moment = dateFormat(site.site.locale, { dateStyle: "medium", timeStyle: "short", timeZone: site.site.timezone });
   const ready = (count: number) => (count === 0 ? null : count === 1 ? t("loyalty.admin.ready") : t("loyalty.admin.readyMany", { count }));
   return {
     search,

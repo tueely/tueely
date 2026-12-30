@@ -1,5 +1,5 @@
 // Module shape.
-import { defineModule } from "../../core/index.js";
+import { defineModule, editorId } from "../../core/index.js";
 
 const page = (file: string) => `dist/modules/events/routes/${file}.js`;
 
@@ -29,9 +29,20 @@ export function events() {
       { id: "events.adminExport", path: "admin/events/:id/guests.csv", file: page("admin-export"), area: "staff" },
     ],
     nav: [{ route: "events.index", label: "events.title" }],
-    adminNav: [{ route: "events.admin", label: "events.title", description: "events.admin.about", permission: "events.guests", group: "website", icon: "ticket" }],
+    adminNav: [{ route: "events.admin", label: "events.title", description: "events.admin.about", also: "events.admin.also", permission: "events.guests", group: "website", icon: "ticket" }],
     dashboard: [{ permission: "events.guests", load: async (context) => (await import("./dashboard.js")).eventsDashboard(context) }],
+    mails: [
+      { key: "events.received", to: "business", label: "events.mail.received", subject: "events.mail.receivedSubject", button: "events.mail.open" },
+      { key: "events.reply", to: "visitor", label: "events.mail.received", subject: "events.mail.replySubject", text: "events.mail.replyText", button: "events.mail.see" },
+    ],
+    editors: {
+      "events.index": { route: "events.admin", permission: "events.edit" },
+      "events.event": { route: "events.adminEvent", permission: "events.edit", find: editorId("events_events", "event") },
+    },
     migrations: "migrations/events",
+    content: [{ table: "events_events", title: "events.title", name: ["title"], unique: ["slug"], page: { route: "events.event", param: "event" }, edit: { route: "events.adminEvent", permission: "events.edit" } }],
+    stays: ["events_guests"],
+    names: { "events.event": ["event", "events"] },
     vocabulary: EVENTS_VOCABULARY,
     sitemapPaths: async (db, href) => {
       const { results } = await db.prepare("SELECT slug, title FROM events_events WHERE status = 'published' ORDER BY starts_at DESC LIMIT 500").all<{ slug: string; title: string }>();
@@ -41,12 +52,12 @@ export function events() {
 }
 
 export const EVENTS_VOCABULARY = {
-  "events.title": "Events",
-  "events.about": "Classes, tastings, talks. People sign up on your website until it's full, and you get the guest list.",
+  "events.title": "[events.events]",
+  "events.about": "Open days, classes, talks. People sign up on your website until it's full, and you get the guest list.",
   "events.intro": "What's on, and how to be there.",
   "events.empty": "Nothing planned just now. Come back soon.",
   "events.past": "Already happened",
-  "events.back": "All events",
+  "events.back": "All [events.events]",
   "events.seeAll": "Everything that's on",
   "events.free": "Free",
   "events.each": "{price} each",
@@ -63,7 +74,15 @@ export const EVENTS_VOCABULARY = {
   "events.addToCalendar": "Add to my calendar",
   "events.tickets": "Get tickets",
   "events.justCome": "No need to sign up. Just come.",
-  "events.notFound": "We can't find that event.",
+  "events.notFound": "We can't find that [events.event].",
+
+  "events.mail.received": "Someone signs up for [a events.event]",
+  "events.mail.receivedSubject": "{name} is coming to {event}",
+  "events.mail.open": "See the guest list",
+  "events.mail.party": "How many",
+  "events.mail.replySubject": "You're coming to {event}",
+  "events.mail.replyText": "Your place is saved. If you can't make it after all, tell us, so that someone else can have it.",
+  "events.mail.see": "See the [events.event]",
 
   "events.signup.title": "Save my place",
   "events.signup.name": "Your name",
@@ -82,11 +101,13 @@ export const EVENTS_VOCABULARY = {
   "events.partyOne": "1 person",
   "events.partyMany": "{count} people",
 
-  "events.permission.edit": "Add and change events",
+  "events.permission.edit": "Add and change [events.events]",
   "events.permission.guests": "See who's coming and mark who came",
 
   "events.admin.about": "What's on, and who's coming.",
-  "events.admin.add": "Add an event",
+
+  "events.admin.also": "events, workshops, talks, open days, guest list, tickets, calendar",
+  "events.admin.add": "Add [a events.event]",
   "events.admin.view.upcoming": "Coming up",
   "events.admin.view.draft": "Drafts",
   "events.admin.view.past": "Past",
@@ -102,7 +123,7 @@ export const EVENTS_VOCABULARY = {
   "events.admin.signups": "Signing up",
   "events.admin.publish": "Publish",
   "events.admin.unpublish": "Back to drafts",
-  "events.admin.cancel": "Cancel the event",
+  "events.admin.cancel": "Cancel the [events.event]",
   "events.admin.cancelConfirm": "Cancel {name}? Its page stays, and says it's cancelled. Call the people who signed up: nothing is sent to them.",
   "events.admin.uncancel": "It's on after all",
   "events.admin.copy": "Copy for a week later",
@@ -162,13 +183,13 @@ export const EVENTS_VOCABULARY = {
   "events.problem.full": "There aren't that many places left. Try fewer people, or call us.",
   "events.problem.closed": "You can't sign up for this one any more.",
   "events.problem.tooMany": "That's a lot of sign-ups at once. Please call us instead.",
-  "events.problem.notFound": "That event has been deleted.",
+  "events.problem.notFound": "That [events.event] has been deleted.",
 
-  "events.activity.saved": "Changed the event {name}",
-  "events.activity.added": "Added the event {name}",
-  "events.activity.published": "Published the event {name}",
-  "events.activity.draft": "Took the event {name} off the site",
-  "events.activity.cancelled": "Cancelled the event {name}",
-  "events.activity.deleted": "Deleted the event {name}",
+  "events.activity.saved": "Changed the [events.event] {name}",
+  "events.activity.added": "Added the [events.event] {name}",
+  "events.activity.published": "Published the [events.event] {name}",
+  "events.activity.draft": "Took the [events.event] {name} off the site",
+  "events.activity.cancelled": "Cancelled the [events.event] {name}",
+  "events.activity.deleted": "Deleted the [events.event] {name}",
   "events.activity.guest": "Added {guest} to {name}",
 } as const;

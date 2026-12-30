@@ -1,7 +1,9 @@
 // Sample rows as SQL, for `wrangler d1 execute --file`.
+import { curlyApostrophes } from "../core/index.js";
 
-/** A row, by column. undefined leaves the column at its default. */
-export type SampleRow = Readonly<Record<string, string | number | boolean | null | undefined>>;
+/** A row, by column. undefined leaves the column at its default. A list or an object is stored as JSON. */
+export type SampleRow = Readonly<Record<string, SampleValue | undefined>>;
+export type SampleValue = string | number | boolean | null | readonly unknown[] | Readonly<Record<string, unknown>>;
 /** Rows for one table, in the order they go in. */
 export interface SampleTable {
   readonly table: string;
@@ -54,9 +56,9 @@ export function emptySql(tables: readonly string[]): string[] {
   return [...tables].reverse().map((table) => `DELETE FROM ${table};`);
 }
 
-function literal(value: string | number | boolean | null): string {
+function literal(value: SampleValue): string {
   if (value === null) return "NULL";
   if (typeof value === "number") return String(value);
   if (typeof value === "boolean") return value ? "1" : "0";
-  return `'${value.replaceAll("'", "''")}'`;
+  return `'${curlyApostrophes(typeof value === "string" ? value : JSON.stringify(value)).replaceAll("'", "''")}'`;
 }

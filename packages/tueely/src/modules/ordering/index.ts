@@ -1,11 +1,14 @@
 // Module shape.
 import { defineModule, type AdminNavLink, type DashboardContext, type ModuleRoute, type PermissionDefinition, type SettingDefinition } from "../../core/index.js";
 import type { Database } from "../../server/index.js";
+import { hasItems } from "../catalog/index.js";
 
 /** Options a site can pass in its config: `ordering({ ... })`. */
 export interface OrderingOptions {
   /** Deliver orders, with a fee by distance and a driver's page. */
   readonly delivery?: boolean;
+  /** Send orders by post or courier, at a price for each place, with a link to follow them. */
+  readonly shipping?: boolean;
   /** A till for selling over the counter, with receipts, refunds and the cash-up. */
   readonly till?: boolean;
 }
@@ -28,7 +31,8 @@ async function isSet(db: Database, ...keys: readonly string[]) {
  * person: a cart on every catalog page, checkout with pickup or
  * delivery and a time, the customer's own page following the order, and
  * for staff an order board, history, sales figures and, as options,
- * delivery and a till. Needs the catalog, and the admin to be any use.
+ * delivery, shipping and a till. Needs the catalog, and the admin to be
+ * any use.
  */
 export function ordering(options: OrderingOptions = {}) {
   const routes: ModuleRoute[] = [
@@ -49,7 +53,19 @@ export function ordering(options: OrderingOptions = {}) {
           { id: "ordering.driver", path: "driver", file: page("driver"), area: "staff" },
         ] as const)
       : []),
-    ...(options.till ? ([{ id: "ordering.till", path: "till", file: page("till"), area: "staff" }] as const) : []),
+    ...(options.shipping
+      ? ([
+          { id: "ordering.shipping", path: "admin/shipping", file: page("admin-shipping"), area: "admin" },
+          { id: "ordering.slip", path: "admin/orders/:id/slip", file: page("admin-slip"), area: "staff" },
+        ] as const)
+      : []),
+    ...(options.till
+      ? ([
+          { id: "ordering.till", path: "till", file: page("till"), area: "staff" },
+          { id: "ordering.ask", path: "till/ask", file: page("api-ask"), area: "api" },
+          { id: "ordering.approvals", path: "admin/approvals", file: page("admin-approvals"), area: "admin" },
+        ] as const)
+      : []),
   ];
 
   const permissions: Record<string, PermissionDefinition> = {
@@ -64,10 +80,12 @@ export function ordering(options: OrderingOptions = {}) {
           "ordering.deliver": { label: "ordering.permission.deliver", roles: ["manager", "driver"] },
         }
       : {}),
+    ...(options.shipping ? { "ordering.shipping": { label: "ordering.permission.shipping", roles: ["manager"] } } : {}),
     ...(options.till
       ? {
           "ordering.till": { label: "ordering.permission.till", roles: ["manager", "staff"] },
           "ordering.discounts": { label: "ordering.permission.discounts", roles: ["manager"] },
+          "ordering.approvals": { label: "ordering.permission.approvals", roles: ["manager"] },
         }
       : {}),
   };
@@ -77,30 +95,50 @@ export function ordering(options: OrderingOptions = {}) {
       route: "ordering.board",
       label: "ordering.admin.board",
       description: "ordering.admin.boardAbout",
+      also: "ordering.board.also",
       permission: "ordering.orders",
       group: "day",
       icon: "orders",
       countLabel: "ordering.admin.newOrders",
       count: countOf("SELECT COUNT(*) AS count FROM ordering_orders WHERE status = 'new' AND channel = 'online'"),
     },
-    { route: "ordering.history", label: "ordering.admin.history", description: "ordering.admin.historyAbout", permission: "ordering.history", group: "sell", icon: "history" },
-    { route: "ordering.sales", label: "ordering.admin.sales", description: "ordering.admin.salesAbout", permission: "ordering.sales", group: "sell", icon: "chart" },
+    { route: "ordering.history", label: "ordering.admin.history", description: "ordering.admin.historyAbout", also: "ordering.history.also", permission: "ordering.history", group: "sell", icon: "history" },
+    { route: "ordering.sales", label: "ordering.admin.sales", description: "ordering.admin.salesAbout", also: "ordering.sales.also", permission: "ordering.sales", group: "sell", icon: "chart" },
     ...(options.delivery
       ? [
-          { route: "ordering.delivery", label: "ordering.admin.delivery", description: "ordering.admin.deliveryAbout", permission: "ordering.delivery", group: "manage" as const, icon: "delivery" as const },
+          { route: "ordering.delivery", label: "ordering.admin.delivery", description: "ordering.admin.deliveryAbout", also: "ordering.delivery.also", permission: "ordering.delivery", group: "manage" as const, icon: "delivery" as const },
           {
             route: "ordering.driver",
             label: "ordering.driver.title",
             description: "ordering.driver.about",
+            also: "ordering.driver.also",
             permission: "ordering.deliver",
             group: "day" as const,
             icon: "delivery" as const,
             countLabel: "ordering.driver.toDeliver",
-            count: countOf("SELECT COUNT(*) AS count FROM ordering_orders WHERE fulfillment = 'delivery' AND status IN ('accepted', 'out_for_delivery')"),
+            count: countOf("SELECT COUNT(*) AS count FROM ordering_orders WHERE fulfillment = 'delivery' AND ship_method IS NULL AND status IN ('accepted', 'out_for_delivery')"),
           },
         ]
       : []),
-    ...(options.till ? [{ route: "ordering.till", label: "ordering.till.title", description: "ordering.till.about", permission: "ordering.till", group: "day" as const, icon: "till" as const }] : []),
+    ...(options.shipping
+      ? [{ route: "ordering.shipping", label: "ordering.admin.shipping", description: "ordering.admin.shippingAbout", also: "ordering.shipping.also", permission: "ordering.shipping", group: "manage" as const, icon: "parcel" as const }]
+      : []),
+    ...(options.till
+      ? [
+          { route: "ordering.till", label: "ordering.till.title", description: "ordering.till.about", also: "ordering.till.also", permission: "ordering.till", group: "day" as const, icon: "till" as const },
+          {
+            route: "ordering.approvals",
+            label: "ordering.approvals.title",
+            description: "ordering.approvals.about",
+            also: "ordering.approvals.also",
+            permission: "ordering.approvals",
+            group: "day" as const,
+            icon: "question" as const,
+            countLabel: "ordering.approvals.waiting",
+            count: countOf("SELECT COUNT(*) AS count FROM ordering_approvals WHERE status = 'waiting' AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 minutes')"),
+          },
+        ]
+      : []),
   ];
 
   const orders = "ordering.section.orders";
@@ -111,7 +149,7 @@ export function ordering(options: OrderingOptions = {}) {
   const settings: Record<string, SettingDefinition> = {
     "ordering.pickup": { default: true, label: "ordering.setting.pickup", section: orders, description: "Customers can order to pick up." },
     ...(options.delivery ? { "ordering.delivery": { default: false, label: "ordering.setting.delivery", hint: "ordering.setting.deliveryHint", section: orders } } : {}),
-    "ordering.paused": { default: false, label: "ordering.setting.paused", section: orders, description: "Stops online orders until switched back." },
+    "ordering.paused": { default: false, label: "ordering.setting.paused", section: orders, description: "Stops online orders until switched back.", stays: true },
     "ordering.pauseMessage": { default: "", label: "ordering.setting.pauseMessage", section: orders, input: { kind: "text", maxLength: 200 } },
     "ordering.payOnline": { default: true, label: "ordering.setting.payOnline", hint: "ordering.setting.payOnlineHint", section: orders },
     "ordering.payInStore": { default: true, label: "ordering.setting.payInStore", section: orders },
@@ -119,7 +157,7 @@ export function ordering(options: OrderingOptions = {}) {
     "ordering.codePrefix": { default: "A", label: "ordering.setting.codePrefix", hint: "ordering.setting.codePrefixHint", section: orders, input: { kind: "text", maxLength: 3 } },
 
     "ordering.prepMinutes": { default: 20, label: "ordering.setting.prepMinutes", section: timing, input: minutes(240) },
-    "ordering.busyMinutes": { default: 0, label: "ordering.setting.busyMinutes", hint: "ordering.setting.busyMinutesHint", section: timing, input: minutes(240) },
+    "ordering.busyMinutes": { default: 0, label: "ordering.setting.busyMinutes", hint: "ordering.setting.busyMinutesHint", section: timing, input: minutes(240), stays: true },
     "ordering.slotMinutes": { default: 15, label: "ordering.setting.slotMinutes", section: timing, input: { kind: "number", min: 5, max: 120, unit: "core.unit.minutes" } },
     "ordering.scheduleDays": { default: 3, label: "ordering.setting.scheduleDays", hint: "ordering.setting.scheduleDaysHint", section: timing, input: { kind: "number", min: 0, max: 14, unit: "core.unit.days" } },
     "ordering.lastOrderMinutes": { default: 15, label: "ordering.setting.lastOrderMinutes", section: timing, input: minutes(240) },
@@ -142,9 +180,11 @@ export function ordering(options: OrderingOptions = {}) {
           "ordering.deliveryRadiusKm": { default: 5, label: "ordering.setting.deliveryRadiusKm", section: delivery, input: { kind: "number", min: 1, max: 100, unit: "core.unit.km" } },
           "ordering.deliveryHandoffMinutes": { default: 10, label: "ordering.setting.deliveryHandoffMinutes", section: delivery, input: minutes(120) },
           "ordering.deliveryMinutesPerKm": { default: 4, label: "ordering.setting.deliveryMinutesPerKm", section: delivery, input: { kind: "number", min: 0, max: 30, unit: "core.unit.minutes" } },
-          "ordering.storeLocation": { default: null, description: "Where deliveries start from: { lat, lng, label }. Set on the delivery page." },
+          "ordering.storeLocation": { default: null, description: "Where deliveries start from: { lat, lng, label }. Set on the delivery page.", page: "ordering.admin.delivery" },
         }
       : {}),
+
+    ...(options.shipping ? { "ordering.shipping": { default: null, description: "Whether orders are sent, the prices by place, and what can go. Set on the shipping page.", page: "ordering.admin.shipping" } } : {}),
 
     ...(options.till
       ? {
@@ -168,7 +208,7 @@ export function ordering(options: OrderingOptions = {}) {
     settings,
     permissions,
     routes,
-    action: { route: "catalog.index", label: "ordering.action" },
+    action: { route: "catalog.index", label: "ordering.action", isReady: hasItems },
     adminNav,
     dashboard: [{ permission: "ordering.sales", load: async (context) => (await import("./dashboard.js")).orderingDashboard(context) }],
     setup: [
@@ -189,8 +229,24 @@ export function ordering(options: OrderingOptions = {}) {
             },
           ]
         : []),
+      ...(options.shipping
+        ? [
+            {
+              label: "ordering.setup.shipping",
+              route: "ordering.shipping",
+              permission: "ordering.shipping",
+              done: async ({ db, site }: DashboardContext) => Boolean(site.settingDefault("ordering.shipping")) || isSet(db, "ordering.shipping"),
+            },
+          ]
+        : []),
+    ],
+    mails: [
+      { key: "ordering.received", to: "business", label: "ordering.mail.received", subject: "ordering.mail.receivedSubject", button: "ordering.mail.open" },
+      { key: "ordering.confirmation", to: "visitor", label: "ordering.mail.received", subject: "ordering.mail.confirmationSubject", text: "ordering.mail.confirmationText", button: "ordering.mail.follow" },
+      ...(options.shipping ? [{ key: "ordering.sent", to: "visitor" as const, label: "ordering.mail.sent", subject: "ordering.mail.sentSubject", text: "ordering.mail.sentText", button: "ordering.mail.sentButton" }] : []),
     ],
     migrations: "migrations/ordering",
+    stays: ["ordering_orders", "ordering_order_lines", "ordering_events", "ordering_payments", "ordering_guest_orders", "ordering_stripe_events", "ordering_geocode_cache", "ordering_approvals"],
     vocabulary: ORDERING_VOCABULARY,
   });
 }
@@ -198,9 +254,11 @@ export function ordering(options: OrderingOptions = {}) {
 export const ORDERING_VOCABULARY = {
   "ordering.name": "Online ordering",
   "ordering.title": "Order",
-  "ordering.about": "A cart and checkout for what's in the catalog, for pickup or delivery, paid online or in person.",
+  "ordering.about": "A cart and checkout for what you sell: to pick up, delivered or sent by post, paid online or in person.",
   "ordering.option.delivery": "Delivery",
   "ordering.option.deliveryAbout": "Deliver orders yourselves, with a fee by distance and a page for drivers.",
+  "ordering.option.shipping": "Shipping",
+  "ordering.option.shippingAbout": "Send orders by post or courier, at a price for each place, with a link to follow the parcel.",
   "ordering.option.till": "Till",
   "ordering.option.tillAbout": "Sell over the counter from a tablet, with receipts, refunds and the cash-up.",
   "ordering.action": "Order online",
@@ -225,20 +283,25 @@ export const ORDERING_VOCABULARY = {
   "ordering.status.pending_payment": "Waiting for payment",
   "ordering.status.new": "New",
   "ordering.status.accepted": "Being made",
+  "ordering.status.accepted.shipping": "Being packed",
   "ordering.status.ready": "Ready for pickup",
   "ordering.status.out_for_delivery": "Out for delivery",
   "ordering.status.completed": "Completed",
+  "ordering.status.completed.shipping": "Sent",
   "ordering.status.cancelled": "Cancelled",
   "ordering.status.expired": "Not paid",
   "ordering.status.refund": "Refund",
+  "ordering.status.tracking": "How to follow it was changed",
 
   "ordering.customerStatus.pending_payment": "Confirming your payment",
   "ordering.customerStatus.new": "Order received",
   "ordering.customerStatus.accepted": "Being made",
+  "ordering.customerStatus.accepted.shipping": "Being packed",
   "ordering.customerStatus.ready": "Ready for pickup",
   "ordering.customerStatus.out_for_delivery": "On the way",
   "ordering.customerStatus.completed.pickup": "Picked up",
   "ordering.customerStatus.completed.delivery": "Delivered",
+  "ordering.customerStatus.completed.shipping": "Sent",
   "ordering.customerStatus.completed.counter": "Paid",
   "ordering.customerStatus.cancelled": "Cancelled",
   "ordering.customerStatus.expired": "Not paid",
@@ -250,6 +313,7 @@ export const ORDERING_VOCABULARY = {
 
   "ordering.fulfillment.pickup": "Pickup",
   "ordering.fulfillment.delivery": "Delivery",
+  "ordering.fulfillment.shipping": "Shipping",
   "ordering.fulfillment.counter": "At the counter",
   "ordering.payment.card": "Pay online by card",
   "ordering.payment.cardAbout": "You give your card on the next page, run by Stripe. We never see it.",
@@ -265,6 +329,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.totals.subtotal": "Subtotal",
   "ordering.totals.discount": "Discount",
   "ordering.totals.delivery": "Delivery",
+  "ordering.totals.shipping": "Shipping",
   "ordering.totals.tax": "{label}",
   "ordering.totals.taxIncluded": "Includes {label}",
   "ordering.totals.tip": "Tip",
@@ -285,12 +350,31 @@ export const ORDERING_VOCABULARY = {
   "ordering.checkout.title": "Checkout",
   "ordering.checkout.addMore": "Add something else",
   "ordering.checkout.how": "Pickup or delivery",
+  "ordering.checkout.howAll": "How you'd like to get it",
   "ordering.checkout.deliveryAbout": "Up to {km} km from us",
   "ordering.checkout.address": "Delivery address",
   "ordering.checkout.addressHint": "Street and number",
   "ordering.checkout.addressDetails": "Flat, buzzer or directions (optional)",
   "ordering.checkout.checkAddress": "Check the address",
   "ordering.checkout.needAddress": "Give your address first, to see if we deliver there.",
+  "ordering.checkout.shippingAbout": "By post or courier",
+  "ordering.checkout.shipTo": "Where it's going",
+  "ordering.checkout.onlyCountry": "We only send within {country} for now.",
+  "ordering.checkout.country": "Country",
+  "ordering.checkout.line2": "Apartment or unit (optional)",
+  "ordering.checkout.city": "City or town",
+  "ordering.checkout.region": "Region (optional)",
+  "ordering.checkout.region.AU": "State or territory",
+  "ordering.checkout.region.CA": "Province or territory",
+  "ordering.checkout.region.US": "State",
+  "ordering.checkout.postalCode": "Postal code",
+  "ordering.checkout.postalCode.AU": "Postcode",
+  "ordering.checkout.postalCode.GB": "Postcode",
+  "ordering.checkout.postalCode.US": "ZIP code",
+  "ordering.checkout.choose": "Choose",
+  "ordering.checkout.rate": "How it's sent",
+  "ordering.checkout.needPlace": "Say where it's going first, to see what sending it costs.",
+  "ordering.checkout.free": "Free",
   "ordering.checkout.when": "When",
   "ordering.checkout.asap": "As soon as possible",
   "ordering.checkout.asapAbout": "Around {time}",
@@ -341,8 +425,18 @@ export const ORDERING_VOCABULARY = {
   "ordering.problem.pausedWith": "{message}",
   "ordering.problem.no.pickup": "Pickup isn't available right now.",
   "ordering.problem.no.delivery": "Delivery isn't available right now.",
+  "ordering.problem.no.shipping": "We can't send orders right now.",
   "ordering.problem.no.card": "Card payment isn't available. Choose another way to pay.",
   "ordering.problem.no.in_store": "Please pay online by card.",
+  "ordering.problem.mustCollect": "{name} can't be sent. Choose another way to get your order, or take that out of it.",
+  "ordering.problem.nowhere": "We don't send orders there yet.",
+  "ordering.problem.rate": "That way of sending it isn't offered any more. Choose another.",
+  "ordering.problem.address.country": "Choose the country.",
+  "ordering.problem.address.line1": "Enter the street and number.",
+  "ordering.problem.address.city": "Enter the city or town.",
+  "ordering.problem.address.region": "Choose the province or state.",
+  "ordering.problem.address.postalCode": "Check the postal code: it doesn't look like one from there.",
+  "ordering.problem.trackingLink": "A link to follow it starts with https://.",
   "ordering.problem.name": "Enter your name, so we know whose order it is.",
   "ordering.problem.phone": "Enter a phone number we can reach you on.",
   "ordering.problem.email": "Check your email address.",
@@ -374,6 +468,12 @@ export const ORDERING_VOCABULARY = {
   "ordering.order.tomorrowAt": "{time} tomorrow",
   "ordering.order.pickupFrom": "Pick up from",
   "ordering.order.deliverTo": "Delivering to",
+  "ordering.order.sendTo": "Going to",
+  "ordering.order.sendBy": "How it's sent",
+  "ordering.order.willSend": "We'll email you when it leaves.",
+  "ordering.order.leftToday": "It left today.",
+  "ordering.order.leftOn": "It left on {date}.",
+  "ordering.order.follow": "See where it is",
   "ordering.order.payInStore": "Pay when you collect: {amount}",
   "ordering.order.payAtDoor": "Pay when it arrives: {amount}",
   "ordering.order.paid": "Paid {amount}",
@@ -387,6 +487,22 @@ export const ORDERING_VOCABULARY = {
   "ordering.order.keep": "Keep this page: it follows your order.",
   "ordering.order.receipt": "Receipt",
   "ordering.order.test": "Test order",
+
+  "ordering.mail.received": "Someone orders",
+  "ordering.mail.receivedSubject": "Order {code} from {name}, {total}",
+  "ordering.mail.open": "Open the order",
+  "ordering.mail.items": "What",
+  "ordering.mail.confirmationSubject": "Your order {code}",
+  "ordering.mail.confirmationText": "Thank you for your order. This is what we've got down, and the button takes you to a page that follows it.",
+  "ordering.mail.follow": "Follow your order",
+  "ordering.mail.sent": "You send an order",
+  "ordering.mail.sentSubject": "Your order {code} is on its way",
+  "ordering.mail.sentText": "It's packed, it's paid for and it has left us.",
+  "ordering.mail.sentButton": "See where it is",
+
+  "ordering.tracking.carrier": "Carried by",
+  "ordering.tracking.number": "Tracking number",
+  "ordering.shipping.takes": "How long it takes",
 
   "ordering.mine.title": "Your orders",
   "ordering.mine.none": "Orders you place on this device show here.",
@@ -403,16 +519,24 @@ export const ORDERING_VOCABULARY = {
 
   "ordering.setup.settings": "Set your sales tax, order times and ways to pay",
   "ordering.setup.delivery": "Set where deliveries start from",
+  "ordering.setup.shipping": "Set where you send orders, and what that costs",
 
   "ordering.admin.newOrders": "New orders",
   "ordering.admin.board": "Orders",
   "ordering.admin.boardAbout": "New orders, what's being made, and what's ready.",
+  "ordering.board.also": "orders, kitchen, tickets, online orders, pause, busy",
   "ordering.admin.history": "Order history",
   "ordering.admin.historyAbout": "Every order, with search and a spreadsheet to download.",
+  "ordering.history.also": "past orders, receipts, customers, search",
   "ordering.admin.sales": "Sales",
   "ordering.admin.salesAbout": "Takings by day, best sellers, busy hours and the cash-up.",
+  "ordering.sales.also": "takings, revenue, income, figures, cash-up, reports, tips, best sellers",
   "ordering.admin.delivery": "Delivery",
   "ordering.admin.deliveryAbout": "Where deliveries start from, and a test of any address.",
+  "ordering.delivery.also": "zones, distance, fees, drivers, map",
+  "ordering.admin.shipping": "Shipping",
+  "ordering.admin.shippingAbout": "Where orders can be sent, what that costs, and what can go.",
+  "ordering.shipping.also": "post, postage, parcels, zones, rates",
 
   "ordering.board.new": "New",
   "ordering.board.making": "Being made",
@@ -424,6 +548,8 @@ export const ORDERING_VOCABULARY = {
   "ordering.board.due": "Due {time}",
   "ordering.board.late": "Late",
   "ordering.board.for": "For {time}",
+  "ordering.board.ordered": "Ordered {time}",
+  "ordering.board.send": "Send it",
   "ordering.board.delay": "Running late",
   "ordering.board.onTime": "On time",
   "ordering.board.delayBy": "+{minutes} min",
@@ -554,8 +680,73 @@ export const ORDERING_VOCABULARY = {
   "ordering.deliveryPage.settings": "Fees, distance and times",
   "ordering.deliveryPage.off": "Delivery is switched off on the settings page.",
 
+  "ordering.send.title": "Send it",
+  "ordering.send.about": "Give the number when there is one: it goes to the customer by email, and it's on their order's page.",
+  "ordering.send.aboutQuiet": "Give the number when there is one: the customer sees it on their order's page.",
+  "ordering.send.carrier": "Who's carrying it",
+  "ordering.send.other": "Someone else",
+  "ordering.send.otherName": "Their name",
+  "ordering.send.number": "Tracking number (optional)",
+  "ordering.send.link": "Link to follow it (optional)",
+  "ordering.send.linkHint": "Paste it from their website or their email.",
+  "ordering.send.button": "Mark as sent",
+  "ordering.send.save": "Save",
+  "ordering.send.tell": "Email it to the customer as well",
+  "ordering.send.sent": "Sent {time}",
+  "ordering.send.done": "Order {code} is marked as sent.",
+  "ordering.send.saved": "The customer's page has the new details.",
+  "ordering.send.change": "Change how to follow it",
+  "ordering.send.byOthers": "Someone else is bringing it",
+  "ordering.send.byOthersAbout": "If a courier or a delivery company has it, add their link. The customer can watch it from their order's page.",
+  "ordering.send.copy": "Copy the address",
+  "ordering.send.copied": "Copied",
+  "ordering.send.slip": "Packing slip",
+
+  "ordering.slip.to": "To",
+  "ordering.slip.from": "From",
+  "ordering.slip.inside": "What's inside",
+  "ordering.slip.notes": "Their note",
+
+  "ordering.shippingPage.on": "Send orders by post or courier",
+  "ordering.shippingPage.onHint": "Checkout then offers it beside pickup. People pay by card before anything leaves.",
+  "ordering.shippingPage.needsCard": "This site can't take cards yet, so checkout won't offer shipping until it can.",
+  "ordering.shippingPage.rates": "Prices",
+  "ordering.shippingPage.ratesAbout": "One for each place, or a few to choose from. A province's price counts before its country's, and a country's before everywhere else's.",
+  "ordering.shippingPage.addRate": "Add a price",
+  "ordering.shippingPage.standard": "Standard",
+  "ordering.shippingPage.name": "What it's called",
+  "ordering.shippingPage.takes": "How long it takes",
+  "ordering.shippingPage.takesExample": "3 to 7 working days",
+  "ordering.shippingPage.places": "Where it goes",
+  "ordering.shippingPage.addPlace": "Add a country or a province",
+  "ordering.shippingPage.whole": "All of {country}",
+  "ordering.shippingPage.everywhere": "Everywhere else",
+  "ordering.shippingPage.everywhereHint": "It's for every place without a price of its own. Add one to keep it to that.",
+  "ordering.shippingPage.takeOut": "Take out {name}",
+  "ordering.shippingPage.otherCountries": "Other countries",
+  "ordering.shippingPage.price": "Price",
+  "ordering.shippingPage.priceHint": "Write 0 if it's always free.",
+  "ordering.shippingPage.each": "Each thing after the first",
+  "ordering.shippingPage.eachHint": "Leave it empty to charge once.",
+  "ordering.shippingPage.freeFrom": "free from {price}",
+  "ordering.shippingPage.freeOver": "Free for orders from",
+  "ordering.shippingPage.freeOverHint": "Leave it empty for never.",
+  "ordering.shippingPage.badAmount": "Check the amounts for {name}: write them like 12.50, and give it a price.",
+  "ordering.shippingPage.tax": "Sales tax there, in percent",
+  "ordering.shippingPage.taxHint": "Leave it empty for the usual {rate}%. Put 0 where you don't charge it.",
+  "ordering.shippingPage.then": "{price}, then {each} each",
+  "ordering.shippingPage.what": "What can go",
+  "ordering.shippingPage.everything": "Everything",
+  "ordering.shippingPage.some": "Only what I choose",
+  "ordering.shippingPage.someHint": "Anyone with something else in their order is told which thing has to be collected.",
+  "ordering.shippingPage.checkout": "At checkout",
+  "ordering.shippingPage.note": "A line under the prices",
+  "ordering.shippingPage.noteHint": "Such as the days you go to the post office. Leave it empty for none.",
+  "ordering.shippingPage.isTaxed": "Charge sales tax on shipping as well",
+
   "ordering.driver.title": "Deliveries",
   "ordering.driver.about": "The driver's list: what to take where.",
+  "ordering.driver.also": "driver, deliveries, route",
   "ordering.driver.toDeliver": "To deliver",
   "ordering.driver.none": "No deliveries right now.",
   "ordering.driver.start": "On my way",
@@ -567,8 +758,20 @@ export const ORDERING_VOCABULARY = {
   "ordering.driver.done": "Delivered in the last 12 hours",
   "ordering.driver.notReady": "Being made",
 
+  "ordering.approvals.title": "Approvals",
+  "ordering.approvals.about": "Discounts and refunds someone at the till would like to give. They wait for your answer.",
+  "ordering.approvals.also": "discounts, refunds, manager, allow",
+  "ordering.approvals.waiting": "Asked for at the till",
+  "ordering.approvals.none": "Nobody is waiting for you right now. When somebody at the till asks, it's here within a few seconds.",
+  "ordering.approvals.discount": "{name} would like to give {amount} off",
+  "ordering.approvals.refund": "{name} would like to give {amount} back",
+  "ordering.approvals.allow": "Allow it",
+  "ordering.approvals.refuse": "No",
+  "ordering.approvals.gone": "That was answered already, or waited too long.",
+
   "ordering.till.title": "Till",
   "ordering.till.about": "Sell over the counter, take payment for orders, and refunds.",
+  "ordering.till.also": "point of sale, POS, counter, cash, card, register, refunds, sell",
   "ordering.till.search": "Search or scan a barcode",
   "ordering.till.categories": "Categories",
   "ordering.till.all": "All",
@@ -608,7 +811,10 @@ export const ORDERING_VOCABULARY = {
   "ordering.till.receipts": "Recent sales",
   "ordering.till.receiptsNone": "No sales yesterday or today.",
   "ordering.till.refund": "Refund",
-  "ordering.till.approvalPin": "Manager's PIN",
+  "ordering.till.ask": "Ask a manager",
+  "ordering.till.waiting": "Waiting for a manager. They can allow it on their own phone: in the admin, under {page}.",
+  "ordering.till.allowed": "{name} allowed it.",
+  "ordering.till.refused": "{name} said no.",
   "ordering.till.cancel": "Back",
   "ordering.till.clear": "Clear the sale",
   "ordering.till.saving": "Saving…",
@@ -626,12 +832,8 @@ export const ORDERING_VOCABULARY = {
   "ordering.till.problem.quantity": "Check the quantities: whole numbers from 1.",
   "ordering.till.problem.gone": "Something in this sale is no longer in the catalog. Reload the till and add it again.",
   "ordering.till.problem.custom": "Give the extra item a name and a price.",
-  "ordering.till.problem.discountNeedsPin": "A manager's PIN is needed to give a discount.",
-  "ordering.till.problem.refundNeedsPin": "A manager's PIN is needed to give a refund.",
-  "ordering.till.problem.approval.wrongPin": "That PIN isn't right.",
-  "ordering.till.problem.approval.tooMany": "Too many wrong PINs. Wait a few minutes.",
-  "ordering.till.problem.approval.notAllowed": "That person can't approve this.",
-  "ordering.till.problem.approval.notSetUp": "PINs aren't set up on this site.",
+  "ordering.till.problem.discountNeedsApproval": "A manager has to allow this discount.",
+  "ordering.till.problem.refundNeedsApproval": "A manager has to allow this refund.",
   "ordering.till.problem.phone": "Check the customer's phone number, or leave it empty.",
   "ordering.till.problem.notSaved": "The sale couldn't be saved. Check the connection and try again.",
   "ordering.till.problem.cancelled": "Order {code} was cancelled. Ring the items up as a new sale instead.",
@@ -650,6 +852,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.activity.resumed": "Took online orders again",
   "ordering.activity.busy": "Set extra time on new orders to {minutes} minutes",
   "ordering.activity.location": "Set where deliveries start from: {label}",
+  "ordering.activity.shipping": "Changed where orders are sent, or what that costs",
   "ordering.activity.deletedTests": "Deleted {count} test orders",
   "ordering.activity.deletedTestsOne": "Deleted 1 test order",
 
@@ -660,8 +863,10 @@ export const ORDERING_VOCABULARY = {
   "ordering.permission.refunds": "Cancel paid orders and give refunds",
   "ordering.permission.delivery": "Set where deliveries start from",
   "ordering.permission.deliver": "See deliveries and mark them delivered",
+  "ordering.permission.shipping": "Set where orders can be sent, and what that costs",
   "ordering.permission.till": "Use the till",
-  "ordering.permission.discounts": "Give discounts at the till without a manager's PIN",
+  "ordering.permission.discounts": "Give discounts at the till without asking",
+  "ordering.permission.approvals": "Allow discounts and refunds that someone at the till asks for",
 
   "ordering.section.orders": "Online orders",
   "ordering.section.timing": "Order times",
@@ -688,7 +893,7 @@ export const ORDERING_VOCABULARY = {
   "ordering.setting.scheduleDaysHint": "0 for today only.",
   "ordering.setting.lastOrderMinutes": "Stop taking orders this long before closing",
   "ordering.setting.taxRate": "Sales tax",
-  "ordering.setting.taxRateHint": "0 for none. Items in categories marked without tax aren't taxed.",
+  "ordering.setting.taxRateHint": "0 for none. [catalog.items] in [catalog.categories] marked without tax aren't taxed.",
   "ordering.setting.taxLabel": "The tax's name on orders and receipts",
   "ordering.setting.taxIncluded": "Prices already include the tax (VAT)",
   "ordering.setting.taxDelivery": "Tax the delivery fee",

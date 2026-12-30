@@ -4,14 +4,17 @@ import {
   businessStructuredData,
   describeContact,
   describeHours,
+  localeRegion,
   pageMetaTags,
   siteOrigin,
   type MetaTag,
   type PageMetaInput,
   type ResolvedSite,
 } from "../core/index.js";
+import { pageUrl } from "./address.js";
 import type { Database } from "./database.js";
 import { getSiteHours } from "./hours.js";
+import type { MailSender } from "./mail.js";
 import type { Settings } from "./settings.js";
 
 /** What every loader and action can reach through `getTueely(context)`. */
@@ -28,6 +31,10 @@ export interface TueelyServerContext {
   readonly waitUntil: (promise: Promise<unknown>) => void;
   /** "development" while running `react-router dev`, else "production". */
   readonly mode: string;
+  /** The address this request came to: "https://example.com". For links in an email when the config has no site.url. */
+  readonly origin?: string;
+  /** What sends email, on a site that gives createTueelyHandler its own. Without it, the EMAIL binding does. */
+  readonly mailer?: MailSender | null;
 }
 
 export const tueelyContext = createContext<TueelyServerContext>();
@@ -75,7 +82,7 @@ export async function getSiteData(context: Readonly<RouterContextProvider>, requ
     hours: hours.week
       ? describeHours(hours.week, { timeZone: timezone, locale, t: site.t, now: new Date(), special: hours.special })
       : null,
-    contact: describeContact(site.site.contact, site.t),
+    contact: describeContact(site.site.contact, site.t, localeRegion(locale)),
     structuredData: businessStructuredData(site, siteOrigin(site, request?.url), hours.week),
     announcement: announcement?.trim() ? announcement.trim() : null,
   };
@@ -101,6 +108,6 @@ export function getPageMeta(
   page: Omit<PageMetaInput, "path"> & { readonly path?: string } = {},
 ): MetaTag[] {
   const { site } = getTueely(context);
-  const url = new URL(request.url);
+  const url = pageUrl(request);
   return pageMetaTags(site, siteOrigin(site, url.href), { ...page, path: page.path ?? url.pathname });
 }

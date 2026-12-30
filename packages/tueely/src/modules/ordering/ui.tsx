@@ -192,7 +192,7 @@ export function ChoicesDialog({ item, words, currency, locale, onClose, onAdd }:
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="tueely-dialog m-auto w-[min(34rem,calc(100vw-1.5rem))] overflow-hidden rounded-[min(var(--radius-card),1.5rem)] bg-card p-0 text-foreground shadow-2xl"
+      className="tueely-dialog on-card m-auto w-[min(34rem,calc(100vw-1.5rem))] overflow-hidden rounded-[min(var(--radius-card),1.5rem)] p-0 shadow-2xl"
     >
       <form
         method="dialog"
@@ -279,7 +279,7 @@ export function CartBar({ checkoutHref, orderHref, words, currency, locale }: Ca
   const cart = useCart();
   const framed = useFrameCart();
   if (framed || !cart.ready) return null;
-  const bar = "sticky bottom-0 z-20 mt-8 border-t border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur";
+  const bar = "sticky bottom-(--player-height,0px) z-20 mt-8 border-t border-border bg-card/95 px-4 py-3 shadow-lg backdrop-blur";
   if (cart.count === 0) {
     if (!cart.recent) return null;
     return (

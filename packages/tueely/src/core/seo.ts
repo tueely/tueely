@@ -12,6 +12,7 @@
  */
 import type { ResolvedSite } from "./config.js";
 import { WEEKDAYS, type TimeRange, type WeeklyHours } from "./hours.js";
+import { localeRegion, normalizePhone } from "./phone.js";
 
 /** One tag for React Router's meta export: { title }, { name, content }, { property, content } or { tagName: "link", ... }. */
 export type MetaTag = Readonly<Record<string, string>>;
@@ -132,7 +133,8 @@ export function businessStructuredData(
     url: origin ? `${origin}/` : undefined,
     logo: logo ? absoluteUrl(origin, logo) : undefined,
     image: image ? absoluteUrl(origin, image) : undefined,
-    telephone: contact?.phone,
+    // Whoever reads this could be anywhere.
+    telephone: contact?.phone?.startsWith("+") ? contact.phone : contact?.phone && (normalizePhone(contact.phone, localeRegion(site.site.locale)) ?? contact.phone),
     email: contact?.email,
     address: address
       ? compact({
@@ -159,13 +161,17 @@ export function businessStructuredData(
 
 /** sitemap.xml for the paths, on the origin. */
 export function sitemapXml(origin: string, paths: readonly string[]): string {
-  const urls = paths.map((path) => `  <url><loc>${escapeXml(absoluteUrl(origin, path))}</loc></url>`);
+  const urls = paths.map((path) => `  <url><loc>${xmlText(absoluteUrl(origin, path))}</loc></url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
 }
 
-/** robots.txt that lets every crawler in and points to the sitemap. */
-export function robotsTxt(origin: string): string {
-  return `User-agent: *\nAllow: /\n\nSitemap: ${absoluteUrl(origin, "/sitemap.xml")}\n`;
+/**
+ * robots.txt that lets every crawler in and points to the sitemap. A site that
+ * isn't to be shown in search engines lets them in too, without pointing them
+ * anywhere: its pages ask to be left out, and who can't open them can't read that.
+ */
+export function robotsTxt(origin: string, isShown = true): string {
+  return `User-agent: *\nAllow: /\n${isShown ? `\nSitemap: ${absoluteUrl(origin, "/sitemap.xml")}\n` : ""}`;
 }
 
 const SCHEMA_DAYS = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" } as const;
@@ -184,6 +190,13 @@ function compact(object: Record<string, unknown>): StructuredData {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined && value !== ""));
 }
 
-function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+/** Text as XML takes it, for a sitemap or a feed: marked up, and without the control characters it forbids. */
+export function xmlText(text: string): string {
+  return text
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 }

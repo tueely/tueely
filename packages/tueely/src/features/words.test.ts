@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { resolveSite } from "../core/index.js";
 import { RENAMED_WORDS } from "../core/vocabulary.js";
-import { appointments, restaurant, retail } from "../presets/index.js";
+import { appointments, restaurant, retail, school } from "../presets/index.js";
 import { createModules, FEATURE_NAMES, listFeatures } from "./index.js";
 
 const SOURCE = fileURLToPath(new URL("../", import.meta.url));
@@ -16,13 +16,14 @@ const site = resolveSite({
   site: { name: "Words", locale: "en-CA", currency: "CAD", timezone: "America/Toronto" },
   modules: everything,
   admin: {},
+  mail: { from: "noreply@example.com" },
 });
 
-/** Named like a key, but not one a site has: what tries are counted under, and pages only the package's route list has. */
-const OTHERS = new Set(["bookings.request", "core.code", "core.pin", "events.signup", "jobs.apply", "loyalty.open", "ordering.address", "ordering.place", "ordering.unpaid", "reviews.write", "core.adminLayout", "core.notFound", "core.page"]);
+/** Named like a key, but not one a site has: what tries are counted under, pages only the package's route list has, and another site's domain. */
+const OTHERS = new Set(["channels.listens", "forms.gle", "bookings.request", "core.code", "core.pin", "events.signup", "forms.send", "jobs.apply", "loyalty.open", "ordering.address", "ordering.place", "ordering.unpaid", "reviews.write", "sharing.presses", "core.test", "core.adminLayout", "core.notFound", "core.page"]);
 
-/** A word, a setting, a page or a permission. */
-const isKnown = (key: string): boolean => site.t(key) !== key || site.settings.has(key) || site.permissions.has(key) || site.hasRoute(key) || OTHERS.has(key);
+/** A word, a setting, a page, a permission or an email. */
+const isKnown = (key: string): boolean => site.t(key) !== key || site.settings.has(key) || site.permissions.has(key) || site.hasRoute(key) || site.mails.has(key) || OTHERS.has(key);
 
 const files = readdirSync(SOURCE, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && !file.startsWith("samples"));
 
@@ -40,7 +41,7 @@ describe("words", () => {
   });
 
   it("exist in the package for each one a preset changes", () => {
-    for (const preset of [restaurant(), retail(), appointments()]) {
+    for (const preset of [restaurant(), retail(), appointments(), school()]) {
       const unknown = Object.keys(preset.vocabulary ?? {}).filter((key) => site.t(key) === key);
       expect(unknown, preset.name).toEqual([]);
       const pages = Object.keys(preset.paths ?? {}).filter((id) => !site.hasRoute(id));

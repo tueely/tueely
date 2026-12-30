@@ -11,6 +11,8 @@ export interface Settings {
   get<T = unknown>(key: string): Promise<T | undefined>;
   /** Saves a value. Throws when the setting doesn't accept it: check it with checkSetting first. */
   set(key: string, value: unknown): Promise<void>;
+  /** Reads them again the next time, after they were written in some other way. */
+  forget(): void;
 }
 
 export function createSettings(db: Database, site: ResolvedSite): Settings {
@@ -54,6 +56,9 @@ export function createSettings(db: Database, site: ResolvedSite): Settings {
         )
         .bind(key, JSON.stringify(value), new Date().toISOString())
         .run();
+      stored = undefined;
+    },
+    forget() {
       stored = undefined;
     },
   };

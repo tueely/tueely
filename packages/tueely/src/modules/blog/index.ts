@@ -1,13 +1,28 @@
 // Module shape.
-import { defineModule, type SettingDefinition } from "../../core/index.js";
+import { defineModule, editorId, type SettingDefinition } from "../../core/index.js";
 import type { Database } from "../../server/index.js";
 
 const page = (file: string) => `dist/modules/blog/routes/${file}.js`;
 const section = "blog.title";
 
 const SETTINGS: Record<string, SettingDefinition> = {
+  "blog.layout": {
+    default: "lead",
+    description: "How posts are listed: the newest one big and the rest in rows, all as cards, or only their titles under each month.",
+    label: "blog.setting.layout",
+    section,
+    input: {
+      kind: "choice",
+      choices: [
+        { value: "lead", label: "blog.setting.layout.lead" },
+        { value: "cards", label: "blog.setting.layout.cards" },
+        { value: "titles", label: "blog.setting.layout.titles" },
+      ],
+    },
+  },
   "blog.perPage": { default: 9, label: "blog.setting.perPage", section, input: { kind: "number", min: 3, max: 48 } },
   "blog.showAuthor": { default: true, label: "blog.setting.showAuthor", section },
+  "blog.showArchive": { default: false, label: "blog.setting.showArchive", hint: "blog.setting.showArchiveHint", section },
 };
 
 /**
@@ -41,6 +56,7 @@ export function blog() {
       { id: "blog.index", path: "blog", file: page("blog-page") },
       { id: "blog.feed", path: "blog/feed.xml", file: page("feed"), area: "api", private: false },
       { id: "blog.topic", path: "blog/topic/:topic", file: page("topic-page") },
+      { id: "blog.archive", path: "blog/archive/:month", file: page("archive-page") },
       { id: "blog.post", path: "blog/:post", file: page("post-page") },
       { id: "blog.admin", path: "admin/blog", file: page("admin-posts"), area: "admin" },
       { id: "blog.adminTopics", path: "admin/blog/topics", file: page("admin-topics"), area: "admin" },
@@ -53,6 +69,7 @@ export function blog() {
         route: "blog.admin",
         label: "blog.admin.title",
         description: "blog.admin.about",
+        also: "blog.admin.also",
         permission: "blog.write",
         group: "website",
         icon: "write",
@@ -70,14 +87,43 @@ export function blog() {
         done: async ({ db }) => (await db.prepare("SELECT 1 AS found FROM blog_posts LIMIT 1").first()) !== null,
       },
     ],
+    adminTabs: [{ route: "blog.adminTopics", label: "blog.admin.topics", description: "blog.admin.topicsAbout", also: "blog.admin.topicsAlso", permission: "blog.manage" }],
+    editors: {
+      "blog.index": { route: "blog.admin", permission: "blog.write" },
+      "blog.topic": { route: "blog.adminTopics", permission: "blog.manage" },
+      "blog.post": { route: "blog.adminPost", permission: "blog.write", find: editorId("blog_posts", "post") },
+    },
     migrations: "migrations/blog",
+    content: [
+      { table: "blog_topics", title: "blog.content.topics", name: ["name"], unique: ["slug"], page: { route: "blog.topic", param: "topic" }, edit: { route: "blog.adminTopics", permission: "blog.manage" } },
+      {
+        table: "blog_posts",
+        title: "blog.admin.title",
+        name: ["title"],
+        needs: { topic_id: "blog_topics" },
+        unique: ["slug"],
+        stays: ["staff_id"],
+        counts: "version",
+        page: { route: "blog.post", param: "post" },
+        // A writer sees only their own posts and the published ones, so only an editor finds any by its title.
+        edit: { route: "blog.adminPost", permission: "blog.edit" },
+        before: `INSERT INTO blog_versions (id, post_id, version, title, excerpt, body, saved_by, saved_at)
+          SELECT lower(hex(randomblob(12))), id, version, title, excerpt, body, updated_by, updated_at FROM blog_posts WHERE id IN (SELECT value FROM json_each(?1))`,
+      },
+      { table: "blog_post_topics", key: ["post_id", "topic_id"], partOf: { column: "post_id", table: "blog_posts" }, needs: { topic_id: "blog_topics" } },
+    ],
+    stays: ["blog_versions"],
     vocabulary: BLOG_VOCABULARY,
     sitemapPaths: async (db, href) => {
       const now = new Date().toISOString();
       const [posts, topics] = await Promise.all([
         db.prepare("SELECT slug, title FROM blog_posts WHERE status = 'published' AND published_at <= ? ORDER BY published_at DESC LIMIT 5000").bind(now).all<{ slug: string; title: string }>(),
         db
-          .prepare("SELECT slug, name FROM blog_topics t WHERE EXISTS (SELECT 1 FROM blog_posts p WHERE p.topic_id = t.id AND p.status = 'published' AND p.published_at <= ?) ORDER BY position")
+          .prepare(
+            `SELECT slug, name FROM blog_topics t
+             WHERE EXISTS (SELECT 1 FROM blog_posts p LEFT JOIN blog_post_topics x ON x.post_id = p.id WHERE (p.topic_id = t.id OR x.topic_id = t.id) AND p.status = 'published' AND p.published_at <= ?)
+             ORDER BY position`,
+          )
           .bind(now)
           .all<{ slug: string; name: string }>(),
       ]);
@@ -106,6 +152,9 @@ export const BLOG_VOCABULARY = {
   "blog.older": "Older",
   "blog.page": "Page {page} of {pages}",
   "blog.feed": "Follow by RSS",
+  "blog.archive": "Look back",
+  "blog.archive.posts": "{month}, {count} posts",
+  "blog.archive.postsOne": "{month}, 1 post",
   "blog.notFound": "That post isn't here any more.",
   "blog.preview": "Only you can see this. It isn't published yet.",
   "blog.previewEdit": "Go on writing",
@@ -115,8 +164,14 @@ export const BLOG_VOCABULARY = {
   "blog.permission.edit": "Change anyone's posts",
   "blog.permission.publish": "Publish, schedule and take down posts",
   "blog.permission.manage": "Delete posts and set up topics",
+  "blog.setting.layout": "How posts are listed",
+  "blog.setting.layout.lead": "The newest one big, the rest in rows",
+  "blog.setting.layout.cards": "As cards with their photos",
+  "blog.setting.layout.titles": "Only titles, under each month",
   "blog.setting.perPage": "Posts on a page",
   "blog.setting.showAuthor": "Show who wrote each post",
+  "blog.setting.showArchive": "Show the archive under the posts",
+  "blog.setting.showArchiveHint": "Every month with posts in it, once there are more than three, and a page for each.",
   "blog.setup": "Write your first post",
 
   "blog.state.draft": "Draft",
@@ -127,6 +182,7 @@ export const BLOG_VOCABULARY = {
 
   "blog.admin.title": "Posts",
   "blog.admin.about": "Write posts, see what's waiting for review, and choose when each goes up.",
+  "blog.admin.also": "blog, posts, articles, news, journal, write, drafts, topics",
   "blog.admin.toReview": "Posts to review",
   "blog.admin.add": "Write a post",
   "blog.admin.view.all": "All",
@@ -141,6 +197,8 @@ export const BLOG_VOCABULARY = {
   "blog.admin.search": "Search posts",
   "blog.admin.find": "Search",
   "blog.admin.topics": "Topics",
+  "blog.admin.topicsAlso": "categories, tags, subjects",
+  "blog.content.topics": "Topics for posts",
   "blog.admin.topicsAbout": "What your posts are about. Each topic has its own page, and readers can choose one.",
   "blog.admin.back": "Posts",
   "blog.admin.changed": "Changed {when} by {name}",
@@ -152,11 +210,13 @@ export const BLOG_VOCABULARY = {
 
   "blog.field.title": "Title",
   "blog.field.body": "Post",
-  "blog.field.bodyHint": "Select words to make them bold or a link. Drop in a photo wherever you want it.",
+  "blog.field.bodyHint": "Select words to make them bold or a link. Drop photos in wherever you want them: several at once sit side by side.",
   "blog.field.excerpt": "In a sentence or two",
   "blog.field.excerptHint": "For the list of posts and for search engines. Leave it empty to use the first lines.",
-  "blog.field.topic": "Topic",
+  "blog.field.topic": "Main topic",
   "blog.field.noTopic": "No topic",
+  "blog.field.alsoAbout": "Also about (optional)",
+  "blog.field.alsoAboutHint": "The post is listed under these too.",
   "blog.field.cover": "Main photo",
   "blog.field.author": "Written by",
   "blog.field.featured": "Keep it at the top",

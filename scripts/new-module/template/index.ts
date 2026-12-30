@@ -23,6 +23,9 @@ export function __CAMEL__(options: __PASCAL__Options = {}) {
     options,
     // Owner-editable settings. Keys start with "__NAME__.".
     settings: {},
+    // What it's about, one and many, when a business has its own word for it:
+    // "[a __NAME__.thing]" in a text below is "a thing", or what a site calls it.
+    // names: { "__NAME__.thing": ["thing", "things"] },
     // Every word it shows. Presets rename them for each kind of business.
     vocabulary: {
       "__NAME__.title": "__TITLE__",
@@ -43,10 +46,18 @@ export function __CAMEL__(options: __PASCAL__Options = {}) {
     //   { id: "__NAME__.admin", path: "admin/__NAME__", file: "dist/modules/__NAME__/routes/admin-__NAME__.js", area: "admin" },
     // ],
     // nav: [{ route: "__NAME__.index", label: "__NAME__.title" }],
-    // adminNav: [{ route: "__NAME__.admin", label: "__NAME__.title", permission: "__NAME__.manage", group: "website", icon: "star" }],
+    // `also` is the wording key for what else people call it, for "Find a page" in the admin: "stars, ratings".
+    // adminNav: [{ route: "__NAME__.admin", label: "__NAME__.title", also: "__NAME__.also", permission: "__NAME__.manage", group: "website", icon: "star" }],
+    // editors: { "__NAME__.index": { route: "__NAME__.admin", permission: "__NAME__.manage" } },
     // dashboard: [{ permission: "__NAME__.manage", load: async (context) => (await import("./dashboard.js")).__CAMEL__Dashboard(context) }],
     // setup: [{ label: "__NAME__.setup", route: "__NAME__.admin", permission: "__NAME__.manage", done: async ({ db }) => … }],
     // sitemapPaths: async (db, href) => [{ path: href("__NAME__.item", { item: "…" }), title: "…" }],
     migrations: "migrations/__NAME__",
+    // Which of its tables have what the business wrote, in `content`: that can be
+    // copied between the test site and the real one, see core/content.ts. The
+    // others, such as what people sent, stay where they are.
+    //
+    // content: [{ table: "__TABLE__things", title: "__NAME__.title", name: ["name"], edit: { route: "__NAME__.admin", permission: "__NAME__.manage" } }],
+    stays: ["__TABLE__examples"],
   });
 }

@@ -1,6 +1,7 @@
 // The contact page: the business's details, and a form to send a message.
 import { useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { getPageMeta, getTueely } from "../../../server/index.js";
+import { PAGE_TOP } from "../../../ui/index.js";
 import { EnquiryForm } from "../enquiry-form.js";
 import { EnquiryPageFrame } from "../page-frame.js";
 import { enquiryAction, enquiryPage } from "../page.js";
@@ -15,6 +16,8 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     ...(await enquiryPage(context, request)),
   };
 }
+
+export const handle = PAGE_TOP;
 
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 

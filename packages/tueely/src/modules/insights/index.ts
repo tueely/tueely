@@ -17,10 +17,11 @@ export function insights() {
     package: "tueely",
     permissions: { "insights.view": { label: "insights.permission.view", roles: ["manager", "editor"] } },
     routes: [{ id: "insights.admin", path: "admin/visitors", file: page("admin-insights"), area: "admin" }],
-    adminNav: [{ route: "insights.admin", label: "insights.title", description: "insights.admin.about", permission: "insights.view", group: "website", icon: "chart" }],
+    adminNav: [{ route: "insights.admin", label: "insights.title", description: "insights.admin.about", also: "insights.admin.also", permission: "insights.view", group: "website", icon: "chart" }],
     dashboard: [{ permission: "insights.view", load: async (context) => (await import("./dashboard.js")).insightsDashboard(context) }],
     onVisit: async (visit) => (await import("./server.js")).recordVisit(visit),
     migrations: "migrations/insights",
+    stays: ["insights_pages", "insights_visits", "insights_today", "insights_keys"],
     vocabulary: INSIGHTS_VOCABULARY,
   });
 }
@@ -34,6 +35,8 @@ export const INSIGHTS_VOCABULARY = {
   "insights.change": "{change} on the week before",
 
   "insights.admin.about": "Who comes to the website, counted without cookies.",
+
+  "insights.admin.also": "visitors, visits, views, statistics, analytics, figures, traffic",
   "insights.admin.period": "Period",
   "insights.admin.days": "{count} days",
   "insights.admin.visits": "Visits",

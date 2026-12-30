@@ -14,7 +14,8 @@ const section = "enquiries.section";
 /**
  * Messages from the website: a contact form and, as an option, a form
  * asking for a quote. Each lands in the admin for staff to answer by phone
- * or email and mark replied. Nothing is sent automatically.
+ * or email and mark replied. On a site that sends email, it goes to the
+ * business too, and the owner can switch on an automatic reply.
  */
 export function enquiries(options: EnquiriesOptions = {}) {
   const routes: ModuleRoute[] = [
@@ -49,6 +50,7 @@ export function enquiries(options: EnquiriesOptions = {}) {
         route: "enquiries.inbox",
         label: "enquiries.admin.title",
         description: "enquiries.admin.about",
+        also: "enquiries.admin.also",
         permission: "enquiries.manage",
         group: "day",
         icon: "message",
@@ -56,7 +58,14 @@ export function enquiries(options: EnquiriesOptions = {}) {
         count: async (db: Database) => (await db.prepare("SELECT COUNT(*) AS count FROM enquiries_messages WHERE status = 'new'").first<{ count: number }>())?.count ?? 0,
       },
     ],
+    mails: [
+      { key: "enquiries.received", to: "business", label: "enquiries.mail.received", subject: "enquiries.mail.subject.message", button: "enquiries.mail.open" },
+      { key: "enquiries.reply", to: "visitor", label: "enquiries.mail.received", subject: "enquiries.mail.replySubject", text: "enquiries.mail.replyText" },
+    ],
+    // What's on it is the business's own details, and its hours.
+    editors: { "enquiries.contact": { route: "core.business", permission: "core.business" } },
     migrations: "migrations/enquiries",
+    stays: ["enquiries_messages"],
     vocabulary: ENQUIRIES_VOCABULARY,
   });
 }
@@ -101,7 +110,9 @@ export const ENQUIRIES_VOCABULARY = {
 
   "enquiries.admin.title": "Messages",
   "enquiries.admin.about": "Messages and requests for a quote from the website.",
+  "enquiries.admin.also": "messages, contact, questions, quotes, enquiries, inbox",
   "enquiries.admin.intro": "Messages from the website. Reply by phone or email, then mark them here. Nothing is sent automatically.",
+  "enquiries.admin.introMail": "Messages from the website. Reply by phone or email, then mark them here. People who leave an email get your automatic reply at once.",
   "enquiries.admin.toAnswer": "Messages to answer",
   "enquiries.admin.view.new": "To answer",
   "enquiries.admin.view.replied": "Replied",
@@ -132,6 +143,15 @@ export const ENQUIRIES_VOCABULARY = {
   "enquiries.status.replied": "Replied",
   "enquiries.status.closed": "Closed",
   "enquiries.activity.status": "Marked {name}'s message {status}",
+
+  "enquiries.mail.received": "Someone sends a message",
+  "enquiries.mail.subject.message": "New message from {name}",
+  "enquiries.mail.subject.quote": "{name} is asking for a price",
+  "enquiries.mail.open": "Open it in the admin",
+  "enquiries.mail.date": "Date",
+  "enquiries.mail.guests": "How many",
+  "enquiries.mail.replySubject": "We've got your message",
+  "enquiries.mail.replyText": "Thanks for writing. We read every message, and we'll get back to you as soon as we can.",
 
   "enquiries.permission.manage": "Answer messages from the website",
   "enquiries.section": "Messages",

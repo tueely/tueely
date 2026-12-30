@@ -10,11 +10,15 @@
  */
 import type { ReactNode } from "react";
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation, useRouteLoaderData, type MetaDescriptor } from "react-router";
+import { AudioPlayer } from "../modules/channels/ui.js";
 import { NewsletterForm } from "../modules/newsletter/ui.js";
 import { CartButton, CartPanel, CartStrip } from "../modules/ordering/ui.js";
-import { Announcement, JsonLd, SiteFooter, SiteHeader, useIsStaffPage, usePageFrame } from "../ui/index.js";
+import { HelpButton } from "../modules/website/ui.js";
+import { Announcement, EmbedProvider, JsonLd, PageTopsContext, PhotoViewerProvider, SiteFooter, SiteHeader, useIsStaffPage, usePageFrame } from "../ui/index.js";
 import type { FrameData } from "./frame.js";
 import { PageMessage } from "./message.js";
+import { StaffButton } from "./staff-button.js";
+import { TestSiteBand } from "./test-site-band.js";
 
 export type { FrameData } from "./frame.js";
 export { PageMessage } from "./message.js";
@@ -66,12 +70,14 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
   const page = usePageFrame();
   const { pathname } = useLocation();
   if (!frame) return <>{children}</>;
-  const { site, nav, actions, contact, hours, links, small, cart, newsletter, words, announcement } = frame;
+  const { site, nav, actions, contact, hours, links, small, cart, newsletter, player, edit, help, tops, words, announcement, testSite } = frame;
+  const onBrand = page.header === "brand" || (page.header === "top" && tops === "painted");
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#page" className="sr-only z-50 bg-ink px-5 py-3 font-semibold text-ink-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         {words["core.nav.skip"]}
       </a>
+      {testSite ? <TestSiteBand {...testSite} /> : null}
       <Announcement text={announcement} />
       <SiteHeader
         site={site}
@@ -79,7 +85,7 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         actions={actions}
         status={hours?.status ?? null}
         contact={contact}
-        tone={page.header}
+        tone={onBrand ? "brand" : "plain"}
         tagline={false}
         sticky
         words={{ main: words["core.nav.main"], menu: words["core.nav.menu"], close: words["core.nav.close"], more: words["core.nav.more"] }}
@@ -87,7 +93,13 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         {cart ? <CartButton cart={cart} /> : null}
       </SiteHeader>
       <div id="page" tabIndex={-1} className="flex-1 outline-none">
-        {children}
+        <PhotoViewerProvider
+          words={{ larger: words["core.photo.larger"], close: words["core.photo.close"], previous: words["core.photo.previous"], next: words["core.photo.next"], photoOf: words["core.photo.of"] }}
+        >
+          <EmbedProvider words={frame.embed}>
+            <PageTopsContext value={tops}>{children}</PageTopsContext>
+          </EmbedProvider>
+        </PhotoViewerProvider>
       </div>
       {cart ? <CartStrip cart={cart} /> : null}
       <SiteFooter site={site} nav={nav} contact={page.footer === "short" ? null : contact} hours={page.footer === "short" ? null : hours} links={links} small={small} words={{ explore: words["core.footer.explore"] }}>
@@ -102,6 +114,9 @@ export function SiteFrame({ children }: { readonly children: ReactNode }) {
         ) : null}
       </SiteFooter>
       {cart ? <CartPanel cart={cart} /> : null}
+      {player ? <AudioPlayer words={player} /> : null}
+      {edit ? <StaffButton edit={edit} /> : null}
+      {help ? <HelpButton help={help} phone={contact?.phone ?? null} status={hours?.status ?? null} /> : null}
       <JsonLd data={frame.structuredData} />
     </div>
   );

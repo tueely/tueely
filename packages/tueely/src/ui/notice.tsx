@@ -1,5 +1,6 @@
 // A message in a box: something saved, something wrong, something to know.
 import type { ReactNode } from "react";
+import { curlyApostrophes } from "../core/index.js";
 import { IconDone, IconInfo, IconWarning } from "./icons.js";
 
 export interface NoticeProps {
@@ -59,7 +60,7 @@ export function Announcement({ text, className }: AnnouncementProps) {
   if (!text) return null;
   return (
     <div role="status" className={`bg-ink px-5 py-2.5 text-center text-sm font-medium leading-snug text-ink-foreground ${className ?? ""}`}>
-      {text}
+      {curlyApostrophes(text)}
     </div>
   );
 }

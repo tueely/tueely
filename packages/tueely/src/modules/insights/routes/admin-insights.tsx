@@ -1,7 +1,7 @@
 // The figures: how many, when, which pages, and where from.
 import { useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, BarList, ColumnChart, Figures, FilterTabs, wordsUnder } from "../../../admin/index.js";
-import { changeSince, formatDate, scaleSteps, type DashboardFigure } from "../../../core/index.js";
+import { changeSince, dateFormat, formatDate, numberFormat, scaleSteps, type DashboardFigure } from "../../../core/index.js";
 import { getTueely, pageTitles, requireStaff } from "../../../server/index.js";
 import { Disclosure } from "../../../ui/index.js";
 import { INSIGHTS_VOCABULARY } from "../index.js";
@@ -19,11 +19,11 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const asked = Number(new URL(request.url).searchParams.get("days"));
   const length = PERIODS.find((days) => days === asked) ?? 30;
   const [insights, titles] = await Promise.all([readInsights(db, timezone, length), pageTitles(site, db)]);
-  const number = new Intl.NumberFormat(locale);
-  const short = new Intl.NumberFormat(locale, { notation: "compact" });
-  const each = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
-  const percent = new Intl.NumberFormat(locale, { style: "percent" });
-  const day = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  const number = numberFormat(locale);
+  const short = numberFormat(locale, { notation: "compact" });
+  const each = numberFormat(locale, { maximumFractionDigits: 1 });
+  const percent = numberFormat(locale, { style: "percent" });
+  const day = dateFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
   const href = site.href("insights.admin");
   const nameOf = (path: string) => (path === "/" ? t("insights.admin.home") : (titles.get(path) ?? path));
   const compared = (now: number, before: number): Pick<DashboardFigure, "change"> => {

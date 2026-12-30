@@ -7,6 +7,7 @@
  * A local date is written "2026-12-24". An instant is milliseconds since
  * 1970 (Date.getTime()).
  */
+import { dateFormat } from "./formats.js";
 
 const MINUTE = 60_000;
 const DAY_MS = 86_400_000;
@@ -98,25 +99,10 @@ interface ZonedParts {
   readonly second: number;
 }
 
-// One formatter per timezone, kept for the life of the Worker: they're slow to create.
-const formatters = new Map<string, Intl.DateTimeFormat>();
+const ALL_PARTS = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
 
 function zonedParts(instant: Date | number, timeZone: string): ZonedParts {
-  let format = formatters.get(timeZone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-    formatters.set(timeZone, format);
-  }
-  const parts = format.formatToParts(typeof instant === "number" ? new Date(instant) : instant);
+  const parts = dateFormat("en-US", { ...ALL_PARTS, timeZone }).formatToParts(typeof instant === "number" ? new Date(instant) : instant);
   const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
   // Some engines write midnight as "24" even with hourCycle h23.
   return { year: part("year"), month: part("month"), day: part("day"), hour: part("hour") % 24, minute: part("minute"), second: part("second") };

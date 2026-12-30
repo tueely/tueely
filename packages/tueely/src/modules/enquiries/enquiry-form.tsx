@@ -1,7 +1,8 @@
 // The form on the contact and quote pages.
 import { Form, Link, useActionData, useNavigation } from "react-router";
 import { BotTrap, Button, buttonClass, Field, Input, Notice, TextArea, useAnswer } from "../../ui/index.js";
-import type { EnquiryActionData, EnquiryWords } from "./page.js";
+import type { EnquiryWords } from "./page.js";
+import type { EnquiryAnswer } from "./server.js";
 
 export interface EnquiryFormProps {
   readonly kind: "message" | "quote";
@@ -15,7 +16,7 @@ export interface EnquiryFormProps {
 }
 
 export function EnquiryForm({ kind, words: w, open, dates, href, start }: EnquiryFormProps) {
-  const result = useActionData<EnquiryActionData>();
+  const result = useActionData<EnquiryAnswer>();
   const answer = useAnswer(result);
   const navigation = useNavigation();
   const sending = navigation.state === "submitting";
@@ -23,7 +24,7 @@ export function EnquiryForm({ kind, words: w, open, dates, href, start }: Enquir
 
   if (result?.ok) {
     return (
-      <section ref={answer} tabIndex={-1} className="rounded-card bg-primary p-7 text-primary-foreground outline-none sm:p-12">
+      <section ref={answer} tabIndex={-1} className="tone-brand rounded-card p-7 outline-none sm:p-12">
         <h2 className="display-lg">{w["enquiries.sentTitle"]}</h2>
         <p className="mt-4 max-w-xl text-lg leading-relaxed sm:text-xl">{result.message}</p>
         <Link to={href} className={`${buttonClass("outline")} mt-8`}>

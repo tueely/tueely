@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { defineConfig, resolveSite } from "../core/index.js";
-import { appointments, restaurant, retail } from "../presets/index.js";
+import { appointments, restaurant, retail, school } from "../presets/index.js";
 import { privatePaths } from "../server/index.js";
 import { rows, testDatabase } from "../testing/index.js";
 import { createModules, FEATURE_NAMES, listFeatures } from "./index.js";
@@ -15,7 +15,7 @@ describe("features", () => {
   });
 
   it("says what each one is, in the words of the business", () => {
-    for (const preset of [undefined, restaurant(), retail(), appointments()]) {
+    for (const preset of [undefined, restaurant(), retail(), appointments(), school()]) {
       for (const feature of listFeatures(preset)) {
         expect(feature.title, feature.name).not.toBe("");
         expect(feature.title, feature.name).not.toMatch(/^[a-z]+\./);
@@ -54,7 +54,7 @@ describe("features", () => {
     const site = resolveSite(defineConfig({ site: { name: "Example Café" }, admin: true, modules: createModules(FEATURE_NAMES) }));
     const isPrivate = privatePaths(site);
     const open = site.routes.filter((route) => route.area !== "site" && !isPrivate(`/${route.resolvedPath.replace(/:\w+|\*/g, "x")}`));
-    expect(open.map((route) => route.id).sort()).toEqual(["blog.feed", "core.media", "events.calendar"]);
+    expect(open.map((route) => route.id).sort()).toEqual(["blog.feed", "channels.feed", "channels.file", "channels.tracks", "core.media", "events.calendar"]);
   });
 });
 

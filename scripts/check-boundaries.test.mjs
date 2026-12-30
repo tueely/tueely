@@ -232,3 +232,10 @@ test("lets everyone read core's tables, and only core's code change them", () =>
 test("lets example content fill any table", () => {
   assert.deepEqual(inspect({ "samples/restaurant.ts": 'insert("catalog_items", items);\ninsert("blog_posts", posts);\n' }, TABLES).problems, []);
 });
+
+test("lets the command write files that import what it may not, and still reads its own imports", () => {
+  const { problems } = inspect({
+    "cli/shell.ts": ['import { x } from "vite";', "export const one = (name) => `a ${name ? `${name}` : \"}\"}`;", "export const file = (name) => `// ${JSON.stringify(`${name}`)}", 'import config from "tueely";', "`;", 'await import("wrangler");'].join("\n"),
+  });
+  assert.deepEqual(problems, ['cli/shell.ts: imports "vite", which cli may not use', 'cli/shell.ts: imports "wrangler", which cli may not use']);
+});

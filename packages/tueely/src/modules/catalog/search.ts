@@ -1,6 +1,7 @@
 // Searching the catalog the way people type: any case, with or without
-// accents, "2.5 mm" or "2.5mm", "m²" or "m2". Plain functions, so the till
-// can search in the browser and the site on the server the same way.
+// accents, "2.5 mm" or "2.5mm", "m²" or "m2", in any alphabet. Plain
+// functions, so the till can search in the browser and the site on the
+// server the same way.
 
 // Lengths may be squared or cubed: mm2 is "square millimetres".
 const UNITS = "(?:mm|cm|m|km)[23]?|kg|g|mg|l|ml|in|ft|v|w|kw|a|mah|gb|tb|pcs|pc";
@@ -9,12 +10,12 @@ const UNITS = "(?:mm|cm|m|km)[23]?|kg|g|mg|l|ml|in|ft|v|w|kw|a|mah|gb|tb|pcs|pc"
 export function normalizeForSearch(text: string): string {
   return text
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/²/g, "2")
     .replace(/³/g, "3")
     .replace(/\bsq\.?\s*(mm|cm|m)\b/g, "$12")
-    .replace(/[^a-z0-9.]+/g, " ")
+    .replace(/[^\p{L}\p{N}.]+/gu, " ")
     .replace(/(^|\s)\.+|\.+(?=\s|$)/g, " ")
     .replace(new RegExp(`(\\d)\\s+(${UNITS})\\b`, "g"), "$1$2")
     .replace(/\s+/g, " ")

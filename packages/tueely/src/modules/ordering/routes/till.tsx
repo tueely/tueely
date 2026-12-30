@@ -2,12 +2,13 @@
 // scan a barcode), take cash, card or mobile money, split if needed, and
 // print the receipt. Also takes payment for online orders paid in store,
 // and gives refunds. A sale sent twice (a tap repeated, a retry after the
-// connection dropped) is recorded once.
+// connection dropped) is recorded once. What someone's role doesn't let them
+// do they ask a manager for, who answers on their own phone: see approvals.ts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { EmptyState, fillWords, StaffScreen, wordsFor } from "../../../admin/index.js";
 import { staffScreen } from "../../../admin/server.js";
-import { addDays, currencyDigits, localDate, parseAmount, zonedTime } from "../../../core/index.js";
+import { addDays, currencyDigits, dateFormat, localDate, parseAmount, zonedTime } from "../../../core/index.js";
 import { getTueely, requireStaff } from "../../../server/index.js";
 import {
   Badge,
@@ -31,6 +32,7 @@ import {
   STAFF_PAGE,
 } from "../../../ui/index.js";
 import { listTillItems } from "../../catalog/server.js";
+import { matchesSearch, searchTerms } from "../../catalog/ui.js";
 import { Stepper } from "../cart-panel.js";
 import { computeTotals, cashSuggestions } from "../pricing.js";
 import {
@@ -43,11 +45,13 @@ import {
   receiptLabel,
   recordSale,
   refundInPerson,
+  type ApprovalKind,
   type SaleInput,
   type TillMethod,
   type TillPaymentInput,
 } from "../server.js";
 import { ChoicesDialog, ORDERING_UI_WORDS } from "../ui.js";
+import type { action as ask, loader as look } from "./api-ask.js";
 
 export const handle = STAFF_PAGE;
 
@@ -92,7 +96,9 @@ const WORDS = [
   "ordering.till.receipts",
   "ordering.till.receiptsNone",
   "ordering.till.refund",
-  "ordering.till.approvalPin",
+  "ordering.till.ask",
+  "ordering.till.allowed",
+  "ordering.till.refused",
   "ordering.till.cancel",
   "ordering.till.clear",
   "ordering.till.saving",
@@ -132,6 +138,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     digits: currencyDigits(currency),
     canDiscount: staff.permissions.has("ordering.discounts"),
     canRefund: staff.permissions.has("ordering.refunds"),
+    ask: { href: site.href("ordering.ask"), waiting: site.t("ordering.till.waiting", { page: site.t("ordering.approvals.title") }) },
     items: items.map((item) => ({
       id: item.id,
       name: item.name,
@@ -154,7 +161,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
     recent: recent.map((order) => ({
       id: order.id,
       label: order.receiptNo !== null ? receiptLabel(order.receiptNo) : order.code,
-      when: new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: timezone }).format(new Date(order.paidAt ?? order.createdAt)),
+      when: dateFormat(locale, { timeStyle: "short", timeZone: timezone }).format(new Date(order.paidAt ?? order.createdAt)),
       totalMinor: order.totalMinor,
       refundableMinor: order.paidMinor - order.refundedMinor,
       subtotalMinor: order.subtotalMinor,
@@ -166,7 +173,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 
 type ActionResult =
   | { readonly ok: true; readonly done: string; readonly change: string | null; readonly receiptHref: string | null }
-  | { readonly ok: false; readonly message: string; readonly needsApproval?: boolean; readonly isOffline?: boolean };
+  | { readonly ok: false; readonly message: string; readonly isOffline?: boolean };
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<ActionResult> {
   const staff = await requireStaff(context, request, "ordering.till");
@@ -182,8 +189,8 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   const payments = Array.isArray(body.payments) ? (body.payments as TillPaymentInput[]) : [];
   if (body.intent === "sale") {
     const config = await orderingConfig(tueely);
-    const result = await recordSale(tueely, config, request, staff, body.sale as SaleInput);
-    if (!result.ok) return { ok: false, message: problemText(site, result.problem), ...(result.needsApproval ? { needsApproval: true } : {}) };
+    const result = await recordSale(tueely, config, staff, body.sale as SaleInput);
+    if (!result.ok) return { ok: false, message: problemText(site, result.problem) };
     return {
       ok: true,
       done: site.t("ordering.till.done", { number: receiptLabel(result.receiptNo) }),
@@ -203,7 +210,7 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
   }
   if (body.intent === "refund") {
     const refund = body.refund as Record<string, unknown>;
-    const result = await refundInPerson(tueely, request, staff, {
+    const result = await refundInPerson(tueely, staff, {
       orderId: String(refund.orderId ?? ""),
       amountMinor: Number(refund.amountMinor),
       lines: Array.isArray(refund.lines) ? (refund.lines as Array<{ lineId: string; quantity: number }>) : [],
@@ -211,9 +218,9 @@ export async function action({ context, request }: ActionFunctionArgs): Promise<
       reference: String(refund.reference ?? ""),
       restock: refund.restock === true,
       reason: String(refund.reason ?? ""),
-      ...(typeof refund.approvalPin === "string" && refund.approvalPin ? { approvalPin: refund.approvalPin } : {}),
+      ...(typeof refund.approvalId === "string" ? { approvalId: refund.approvalId } : {}),
     });
-    if (!result.ok) return { ok: false, message: problemText(site, result.problem), ...(result.needsApproval ? { needsApproval: true } : {}) };
+    if (!result.ok) return { ok: false, message: problemText(site, result.problem) };
     return { ok: true, done: site.t("ordering.detail.refundDone"), change: null, receiptHref: null };
   }
   return { ok: false, message: site.t("ordering.till.problem.incomplete") };
@@ -247,6 +254,53 @@ function useSend() {
     // Not brought up to date after a failure: without a connection that would take the page, and the sale, away.
     send: (body: Readonly<Record<string, unknown>>) => void fetcher.submit(body as never, { method: "post", encType: "application/json", defaultShouldRevalidate: false }),
   };
+}
+
+/** How often the till looks whether a manager has answered. */
+const LOOK_EVERY = 3_000;
+
+/**
+ * Asks a manager to allow something this person can't do, and waits for the
+ * answer. It counts for this sale or order, up to the amount asked for:
+ * anything more is asked again.
+ */
+function useAsk(href: string, kind: ApprovalKind, ref: string, amountMinor: number) {
+  const question = useFetcher<typeof ask>();
+  const answer = useFetcher<typeof look>();
+  const [asked, setAsked] = useState({ ref: "", amountMinor: 0 });
+  const id = question.state === "idle" && asked.ref === ref && asked.amountMinor >= amountMinor ? (question.data?.id ?? null) : null;
+  const given = id !== null && answer.data?.id === id ? answer.data : null;
+  const isAsking = question.state !== "idle";
+  const state = isAsking || (id !== null && (given?.state ?? "waiting") === "waiting") ? "waiting" : given?.state === "allowed" || given?.state === "refused" ? given.state : "none";
+  const { load } = answer;
+  useEffect(() => {
+    if (!id || state !== "waiting") return;
+    const timer = window.setInterval(() => void load(`${href}?id=${encodeURIComponent(id)}`), LOOK_EVERY);
+    return () => window.clearInterval(timer);
+  }, [id, state, href, load]);
+  return {
+    state,
+    by: given?.by ?? "",
+    id: state === "allowed" ? id : null,
+    ask: (detail: string) => {
+      setAsked({ ref, amountMinor });
+      void question.submit({ kind, ref, amount: String(amountMinor), detail }, { method: "post", action: href });
+    },
+  };
+}
+
+/** What came of asking, and the button that asks. */
+function Ask({ approval, detail, disabled, data }: { readonly approval: ReturnType<typeof useAsk>; readonly detail: string; readonly disabled: boolean; readonly data: Data }) {
+  const { words: w } = data;
+  return (
+    <>
+      {approval.state === "waiting" ? <Notice>{data.ask.waiting}</Notice> : null}
+      {approval.state === "refused" ? <Notice tone="danger">{fillWords(w["ordering.till.refused"], { name: approval.by })}</Notice> : null}
+      <Button type="button" size="lg" className="w-full" disabled={disabled || approval.state === "waiting"} onClick={() => approval.ask(detail)}>
+        {w["ordering.till.ask"]}
+      </Button>
+    </>
+  );
 }
 
 type Data = Awaited<ReturnType<typeof loader>>;
@@ -341,7 +395,6 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
   const [discount, setDiscount] = useState<{ kind: "amount" | "percent"; value: string; reason: string } | null>(null);
   const [customer, setCustomer] = useState({ name: "", phone: "" });
   const [payments, setPayments] = useState<PaymentRow[]>([]);
-  const [pin, setPin] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
   const done = result?.ok === true;
 
@@ -350,7 +403,8 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
     const text = search.trim().toLowerCase();
     // Typing looks through everything, whichever category is open.
     if (!text) return data.items.filter((item) => !category || item.category === category).slice(0, 60);
-    return data.items.filter((item) => item.name.toLowerCase().includes(text) || item.codes.some((code) => code.toLowerCase() === text)).slice(0, 60);
+    const terms = searchTerms(text);
+    return data.items.filter((item) => (terms.length > 0 && matchesSearch([item.name], terms)) || item.codes.some((code) => code.toLowerCase() === text)).slice(0, 60);
   }, [search, category, data.items]);
 
   const add = (line: Omit<SaleLine, "key" | "quantity">, quantity = 1) =>
@@ -377,13 +431,15 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
   const totals = computeTotals({ lines, pricing: data.pricing, distanceKm: null, isDelivery: false, discountMinor });
   const paidSoFar = payments.reduce((sum, payment) => sum + (toMinor(payment.amount) ?? 0), 0);
   const remaining = totals.totalMinor - paidSoFar;
+  const approval = useAsk(data.ask.href, "discount", ref, discountMinor);
+  const mustAsk = discountMinor > 0 && !data.canDiscount;
+  const isPaid = totals.totalMinor === 0 || remaining === 0;
 
   const reset = () => {
     setLines([]);
     setDiscount(null);
     setCustomer({ name: "", phone: "" });
     setPayments([]);
-    setPin("");
     setRef(newRef());
     fetcher.reset?.();
     searchBox.current?.focus();
@@ -402,7 +458,7 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
         tenderedMinor: payment.method === "cash" && payment.tendered ? toMinor(payment.tendered) : null,
         reference: payment.reference,
       })),
-      ...(pin ? { approvalPin: pin } : {}),
+      ...(approval.id ? { approvalId: approval.id } : {}),
     };
     send({ intent: "sale", sale });
   };
@@ -617,16 +673,18 @@ function SalePanel({ data, money, toText, toMinor }: PanelProps) {
         {lines.length > 0 ? (
           <div className="grid gap-3.5 border-t border-border bg-card px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 max-lg:sticky max-lg:bottom-0">
             {result && !result.ok ? <Notice tone="danger">{result.isOffline ? w["ordering.till.offline"] : result.message}</Notice> : null}
-            {result && !result.ok && result.needsApproval ? (
-              <Input type="password" inputMode="numeric" autoComplete="off" aria-label={w["ordering.till.approvalPin"]} placeholder={w["ordering.till.approvalPin"]} value={pin} onChange={(event) => setPin(event.target.value)} maxLength={8} />
-            ) : null}
+            {mustAsk && approval.state === "allowed" ? <Notice tone="success">{fillWords(w["ordering.till.allowed"], { name: approval.by })}</Notice> : null}
             <p className="type-figures flex items-baseline justify-between gap-6 text-2xl font-bold">
               <span className="text-lg">{w["ordering.till.total"]}</span>
               {money(totals.totalMinor)}
             </p>
-            <Button type="button" size="lg" className="w-full" disabled={fetcher.state !== "idle" || (totals.totalMinor > 0 && remaining !== 0)} onClick={submit}>
-              {fetcher.state !== "idle" ? w["ordering.till.saving"] : w["ordering.till.complete"]}
-            </Button>
+            {mustAsk && approval.state !== "allowed" ? (
+              <Ask approval={approval} data={data} disabled={false} detail={[lines.map((line) => `${line.quantity} × ${line.name}`).join(", "), money(totals.subtotalMinor), discount?.reason.trim()].filter(Boolean).join(". ")} />
+            ) : (
+              <Button type="button" size="lg" className="w-full" disabled={fetcher.state !== "idle" || !isPaid} onClick={submit}>
+                {fetcher.state !== "idle" ? w["ordering.till.saving"] : w["ordering.till.complete"]}
+              </Button>
+            )}
           </div>
         ) : null}
       </aside>
@@ -857,13 +915,10 @@ function RefundPanel({ data, money, toText, toMinor }: PanelProps) {
   const [method, setMethod] = useState<TillMethod>("cash");
   const [restock, setRestock] = useState(true);
   const [reason, setReason] = useState("");
-  const [pin, setPin] = useState("");
   const sale = data.recent.find((entry) => entry.id === chosen) ?? null;
+  const approval = useAsk(data.ask.href, "refund", sale?.id ?? "", toMinor(amount) ?? 0);
   useEffect(() => {
-    if (result?.ok) {
-      setChosen(null);
-      setPin("");
-    }
+    if (result?.ok) setChosen(null);
   }, [result]);
   const choose = (id: string) => {
     setChosen(id);
@@ -943,35 +998,37 @@ function RefundPanel({ data, money, toText, toMinor }: PanelProps) {
                   </div>
                   <Field label={w["ordering.detail.refundReason"]}>{(ids) => <Input {...ids} value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} />}</Field>
                   <Checkbox label={w["ordering.detail.restock"]} checked={restock} onChange={(event) => setRestock(event.target.checked)} />
-                  {!data.canRefund || (result && !result.ok && result.needsApproval) ? (
-                    <Field label={w["ordering.till.approvalPin"]}>{(ids) => <Input {...ids} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(event) => setPin(event.target.value)} maxLength={8} />}</Field>
-                  ) : null}
                   {result && !result.ok ? <Notice tone="danger">{result.isOffline ? w["ordering.till.refundOffline"] : result.message}</Notice> : null}
-                  <Button
-                    type="button"
-                    tone="danger"
-                    size="lg"
-                    disabled={fetcher.state !== "idle" || toMinor(amount) === null}
-                    onClick={() =>
-                      send({
-                        intent: "refund",
-                        refund: {
-                          orderId: sale.id,
-                          amountMinor: toMinor(amount) ?? 0,
-                          lines: Object.entries(quantities)
-                            .filter(([, quantity]) => quantity > 0)
-                            .map(([lineId, quantity]) => ({ lineId, quantity })),
-                          method,
-                          reference: "",
-                          restock,
-                          reason,
-                          approvalPin: pin,
-                        },
-                      })
-                    }
-                  >
-                    {w["ordering.till.refund"]}
-                  </Button>
+                  {!data.canRefund && approval.state === "allowed" ? <Notice tone="success">{fillWords(w["ordering.till.allowed"], { name: approval.by })}</Notice> : null}
+                  {!data.canRefund && approval.state !== "allowed" ? (
+                    <Ask approval={approval} data={data} disabled={!toMinor(amount)} detail={[sale.label, sale.lines.filter((line) => quantities[line.id]).map((line) => `${quantities[line.id]} × ${line.name}`).join(", "), reason.trim()].filter(Boolean).join(". ")} />
+                  ) : (
+                    <Button
+                      type="button"
+                      tone="danger"
+                      size="lg"
+                      disabled={fetcher.state !== "idle" || toMinor(amount) === null}
+                      onClick={() =>
+                        send({
+                          intent: "refund",
+                          refund: {
+                            orderId: sale.id,
+                            amountMinor: toMinor(amount) ?? 0,
+                            lines: Object.entries(quantities)
+                              .filter(([, quantity]) => quantity > 0)
+                              .map(([lineId, quantity]) => ({ lineId, quantity })),
+                            method,
+                            reference: "",
+                            restock,
+                            reason,
+                            ...(approval.id ? { approvalId: approval.id } : {}),
+                          },
+                        })
+                      }
+                    >
+                      {w["ordering.till.refund"]}
+                    </Button>
+                  )}
                 </>
               ) : null}
             </Row>

@@ -5,6 +5,8 @@ import { Link, useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFu
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, MoveButtons, wordsFor } from "../../../admin/index.js";
 import { formText, getTueely, logActivity, moveRow, requireStaff } from "../../../server/index.js";
 import { Badge, buttonClass, formatPrice, IconEye, IconEyeOff, IconPlus, IconSearch, IconStar, Input, Photo, Select } from "../../../ui/index.js";
+import { usesPrices } from "../prices.js";
+import { matchesSearch, searchTerms } from "../search.js";
 import { listCategoriesForAdmin, listItemsForAdmin, setItemFlags } from "../server.js";
 
 const WORDS = [
@@ -35,7 +37,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const staff = await requireStaff(context, request, "catalog.availability");
   const { site, db } = getTueely(context);
   const archived = new URL(request.url).searchParams.get("archived") === "1";
-  const [categories, items] = await Promise.all([listCategoriesForAdmin(db), listItemsForAdmin(db, { archived })]);
+  const [categories, items, hasPrices] = await Promise.all([listCategoriesForAdmin(db), listItemsForAdmin(db, { archived }), usesPrices(getTueely(context))]);
   const { currency, locale } = site.site;
   return {
     canEdit: staff.permissions.has("catalog.edit"),
@@ -50,7 +52,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
       name: item.name,
       imageUrl: item.imageUrl,
       categoryId: item.categoryId,
-      price: formatPrice(item.priceMinor, currency, locale),
+      price: hasPrices ? formatPrice(item.priceMinor, currency, locale) : null,
       stock: item.stockCount,
       isMarkedSoldOut: item.isSoldOut,
       isVisible: item.isVisible,
@@ -101,8 +103,8 @@ export default function AdminCatalog() {
   const [only, setOnly] = useState("");
   const [arranging, setArranging] = useState(false);
   const shown = useMemo(() => {
-    const text = typed.trim().toLowerCase();
-    return text ? items.filter((item) => item.name.toLowerCase().includes(text)) : items;
+    const terms = searchTerms(typed);
+    return items.filter((item) => matchesSearch([item.name], terms));
   }, [typed, items]);
   const known = new Set(categories.map((category) => category.id));
   const loose = shown.filter((item) => item.categoryId === null || !known.has(item.categoryId));
@@ -293,7 +295,7 @@ function ItemRow({ item, canEdit, words: w }: { readonly item: Item; readonly ca
           {isVisible ? null : <Badge>{w["catalog.admin.hidden"]}</Badge>}
         </span>
         <span className="type-figures flex flex-wrap gap-x-3 text-sm text-muted-foreground">
-          <span className="sm:hidden">{item.price}</span>
+          {item.price === null ? null : <span className="sm:hidden">{item.price}</span>}
           {item.stock !== null ? <span className={isOut ? "font-semibold text-danger" : ""}>{w["catalog.admin.left"].replace("{count}", String(item.stock))}</span> : null}
         </span>
       </span>

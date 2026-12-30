@@ -1,118 +1,167 @@
-// The team page's changes: adding people, their roles and PINs, and what
-// each role may do. Every change is checked against who is making it and
-// written to the activity log.
-import { canManageRole, checkRolePermissions, isStaffRole, permissionsFor, storedRole, type AdjustableRole, type RolePermissions, type StaffRole } from "../core/index.js";
+// The team page's changes: who may sign in, with which role, and what each
+// role may do. Every change is checked against who is making it and written
+// to the activity log.
+import { canManageRole, checkRolePermissions, isEmailAddress, isStaffRole, permissionsFor, STAFF_ROLES, storedRole, type AdjustableRole, type RolePermissions, type StaffRole } from "../core/index.js";
 import { activityStatement } from "./activity.js";
 import type { TueelyServerContext } from "./context.js";
 import { newId } from "./crypto.js";
-import { endSessionsOf, isWeakPin, pinHash, staffSecrets, type StaffMember } from "./staff.js";
+import { endSessionsOf, isOpenSite, roleNow, shortAddress, staffSecrets, type StaffMember } from "./staff.js";
 
 export interface TeamMember {
   readonly id: string;
+  /** Their email address until they, or whoever runs the team, writes a name. */
   readonly name: string;
+  /** The address of their Google account. null for someone from before everybody signed in with Google, who needs one. */
   readonly email: string | null;
   readonly role: StaffRole;
-  readonly hasPin: boolean;
+  /** Always an owner, because the site's secrets name them. */
+  readonly isNamed: boolean;
   readonly isActive: boolean;
   readonly lastSeenAt: string | null;
 }
 
-/** Why a change was refused. Each is a wording key under core.team, except notFound. */
-export type TeamProblem = "weakPin" | "pinTaken" | "emailTaken" | "needEmailOrPin" | "cantManage" | "self" | "notFound" | "invalid";
+/** Someone who signed in with Google and isn't on the team. */
+export interface AccessRequest {
+  readonly googleId: string;
+  readonly email: string;
+  readonly askedAt: string;
+}
+
+/** Why a change was refused. Each is a wording key under core.team. */
+export type TeamProblem = "emailTaken" | "badEmail" | "cantManage" | "self" | "named" | "notFound" | "invalid";
 
 export type TeamResult = { readonly ok: true } | { readonly ok: false; readonly problem: TeamProblem };
 
+/** Everyone who may sign in, owners first. */
 export async function listTeam(tueely: TueelyServerContext): Promise<TeamMember[]> {
+  const { adminEmails } = staffSecrets(tueely.env);
+  const isOpen = isOpenSite(tueely);
   const { results } = await tueely.db
-    .prepare(
-      "SELECT id, name, email, COALESCE(level, role) AS role, pin_hash IS NOT NULL AS has_pin, is_active, last_seen_at FROM core_staff " +
-        "ORDER BY is_active DESC, CASE COALESCE(level, role) WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'editor' THEN 2 WHEN 'staff' THEN 3 WHEN 'writer' THEN 4 ELSE 5 END, name",
-    )
-    .all<{ id: string; name: string; email: string | null; role: StaffRole; has_pin: number; is_active: number; last_seen_at: string | null }>();
-  return results.map((row) => ({
-    id: row.id,
-    name: row.name,
-    email: row.email,
-    role: row.role,
-    hasPin: row.has_pin === 1,
-    isActive: row.is_active === 1,
-    lastSeenAt: row.last_seen_at,
-  }));
+    .prepare("SELECT id, name, email, COALESCE(level, role) AS role, is_active, last_seen_at FROM core_staff ORDER BY name COLLATE NOCASE, id")
+    .all<{ id: string; name: string; email: string | null; role: string; is_active: number; last_seen_at: string | null }>();
+  const members = results.flatMap((row): TeamMember[] => {
+    const isNamed = row.email !== null && adminEmails.includes(row.email);
+    const role = roleNow(row.role, { isNamed, isOpen });
+    return role ? [{ id: row.id, name: row.name, email: row.email, role, isNamed, isActive: isNamed || row.is_active === 1, lastSeenAt: row.last_seen_at }] : [];
+  });
+  const place = (member: TeamMember) => (member.isActive ? 0 : STAFF_ROLES.length) + STAFF_ROLES.indexOf(member.role);
+  return members.sort((a, b) => place(a) - place(b));
+}
+
+/** Who asked to be let in, newest first. */
+export async function listAccessRequests({ db }: Pick<TueelyServerContext, "db">): Promise<AccessRequest[]> {
+  const { results } = await db.prepare("SELECT google_id AS googleId, email, asked_at AS askedAt FROM core_access_requests ORDER BY asked_at DESC, email").all<AccessRequest>();
+  return results;
+}
+
+/**
+ * Someone's name and address as another person on the team sees them. On an
+ * open test site anyone can look, so everyone's address but their own is
+ * shortened.
+ */
+export function shownTo(tueely: Pick<TueelyServerContext, "site" | "env">, staff: StaffMember, member: Pick<TeamMember, "id" | "name" | "email">): { readonly name: string; readonly email: string | null } {
+  if (!isOpenSite(tueely) || member.id === staff.id) return { name: member.name, email: member.email };
+  return { name: isEmailAddress(member.name) ? shortAddress(member.name) : member.name, email: member.email && shortAddress(member.email) };
 }
 
 export interface NewTeamMember {
-  readonly name: string;
-  readonly email: string | null;
+  /** The address of their Google account. */
+  readonly email: string;
   readonly role: StaffRole;
-  readonly pin: string | null;
+  /** Their address stands in for it when it's empty. */
+  readonly name?: string;
 }
 
-export async function addTeamMember(tueely: TueelyServerContext, actor: StaffMember, input: NewTeamMember): Promise<TeamResult & { id?: string }> {
-  const name = input.name.trim().slice(0, 80);
-  if (!name || !isStaffRole(input.role)) return { ok: false, problem: "invalid" };
+/** Adds someone by the address of their Google account. It's theirs from the first time they sign in with it. */
+export async function addTeamMember(tueely: TueelyServerContext, actor: StaffMember, input: NewTeamMember): Promise<TeamResult & { readonly id?: string }> {
+  if (!isStaffRole(input.role)) return { ok: false, problem: "invalid" };
   if (!canManageRole(actor.role, input.role)) return { ok: false, problem: "cantManage" };
-  if (!input.email && !input.pin) return { ok: false, problem: "needEmailOrPin" };
-  const email = input.email ? await checkEmail(tueely, input.email, null) : null;
-  if (email && !email.ok) return email;
-  const pin = input.pin ? await checkPin(tueely, input.pin, null) : null;
-  if (pin && !pin.ok) return pin;
+  const email = await checkEmail(tueely, input.email, null);
+  if (!email.ok) return email;
 
-  const id = newId();
   const { db, site } = tueely;
+  const id = newId();
+  const name = input.name?.trim().slice(0, 80) || email.value;
   const stored = storedRole(input.role);
   await db.batch([
+    // Whoever has asked already with this address is known by their account from the start.
     db
-      .prepare("INSERT INTO core_staff (id, name, email, role, level, pin_hash) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, name, email?.value ?? null, stored.role, stored.level, pin?.value ?? null),
-    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.added", { name, role: site.t(`core.role.${input.role}`) }) }),
+      .prepare("INSERT INTO core_staff (id, name, email, role, level, google_id) VALUES (?1, ?2, ?3, ?4, ?5, (SELECT google_id FROM core_access_requests WHERE email = ?3 ORDER BY asked_at DESC LIMIT 1))")
+      .bind(id, name, email.value, stored.role, stored.level),
+    db.prepare("DELETE FROM core_access_requests WHERE email = ?").bind(email.value),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.added", { name: shownTo(tueely, actor, { id, name, email: null }).name, role: site.t(`core.role.${input.role}`) }) }),
   ]);
   return { ok: true, id };
 }
 
-/** Changes someone's name, email or role. A new role or email signs them out. */
-export async function updateTeamMember(
-  tueely: TueelyServerContext,
-  actor: StaffMember,
-  id: string,
-  changes: { readonly name: string; readonly email: string | null; readonly role: StaffRole },
-): Promise<TeamResult> {
-  const member = await findMember(tueely, actor, id);
-  if (!member.ok) return member;
-  const name = changes.name.trim().slice(0, 80);
-  if (!name || !isStaffRole(changes.role)) return { ok: false, problem: "invalid" };
-  if (!canManageRole(actor.role, changes.role)) return { ok: false, problem: "cantManage" };
-  if (!changes.email && !member.row.hasPin) return { ok: false, problem: "needEmailOrPin" };
-  const email = changes.email ? await checkEmail(tueely, changes.email, id) : null;
-  if (email && !email.ok) return email;
-
+/** Lets in someone who asked, with a role. */
+export async function letIn(tueely: TueelyServerContext, actor: StaffMember, googleId: string, role: StaffRole): Promise<TeamResult> {
   const { db, site } = tueely;
-  const newEmail = email?.value ?? null;
-  const signOut = changes.role !== member.row.role || newEmail !== member.row.email;
-  const stored = storedRole(changes.role);
+  if (!isStaffRole(role)) return { ok: false, problem: "invalid" };
+  if (!canManageRole(actor.role, role)) return { ok: false, problem: "cantManage" };
+  const asked = await db.prepare("SELECT email FROM core_access_requests WHERE google_id = ?").bind(googleId).first<{ email: string }>();
+  if (!asked) return { ok: false, problem: "notFound" };
+  // Somebody had this address before, with another Google account. It's this account's from now on.
+  const before = (await listTeam(tueely)).find((member) => member.email === asked.email);
+  if (before && (before.isNamed || !canManageRole(actor.role, before.role))) return { ok: false, problem: "cantManage" };
+  const stored = storedRole(role);
   await db.batch([
-    db
-      .prepare("UPDATE core_staff SET name = ?, email = ?, role = ?, level = ?, updated_at = ? WHERE id = ?")
-      .bind(name, newEmail, stored.role, stored.level, new Date().toISOString(), id),
-    ...(signOut ? [endSessionsOf(tueely, id)] : []),
-    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.changed", { name, role: site.t(`core.role.${changes.role}`) }) }),
+    ...(before ? [db.prepare("DELETE FROM core_staff WHERE id = ?").bind(before.id)] : []),
+    db.prepare("INSERT INTO core_staff (id, name, email, role, level, google_id) VALUES (?1, ?2, ?2, ?3, ?4, ?5)").bind(newId(), asked.email, stored.role, stored.level, googleId),
+    db.prepare("DELETE FROM core_access_requests WHERE google_id = ?").bind(googleId),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.added", { name: asked.email, role: site.t(`core.role.${role}`) }) }),
   ]);
   return { ok: true };
 }
 
-/** Gives someone a new PIN, or takes theirs away (null). Signs them out. */
-export async function setTeamPin(tueely: TueelyServerContext, actor: StaffMember, id: string, pin: string | null): Promise<TeamResult> {
+/** Forgets that someone asked. They can ask again by signing in again. */
+export async function turnAway({ db }: Pick<TueelyServerContext, "db">, googleId: string): Promise<TeamResult> {
+  await db.prepare("DELETE FROM core_access_requests WHERE google_id = ?").bind(googleId).run();
+  return { ok: true };
+}
+
+/** Changes someone's role, up to owner or down. It's theirs from the next thing they do. */
+export async function setTeamRole(tueely: TueelyServerContext, actor: StaffMember, id: string, role: StaffRole): Promise<TeamResult> {
   const member = await findMember(tueely, actor, id);
   if (!member.ok) return member;
-  if (!pin && !member.row.email) return { ok: false, problem: "needEmailOrPin" };
-  const checked = pin ? await checkPin(tueely, pin, id) : null;
-  if (checked && !checked.ok) return checked;
+  if (!isStaffRole(role)) return { ok: false, problem: "invalid" };
+  if (!canManageRole(actor.role, role)) return { ok: false, problem: "cantManage" };
   const { db, site } = tueely;
+  const stored = storedRole(role);
   await db.batch([
-    db.prepare("UPDATE core_staff SET pin_hash = ?, updated_at = ? WHERE id = ?").bind(checked?.value ?? null, new Date().toISOString(), id),
-    endSessionsOf(tueely, id),
-    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.pin", { name: member.row.name }) }),
+    db.prepare("UPDATE core_staff SET role = ?, level = ?, updated_at = ? WHERE id = ?").bind(stored.role, stored.level, new Date().toISOString(), id),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.changed", { name: shownTo(tueely, actor, member.row).name, role: site.t(`core.role.${role}`) }) }),
   ]);
   return { ok: true };
+}
+
+/**
+ * Changes someone's name, which is their address when it's empty, and their
+ * address when one is given. Another address is another Google account's
+ * place from then on, so whoever had it is signed out.
+ */
+export async function updateTeamMember(tueely: TueelyServerContext, actor: StaffMember, id: string, changes: { readonly name: string; readonly email?: string | undefined }): Promise<TeamResult> {
+  const member = await findMember(tueely, actor, id);
+  if (!member.ok) return member;
+  const { row } = member;
+  const isNew = changes.email !== undefined && changes.email.trim().toLowerCase() !== row.email;
+  const email = isNew ? await checkEmail(tueely, changes.email ?? "", id) : null;
+  if (email && !email.ok) return email;
+  const address = email?.value ?? row.email;
+  const name = changes.name.trim().slice(0, 80) || address || row.name;
+
+  const { db, site } = tueely;
+  await db.batch([
+    db.prepare(`UPDATE core_staff SET name = ?, email = ?, ${email ? "google_id = NULL, " : ""}updated_at = ? WHERE id = ?`).bind(name, address, new Date().toISOString(), id),
+    ...(email ? [endSessionsOf(tueely, id)] : []),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.changed", { name: shownTo(tueely, actor, { id, name, email: null }).name, role: site.t(`core.role.${row.role}`) }) }),
+  ]);
+  return { ok: true };
+}
+
+/** Changes one's own name, which others in the admin see and what one writes on the site is signed with. Empty goes back to the address. */
+export async function setOwnName({ db }: Pick<TueelyServerContext, "db">, staff: StaffMember, name: string): Promise<void> {
+  await db.prepare("UPDATE core_staff SET name = ?, updated_at = ? WHERE id = ?").bind(name.trim().slice(0, 80) || staff.email, new Date().toISOString(), staff.id).run();
 }
 
 /** Pauses someone, or lets them back in. Pausing signs them out. */
@@ -123,7 +172,7 @@ export async function setTeamActive(tueely: TueelyServerContext, actor: StaffMem
   await db.batch([
     db.prepare("UPDATE core_staff SET is_active = ?, updated_at = ? WHERE id = ?").bind(active ? 1 : 0, new Date().toISOString(), id),
     ...(active ? [] : [endSessionsOf(tueely, id)]),
-    activityStatement(db, { actor: actor.name, module: "core", summary: site.t(active ? "core.activity.resumed" : "core.activity.paused", { name: member.row.name }) }),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t(active ? "core.activity.resumed" : "core.activity.paused", { name: shownTo(tueely, actor, member.row).name }) }),
   ]);
   return { ok: true };
 }
@@ -135,7 +184,7 @@ export async function removeTeamMember(tueely: TueelyServerContext, actor: Staff
   const { db, site } = tueely;
   await db.batch([
     db.prepare("DELETE FROM core_staff WHERE id = ?").bind(id),
-    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.removed", { name: member.row.name }) }),
+    activityStatement(db, { actor: actor.name, module: "core", summary: site.t("core.activity.removed", { name: shownTo(tueely, actor, member.row).name }) }),
   ]);
   return { ok: true };
 }
@@ -145,51 +194,36 @@ export async function removeTeamMember(tueely: TueelyServerContext, actor: Staff
  * permissions that exist are kept. Applies on everyone's next request.
  *
  * The team page doesn't show permissions of features that are switched off,
- * so those stay as they were, ready for when the feature comes back.
+ * nor roles this site doesn't use now. Those stay as they were, ready for
+ * when the feature comes back.
  */
 export async function saveRolePermissions(tueely: TueelyServerContext, actor: StaffMember, chosen: RolePermissions | null): Promise<void> {
   const { site, settings } = tueely;
-  const value: Partial<Record<AdjustableRole, readonly string[]>> = chosen ? { ...checkRolePermissions(chosen, site.permissions) } : {};
-  const all = site.whole.permissions;
-  const hidden = [...all.keys()].filter((key) => !site.permissions.has(key));
-  if (hidden.length > 0) {
+  let value: RolePermissions = {};
+  if (chosen) {
+    const all = site.whole.permissions;
     const before = checkRolePermissions(await settings.get("core.permissions"), all);
-    for (const role of Object.keys(value) as AdjustableRole[]) {
-      const had = permissionsFor(role, all, before);
-      value[role] = [...(value[role] ?? []), ...hidden.filter((key) => had.has(key))];
-    }
+    const hidden = [...all.keys()].filter((key) => !site.permissions.has(key));
+    const now = Object.entries(checkRolePermissions(chosen, site.permissions)) as [AdjustableRole, readonly string[]][];
+    value = { ...before, ...Object.fromEntries(now.map(([role, keys]) => [role, [...keys, ...hidden.filter((key) => permissionsFor(role, all, before).has(key))]])) };
   }
   await settings.set("core.permissions", value);
-  await activityStatement(tueely.db, { actor: actor.name, module: "core", summary: tueely.site.t("core.activity.permissions") }).run();
+  await activityStatement(tueely.db, { actor: actor.name, module: "core", summary: site.t("core.activity.permissions") }).run();
 }
 
-async function findMember(
-  tueely: TueelyServerContext,
-  actor: StaffMember,
-  id: string,
-): Promise<{ ok: true; row: TeamMember } | { ok: false; problem: TeamProblem }> {
+async function findMember(tueely: TueelyServerContext, actor: StaffMember, id: string): Promise<{ readonly ok: true; readonly row: TeamMember } | { readonly ok: false; readonly problem: TeamProblem }> {
   if (actor.id === id) return { ok: false, problem: "self" };
   const row = (await listTeam(tueely)).find((member) => member.id === id);
   if (!row) return { ok: false, problem: "notFound" };
+  if (row.isNamed) return { ok: false, problem: "named" };
   if (!canManageRole(actor.role, row.role)) return { ok: false, problem: "cantManage" };
   return { ok: true, row };
 }
 
-async function checkEmail(tueely: TueelyServerContext, typed: string, id: string | null): Promise<{ ok: true; value: string } | { ok: false; problem: TeamProblem }> {
+async function checkEmail(tueely: TueelyServerContext, typed: string, id: string | null): Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false; readonly problem: TeamProblem }> {
   const email = typed.trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, problem: "invalid" };
-  if (staffSecrets(tueely.env).adminEmails.includes(email)) return { ok: false, problem: "emailTaken" };
+  if (!isEmailAddress(email)) return { ok: false, problem: "badEmail" };
+  if (staffSecrets(tueely.env).adminEmails.includes(email)) return { ok: false, problem: "named" };
   const other = await tueely.db.prepare("SELECT id FROM core_staff WHERE email = ? AND id IS NOT ?").bind(email, id).first();
   return other ? { ok: false, problem: "emailTaken" } : { ok: true, value: email };
-}
-
-async function checkPin(tueely: TueelyServerContext, pin: string, id: string | null): Promise<{ ok: true; value: string } | { ok: false; problem: TeamProblem }> {
-  const secrets = staffSecrets(tueely.env);
-  if (!secrets.sessionSecret) return { ok: false, problem: "invalid" };
-  if (!/^\d{4,8}$/.test(pin)) return { ok: false, problem: "invalid" };
-  if (isWeakPin(pin)) return { ok: false, problem: "weakPin" };
-  if (secrets.ownerPin === pin) return { ok: false, problem: "pinTaken" };
-  const hash = await pinHash(secrets.sessionSecret, pin);
-  const other = await tueely.db.prepare("SELECT id FROM core_staff WHERE pin_hash = ? AND id IS NOT ?").bind(hash, id).first();
-  return other ? { ok: false, problem: "pinTaken" } : { ok: true, value: hash };
 }

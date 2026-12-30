@@ -3,6 +3,7 @@
  * in its config under site.contact; the header, footer, a contact page and
  * search engines all read them from there.
  */
+import { normalizePhone } from "./phone.js";
 import type { Translate } from "./vocabulary.js";
 
 export interface Address {
@@ -19,7 +20,7 @@ export interface Address {
 }
 
 export interface ContactInfo {
-  /** As people should dial it, with the country code: "+1 416 555 0123". */
+  /** The way people where the business is write it, "(416) 555-0123". It's shown as it's written, and the link that dials it has the country code. */
   readonly phone?: string;
   readonly email?: string;
   readonly address?: Address;
@@ -47,13 +48,13 @@ export function mapSearchUrl(address: Address | string): string {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(typeof address === "string" ? address : formatAddress(address))}`;
 }
 
-/** A link that dials the number: "+1 (416) 555-0123" gives "tel:+14165550123". */
-export function phoneHref(phone: string): string {
-  return `tel:${phone.replace(/[^\d+]/g, "")}`;
+/** A link that dials the number: "+1 (416) 555-0123" gives "tel:+14165550123", and so does "(416) 555-0123" in "CA". */
+export function phoneHref(phone: string, region = ""): string {
+  return `tel:${(normalizePhone(phone, region) ?? phone).replace(/[^\d+]/g, "")}`;
 }
 
-/** Contact details in the site's words, or null when the config has none. */
-export function describeContact(contact: ContactInfo | undefined, t: Translate): ContactView | null {
+/** Contact details in the site's words, or null when the config has none. `region` is the country a phone number without a code is in. */
+export function describeContact(contact: ContactInfo | undefined, t: Translate, region = ""): ContactView | null {
   if (!contact || (!contact.address && !contact.phone && !contact.email)) return null;
   const { address, phone, email } = contact;
   return {
@@ -66,7 +67,7 @@ export function describeContact(contact: ContactInfo | undefined, t: Translate):
           directions: t("core.directions"),
         }
       : null,
-    phone: phone ? { label: t("core.phone"), text: phone, href: phoneHref(phone) } : null,
+    phone: phone ? { label: t("core.phone"), text: phone, href: phoneHref(phone, region) } : null,
     email: email ? { label: t("core.email"), text: email, href: `mailto:${email}` } : null,
   };
 }

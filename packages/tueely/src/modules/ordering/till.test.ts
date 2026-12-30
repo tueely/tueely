@@ -1,31 +1,27 @@
 import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Database, StaffMember, TueelyServerContext } from "../../server/index.js";
-import { pinHash } from "../../server/staff.js";
 import { rows, testContext, testDatabase } from "../../testing/index.js";
 import { catalog } from "../catalog/index.js";
 import { ordering } from "./index.js";
-import { checkPayments, collectOrder, discountAmount, getOrder, orderingConfig, placeOrder, recordSale, refundInPerson, type SaleInput } from "./server.js";
+import { answerApproval, approvalState, askApproval, checkPayments, collectOrder, discountAmount, getOrder, listApprovals, orderingConfig, placeOrder, recordSale, refundInPerson, type SaleInput } from "./server.js";
 
-const SECRET = "a-session-secret-that-is-long-enough-for-tests";
 let sqlite: DatabaseSync;
 let db: Database;
 let tueely: TueelyServerContext;
-const request = new Request("https://demo.example/till", { headers: { "CF-Connecting-IP": "203.0.113.9" } });
 
-const cashier: StaffMember = { id: "s1", name: "Sam", email: null, role: "staff", method: "pin", permissions: new Set(["ordering.till"]) };
-const manager: StaffMember = { ...cashier, id: "m1", name: "Mona", role: "manager", permissions: new Set(["ordering.till", "ordering.discounts", "ordering.refunds"]) };
+const cashier: StaffMember = { id: "s1", name: "Sam", email: "sam@example.com", role: "staff", permissions: new Set(["ordering.till"]) };
+const manager: StaffMember = { id: "m1", name: "Mona", email: "mona@example.com", role: "manager", permissions: new Set(["ordering.till", "ordering.discounts", "ordering.refunds", "ordering.approvals"]) };
 
 beforeEach(async () => {
   ({ db, sqlite } = testDatabase("catalog", "ordering"));
   ({ tueely } = testContext(
-    { site: { name: "Demo Hardware", currency: "KES", locale: "en-KE", timezone: "Africa/Nairobi" }, modules: [catalog({ stock: true }), ordering({ till: true })], admin: { signIn: ["pin"] } },
-    { db, env: { SESSION_SECRET: SECRET } },
+    { site: { name: "Demo Hardware", currency: "KES", locale: "en-KE", timezone: "Africa/Nairobi" }, modules: [catalog({ stock: true }), ordering({ till: true })], admin: true },
+    { db },
   ));
   sqlite.exec(`
     INSERT INTO catalog_items (id, name, price_minor, position, stock_count) VALUES ('bulb', 'LED bulb', 250, 1, 1), ('tape', 'Insulation tape', 120, 2, NULL);
   `);
-  sqlite.prepare("INSERT INTO core_staff (id, name, role, pin_hash) VALUES ('m1', 'Mona', 'manager', ?), ('s2', 'Sid', 'staff', ?)").run(await pinHash(SECRET, "4821"), await pinHash(SECRET, "1111"));
 });
 
 const sale = (overrides: Partial<SaleInput> = {}): SaleInput => ({
@@ -35,7 +31,7 @@ const sale = (overrides: Partial<SaleInput> = {}): SaleInput => ({
   payments: [{ method: "cash", amountMinor: 800, tenderedMinor: 1000 }],
   ...overrides,
 });
-const record = async (staff: StaffMember, input: SaleInput) => recordSale(tueely, await orderingConfig(tueely), request, staff, input);
+const record = async (staff: StaffMember, input: SaleInput) => recordSale(tueely, await orderingConfig(tueely), staff, input);
 
 describe("checkPayments and discountAmount", () => {
   it("takes payments that add up exactly, with change from cash", () => {
@@ -82,16 +78,62 @@ describe("recordSale", () => {
     expect(rows(sqlite, "SELECT COUNT(*) AS n FROM ordering_orders")).toEqual([{ n: 1 }]);
   });
 
-  it("needs a manager's PIN for a cashier's discount, and logs who approved it", async () => {
+  it("needs a manager to allow a cashier's discount, and logs who did", async () => {
     const discounted = sale({ discount: { kind: "amount", value: 100, reason: "Regular" }, payments: [{ method: "card", amountMinor: 700 }] });
-    expect(await record(cashier, discounted)).toMatchObject({ ok: false, needsApproval: true, problem: { key: "ordering.till.problem.discountNeedsPin" } });
-    expect(await record(cashier, { ...discounted, approvalPin: "9999" })).toMatchObject({ ok: false, problem: { key: "ordering.till.problem.approval.wrongPin" } });
-    expect(await record(cashier, { ...discounted, approvalPin: "1111" })).toMatchObject({ ok: false, problem: { key: "ordering.till.problem.approval.notAllowed" } });
-    expect(await record(cashier, { ...discounted, approvalPin: "4821" })).toMatchObject({ ok: true, totalMinor: 700 });
+    const refused = { ok: false, problem: { key: "ordering.till.problem.discountNeedsApproval" } };
+    expect(await record(cashier, discounted)).toEqual(refused);
+
+    const id = await askApproval(db, cashier, { kind: "discount", ref: discounted.clientRef, amountMinor: 100, detail: "2 × LED bulb" });
+    if (!id) throw new Error("ask");
+    expect(await listApprovals(db)).toEqual([{ id, kind: "discount", ref: discounted.clientRef, amountMinor: 100, detail: "2 × LED bulb", askedBy: "Sam", createdAt: expect.any(String) }]);
+    // Asking isn't being allowed.
+    expect(await record(cashier, { ...discounted, approvalId: id })).toEqual(refused);
+    expect(await answerApproval(db, manager, id, true)).toBe(true);
+    expect(await approvalState(db, id)).toEqual({ state: "allowed", by: "Mona" });
+    expect(await listApprovals(db)).toEqual([]);
+
+    // It's for this sale, and for no more than was asked.
+    expect(await record(cashier, { ...discounted, clientRef: "sale-0002-abcd", approvalId: id })).toEqual(refused);
+    expect(await record(cashier, { ...discounted, discount: { kind: "amount", value: 101 }, payments: [{ method: "card", amountMinor: 699 }], approvalId: id })).toEqual(refused);
+    expect(await record(cashier, { ...discounted, approvalId: id })).toMatchObject({ ok: true, totalMinor: 700 });
     expect(rows(sqlite, "SELECT actor, summary FROM core_activity")).toEqual([{ actor: "Mona", summary: expect.stringContaining("for Sam") }]);
+    // Once.
+    expect(await approvalState(db, id)).toEqual({ state: "gone", by: "" });
   });
 
-  it("lets a manager give a discount without a PIN", async () => {
+  it("takes no for an answer, and forgets a question nobody answered", async () => {
+    const ask = { kind: "discount" as const, ref: "sale-0001-abcd", amountMinor: 100, detail: "" };
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    const first = await askApproval(db, cashier, ask, now);
+    const second = await askApproval(db, cashier, { ...ask, amountMinor: 150 }, now + 1000);
+    if (!first || !second) throw new Error("ask");
+    // Asked again for the same sale: only the last question is waiting.
+    expect((await listApprovals(db, now + 2000)).map((approval) => approval.id)).toEqual([second]);
+    expect(await answerApproval(db, manager, first, true, now + 2000)).toBe(false);
+    expect(await answerApproval(db, manager, second, false, now + 2000)).toBe(true);
+    expect(await approvalState(db, second, now + 3000)).toEqual({ state: "refused", by: "Mona" });
+    expect(await answerApproval(db, manager, second, true, now + 4000)).toBe(false);
+
+    const late = await askApproval(db, cashier, { ...ask, ref: "sale-0003-abcd" }, now);
+    if (!late) throw new Error("ask");
+    expect(await listApprovals(db, now + 31 * 60_000)).toEqual([]);
+    expect(await answerApproval(db, manager, late, true, now + 31 * 60_000)).toBe(false);
+    expect(await approvalState(db, late, now + 31 * 60_000)).toEqual({ state: "gone", by: "" });
+    // Nothing to ask for.
+    expect(await askApproval(db, cashier, { ...ask, amountMinor: 0 })).toBeNull();
+    expect(await askApproval(db, cashier, { ...ask, ref: "x" })).toBeNull();
+  });
+
+  it("can use what a manager allowed after a sale that didn't go through", async () => {
+    const discounted = sale({ discount: { kind: "amount", value: 100 }, payments: [{ method: "card", amountMinor: 1 }] });
+    const id = await askApproval(db, cashier, { kind: "discount", ref: discounted.clientRef, amountMinor: 100, detail: "" });
+    if (!id) throw new Error("ask");
+    await answerApproval(db, manager, id, true);
+    expect(await record(cashier, { ...discounted, approvalId: id })).toMatchObject({ ok: false, problem: { key: "ordering.till.problem.short" } });
+    expect(await record(cashier, { ...discounted, payments: [{ method: "card", amountMinor: 700 }], approvalId: id })).toMatchObject({ ok: true });
+  });
+
+  it("lets a manager give a discount without asking", async () => {
     expect(await record(manager, sale({ discount: { kind: "percent", value: 5000 }, payments: [{ method: "card", amountMinor: 400 }] }))).toMatchObject({ ok: true, totalMinor: 400 });
   });
 
@@ -118,20 +160,19 @@ describe("collecting and refunding", () => {
     expect(await getOrder(db, placed.order.id)).toMatchObject({ status: "completed", paidMinor: 240, receiptNo: 1 });
   });
 
-  it("refunds in person, with a manager's PIN for a cashier", async () => {
+  it("refunds in person, once a manager allows it for a cashier", async () => {
     const result = await record(cashier, sale());
     if (!result.ok) throw new Error("sale");
     const order = await getOrder(db, result.orderId);
     const refund = { orderId: result.orderId, amountMinor: 250, lines: [{ lineId: order!.lines[0]!.id, quantity: 1 }], method: "cash" as const, reference: "", restock: true, reason: "Faulty" };
-    expect(await refundInPerson(tueely, request, cashier, refund)).toMatchObject({ ok: false, needsApproval: true });
-    expect(await refundInPerson(tueely, request, cashier, { ...refund, approvalPin: "4821" })).toEqual({ ok: true });
+    expect(await refundInPerson(tueely, cashier, refund)).toEqual({ ok: false, problem: { key: "ordering.till.problem.refundNeedsApproval" } });
+    const id = await askApproval(db, cashier, { kind: "refund", ref: result.orderId, amountMinor: 250, detail: "Faulty" });
+    if (!id) throw new Error("ask");
+    await answerApproval(db, manager, id, true);
+    expect(await refundInPerson(tueely, cashier, { ...refund, approvalId: id })).toEqual({ ok: true });
+    expect(await refundInPerson(tueely, cashier, { ...refund, approvalId: id })).toEqual({ ok: false, problem: { key: "ordering.till.problem.refundNeedsApproval" } });
     expect(await getOrder(db, result.orderId)).toMatchObject({ refundedMinor: 250 });
     expect(rows(sqlite, "SELECT stock_count FROM catalog_items WHERE id = 'bulb'")).toEqual([{ stock_count: 0 }]);
   });
 
-  it("stops PIN guesses after too many from one place", async () => {
-    const discounted = sale({ discount: { kind: "amount", value: 100 }, payments: [{ method: "card", amountMinor: 700 }] });
-    for (let attempt = 0; attempt < 8; attempt++) await record(cashier, { ...discounted, approvalPin: "0000" });
-    expect(await record(cashier, { ...discounted, approvalPin: "4821" })).toMatchObject({ ok: false, problem: { key: "ordering.till.problem.approval.tooMany" } });
-  });
 });

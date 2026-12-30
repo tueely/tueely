@@ -85,9 +85,11 @@ From quickest to most realistic:
      tueely: link:../tueely/packages/tueely   # the path to packages/tueely in your checkout
    ```
 
-   Run `pnpm install` in the site, then `pnpm build` in the package after each change. Remove the override (and `pnpm install` again) before committing or deploying the site.
+   Run `pnpm install` in the site, then `pnpm build` in the package after each change, and start `pnpm tueely dev` again. Remove the override (and `pnpm install` again) before committing or deploying the site.
 2. **Check what npm would get.** `pnpm release:plan` shows the version that would go out. `cd packages/tueely && pnpm pack` builds the exact tarball (`tar -tzf` it). Install it in a copy of a site to test it exactly as it would be published: `pnpm add ./tueely-0.1.0.tgz`. `pnpm check` runs publint and arethetypeswrong on it.
 3. **A snapshot on `next`.** Maintainers can stage a snapshot of `main`, such as `0.5.0-next-20261216120000`, under the `next` tag. Once approved, `pnpm add tueely@next` installs it. `latest` never moves.
+
+Once a release is out, it goes on a client's [test site](DEV-AND-PROD.md) before its real one: [upgrading a client](MIGRATIONS.md#upgrading-a-client).
 
 ## 5. Adding a module
 
@@ -108,6 +110,7 @@ A new separate package (`@tueely/<name>`) is only worth it for code that runs so
 - **Forks never release.** Both release jobs check `github.repository == 'tueely/tueely'`, so a push to your fork does nothing. Work happens on a fork or branch, and a PR into `tueely/tueely` brings it in.
 - **Don't run `changeset version` on your laptop.** CI does it. Locally it fails without a `GITHUB_TOKEN`, because the changelog links PRs on GitHub.
 - **Migrations are forever.** Once a version with `migrations/<module>/0003_x.sql` is out, that file is copied into sites and applied to real databases. Never edit, rename or renumber it: add `0004`. [MIGRATIONS.md](MIGRATIONS.md) has every case, including changes that need several releases.
+- **A client's folder has no app in it.** What `tueely dev` and `tueely deploy` run is written by the package, in `src/cli/shell.ts`. A change there reaches every client with the next version, so try it with `tueely dev`, `preview` and `wrangler deploy --dry-run` on a real one.
 - **Route files are referenced by path.** A module's `routes[].file` points into `dist/`. Moving a page file is fine if the module's definition moves with it. `tueelyRoutes` errors at build time if a file is missing.
 
 ## 7. Where things live
@@ -121,4 +124,5 @@ A new separate package (`@tueely/<name>`) is only worth it for code that runs so
 | `scripts/new-module/` | Create a new module inside the package from the files in its `template/` folder |
 | `scripts/check-boundaries.mjs` | Which folders may import which, and whose tables are whose, so the one package stays layered |
 | `packages/tueely/src/features/upgrade.test.ts` | What a site from the last release may see change: nothing, unless it's listed there with why |
+| `packages/tueely/src/cli/shell.ts` | The app, the Worker and the Cloudflare config that the `tueely` command writes for each site |
 | `packages/tueely/package.json` | `exports` decides what can be imported; `files` decides what's in the tarball |

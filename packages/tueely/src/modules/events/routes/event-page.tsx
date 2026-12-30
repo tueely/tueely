@@ -2,11 +2,12 @@
 import type { ReactNode } from "react";
 import { Form, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs, type MetaFunction } from "react-router";
 import { wordsUnder } from "../../../admin/index.js";
-import { formatAddress, mapSearchUrl, siteOrigin, withoutLinks } from "../../../core/index.js";
-import { clientIp, formText, getPageMeta, getTueely, isBot, overLimit } from "../../../server/index.js";
-import { BackLink, Badge, BotTrap, Button, buttonClass, Field, IconCalendarDays, IconExternalLink, Input, JsonLd, Markdown, Notice, Photo, Select, TextArea, useAnswer } from "../../../ui/index.js";
+import { formatAddress, mapSearchUrl, shareView, siteOrigin, withoutLinks } from "../../../core/index.js";
+import { clientIp, formText, getPageMeta, getTueely, isBot, overLimit, visitorPicture } from "../../../server/index.js";
+import { Badge, BotTrap, Button, buttonClass, Field, IconCalendarDays, IconExternalLink, Input, JsonLd, Markdown, Notice, PageHeader, PAGE_TOP, Photo, PictureButton, Select, ShareButton, TextArea, useAnswer } from "../../../ui/index.js";
 import { EVENTS_VOCABULARY } from "../index.js";
-import { eventCard, eventParty, eventPlace, eventStructuredData, getEventPage, isOver, placesLeft, signUp } from "../server.js";
+import { mailAboutSignup } from "../mail.js";
+import { eventCard, eventParty, eventPicture, eventPlace, eventStructuredData, getEventPage, isOver, placesLeft, signUp } from "../server.js";
 
 /** Party sizes offered as a list. Past this many, people type a number. */
 const LISTED = 12;
@@ -31,6 +32,8 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     state,
     where: { text: eventPlace(site, event), detail: !event.place && address ? formatAddress(address) : null, href: event.place ? mapSearchUrl(event.place) : (site.site.contact?.mapUrl ?? (address ? mapSearchUrl(address) : null)) },
     calendarHref: site.href("events.calendar", { event: event.slug }),
+    share: shareView(site, siteOrigin(site, request.url), { path: card.href, title: event.title, text: `${event.title}: ${card.day}, ${card.time}` }),
+    picture: await visitorPicture(context, request, eventPicture(site, { ...event, body: withoutLinks(event.body, site.isOff) })),
     ticketsHref: event.signupUrl,
     pays: event.priceMinor !== null,
     most: Math.min(event.maxParty, left ?? event.maxParty),
@@ -40,24 +43,29 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   };
 }
 
+export const handle = PAGE_TOP;
+
 export const meta: MetaFunction<typeof loader> = ({ loaderData }) => loaderData?.meta ?? [];
 
 export async function action({ context, request, params }: ActionFunctionArgs) {
-  const { db, site } = getTueely(context);
+  const tueely = getTueely(context);
+  const { db, site } = tueely;
   const event = await getEventPage(db, params.event ?? "");
   if (!event) throw new Response(site.t("events.notFound"), { status: 404 });
   const form = await request.formData();
   if (isBot(form)) return { ok: true as const, message: site.t("events.signup.thanks") };
   if (await overLimit(db, { bucket: "events.signup", key: clientIp(request), limit: 8, windowMinutes: 30 })) return { ok: false as const, field: null, message: site.t("events.problem.tooMany") };
-  const result = await signUp(db, site, event, {
+  const input = {
     name: formText(form, "name", 80),
     email: formText(form, "email", 120),
     phone: formText(form, "phone", 30),
     party: formText(form, "party", 4),
     notes: formText(form, "notes", 500),
-  });
+  };
+  const result = await signUp(db, site, event, input);
   if (!result.ok) return { ok: false as const, field: result.field, message: site.t(`events.problem.${result.problem}`, { max: event.maxParty }) };
   const { day, time } = eventCard(site, event);
+  mailAboutSignup(tueely, event, { ...input, name: result.name, party: result.party });
   return { ok: true as const, message: site.t("events.signup.done", { name: result.name, party: eventParty(site, result.party), when: `${day}, ${time}` }) };
 }
 
@@ -65,21 +73,20 @@ export default function EventPage() {
   const data = useLoaderData<typeof loader>();
   const { card, words: w, where } = data;
   return (
-    <main className="site-width pb-20 pt-8 lg:pb-28 lg:pt-12">
+    <main className="pb-20 lg:pb-28">
       <JsonLd data={data.structuredData} />
-      <BackLink {...data.back} />
-      <article className="mt-6">
-        <header className="max-w-5xl">
-          {card.note ? (
-            <Badge tone={card.isOff ? "danger" : "accent"} className="mb-4 px-2.5! py-1! text-sm!">
+      <PageHeader title={card.title} intro={card.summary} back={data.back}>
+        {card.note ? (
+          <p>
+            <Badge tone="primary" className={`px-2.5! py-1! text-sm! ${card.isOff ? "bg-danger! text-danger-foreground!" : ""}`}>
               {card.note}
             </Badge>
-          ) : null}
-          <h1 className="display-xl">{card.title}</h1>
-          {card.summary ? <p className="mt-5 max-w-2xl text-xl leading-relaxed text-muted-foreground">{card.summary}</p> : null}
-        </header>
-        {card.photo ? <Photo priority src={card.photo.src} alt={card.photo.alt} className="mt-9 aspect-[4/3] rounded-photo sm:aspect-[2/1] lg:mt-12 lg:aspect-[21/9]" /> : null}
-        <div className="mt-10 grid items-start gap-x-16 gap-y-12 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_25rem]">
+          </p>
+        ) : null}
+      </PageHeader>
+      <article className="site-width">
+        {card.photo ? <Photo priority src={card.photo.src} alt={card.photo.alt} className="mb-10 aspect-[4/3] rounded-photo sm:aspect-[2/1] lg:mb-14 lg:aspect-[21/9]" /> : null}
+        <div className="grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_25rem]">
           <div className="grid gap-10">
             <dl className="grid gap-x-10 gap-y-6 border-y-2 border-foreground py-6 sm:grid-cols-3">
               <Fact label={w["events.when"]}>
@@ -99,6 +106,10 @@ export default function EventPage() {
               <Fact label={w["events.price"]}>{card.price}</Fact>
             </dl>
             {data.body ? <Markdown text={data.body} className="max-w-2xl" /> : null}
+            <div className="flex flex-wrap gap-2.5">
+              <ShareButton share={data.share} />
+              <PictureButton picture={data.picture} />
+            </div>
           </div>
           <aside className="rounded-card bg-primary-soft p-6 sm:p-8 lg:sticky lg:top-clear">
             <SignUp data={data} />
@@ -126,7 +137,7 @@ function SignUp({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
   const sending = useNavigation().state === "submitting";
   const error = (field: string) => (result && !result.ok && result.field === field ? result.message : undefined);
   const calendar = (
-    <a href={data.calendarHref} className={`${buttonClass("outline")} w-full`}>
+    <a href={data.calendarHref} className={buttonClass("outline")}>
       <IconCalendarDays className="size-4.5" />
       {w["events.addToCalendar"]}
     </a>

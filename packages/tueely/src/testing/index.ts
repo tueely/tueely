@@ -5,9 +5,9 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import { createStaticHandler, createStaticRouter, RouterContextProvider, StaticRouterProvider } from "react-router";
-import { resolveSite, storedRole, type Database, type QueryResult, type RunResult, type SiteConfig, type StaffRole, type Statement } from "../core/index.js";
+import { featuresOff, resolveSite, siteEnv, storedRole, type Database, type QueryResult, type RunResult, type SiteConfig, type StaffRole, type Statement } from "../core/index.js";
 import { PACKAGE_ROOT } from "../node/package-root.js";
-import { createSettings, signInWithEmail, tueelyContext, type TueelyServerContext } from "../server/index.js";
+import { createSettings, signInWithGoogleAccount, tueelyContext, type MediaBucket, type TueelyServerContext } from "../server/index.js";
 
 export interface TestDatabase {
   /** The Database interface, as the package sees D1. */
@@ -19,10 +19,10 @@ export interface TestDatabase {
 /**
  * What D1 refuses and SQLite on its own doesn't, such as a LIKE of more than
  * 50 bytes or a list of more than 100 values. They're in
- * https://developers.cloudflare.com/d1/platform/limits/, except the last two,
- * which its local copy has too. Older versions of Node leave them out.
+ * https://developers.cloudflare.com/d1/platform/limits/, except the last,
+ * which its copy for a computer has. Older versions of Node leave them out.
  */
-const D1_LIMITS = { length: 2_000_000, sqlLength: 100_000, column: 100, variableNumber: 100, functionArg: 32, likePatternLength: 50, compoundSelect: 5, exprDepth: 100 };
+const D1_LIMITS = { length: 2_000_000, sqlLength: 100_000, column: 100, variableNumber: 100, functionArg: 127, likePatternLength: 50, compoundSelect: 5, exprDepth: 100 };
 
 /**
  * A real SQLite database in memory (D1 is SQLite), with core's migrations
@@ -107,12 +107,56 @@ export function rows<T = Record<string, unknown>>(sqlite: DatabaseSync, sql: str
   return sqlite.prepare(sql).all(...bound) as T[];
 }
 
+/** An R2 bucket kept in memory, for photos and files, with uploads in parts. */
+export function testBucket() {
+  const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+  const types = new Map<string, string | undefined>();
+  const uploads = new Map<string, Map<number, Uint8Array>>();
+  const media: MediaBucket = {
+    async put(key, value, options) {
+      objects.set(key, new Uint8Array(await new Response(value).arrayBuffer()));
+      types.set(key, options?.httpMetadata?.contentType);
+    },
+    async get(key, options) {
+      const bytes = objects.get(key);
+      const { offset, length } = options?.range ?? { offset: 0, length: bytes?.length ?? 0 };
+      const contentType = types.get(key);
+      return bytes ? { body: new Response(bytes.slice(offset, offset + length)).body as ReadableStream, httpMetadata: contentType ? { contentType } : {} } : null;
+    },
+    async delete(key) {
+      for (const one of [key].flat()) objects.delete(one);
+    },
+    async createMultipartUpload() {
+      const uploadId = `upload-${uploads.size + 1}`;
+      uploads.set(uploadId, new Map());
+      return { uploadId };
+    },
+    resumeMultipartUpload(key, uploadId) {
+      const parts = uploads.get(uploadId)!;
+      return {
+        async uploadPart(partNumber, value) {
+          parts.set(partNumber, new Uint8Array(value));
+          return { partNumber, etag: `etag-${partNumber}` };
+        },
+        async complete(list) {
+          objects.set(key, Uint8Array.from(list.flatMap((part) => [...parts.get(part.partNumber)!])));
+        },
+        async abort() {
+          uploads.delete(uploadId);
+        },
+      };
+    },
+  };
+  return { media, objects, uploads };
+}
+
 /** A request context with Tueely set up, as the Worker makes for each request. */
 export function testContext(
   config: SiteConfig,
   { db, env = {}, mode = "production" }: { db?: Database; env?: Record<string, unknown>; mode?: string } = {},
 ): { context: RouterContextProvider; tueely: TueelyServerContext; waited: Promise<unknown>[] } {
-  const site = resolveSite(config);
+  // As on a new site: what starts off is off. See everyFeature().
+  const site = resolveSite(config, { env: siteEnv(env) }).without(featuresOff(config.modules, null));
   const database = db ?? testDatabase().db;
   const waited: Promise<unknown>[] = [];
   const tueely: TueelyServerContext = {
@@ -122,6 +166,7 @@ export function testContext(
     env,
     waitUntil: (promise) => void waited.push(promise),
     mode,
+    origin: "https://demo.example",
   };
   const context = new RouterContextProvider();
   context.set(tueelyContext, tueely);
@@ -139,12 +184,12 @@ export interface TestPerson {
  * The admin as someone on the team uses it: adds them to the team, signs
  * them in, and gives a way to open a page or send its form as them.
  */
-export async function signedIn(config: SiteConfig, db: Database, person: TestPerson) {
-  const { context, tueely } = testContext({ admin: true, ...config }, { db, env: { SESSION_SECRET: "only-for-tests-0123456789-abcdefghij" } });
+export async function signedIn(config: SiteConfig, db: Database, person: TestPerson, env: Readonly<Record<string, unknown>> = {}) {
+  const { context, tueely } = testContext({ admin: true, ...config }, { db, env });
   const { role, level } = storedRole(person.role);
   const email = `${person.id}@example.com`;
   await db.prepare("INSERT INTO core_staff (id, name, email, role, level) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").bind(person.id, person.name, email, role, level).run();
-  const result = await signInWithEmail(tueely, new Request("https://demo.example/admin"), email);
+  const result = await signInWithGoogleAccount(tueely, new Request("https://demo.example/admin"), { id: `google-${person.id}`, email });
   if (!result.ok) throw new Error(`Couldn't sign ${person.name} in: ${result.problem}`);
   const cookie = result.headers.getSetCookie().map((line) => line.split(";")[0]).join("; ");
   const headers = { Cookie: cookie, Origin: "https://demo.example" };

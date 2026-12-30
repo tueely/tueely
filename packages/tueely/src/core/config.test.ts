@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defineConfig, resolveSite } from "./config.js";
-import { defineModule } from "./module.js";
+import { defineConfig, resolveSite, unusedKeys, type SiteConfig } from "./config.js";
+import { defineModule, type ModuleDefinition } from "./module.js";
 import { definePreset } from "./preset.js";
 import { settingInput } from "./settings.js";
 
@@ -28,6 +28,18 @@ const restaurant = definePreset({
   vocabulary: { "catalog.title": "Menu", "catalog.item": "Dish" },
   paths: { "catalog.index": "menu" },
   settings: { "catalog.showSoldOut": false },
+});
+
+describe("resolveSite: the logo", () => {
+  it("explains a way to show it that there isn't", () => {
+    expect(() => resolveSite({ site: { name: "Test", logo: "/logo.svg", logoStyle: "neon" as never }, modules: [] })).toThrow('site.logoStyle must be one of "tile", "white", "plain", not "neon".');
+  });
+});
+
+describe("resolveSite: the top of the pages", () => {
+  it("explains one there isn't", () => {
+    expect(() => resolveSite({ site: { name: "Test", pageTops: "striped" as never }, modules: [] })).toThrow('site.pageTops must be "painted" or "plain", not "striped".');
+  });
 });
 
 describe("resolveSite: modules", () => {
@@ -113,6 +125,15 @@ describe("resolveSite: what people come to do", () => {
 
   it("falls back to stand-ins, lowest number first", () => {
     expect(labels(module("services", 3), module("contact", 2))).toEqual(["Go to contact", "Go to services"]);
+  });
+
+  it("says what's left to do with only some of the modules", () => {
+    const site = resolveSite({ site: { name: "Test" }, modules: [module("orders"), module("contact", 2), module("giving")] });
+    const from = (...names: string[]) => site.actionsOf(names).map((action) => action.label);
+    expect(from("giving", "orders")).toEqual(["Go to orders", "Go to giving"]);
+    expect(from("contact", "giving")).toEqual(["Go to giving"]);
+    expect(from("contact")).toEqual(["Go to contact"]);
+    expect(from()).toEqual([]);
   });
 });
 
@@ -209,7 +230,7 @@ describe("resolveSite: site details", () => {
     expect(plain.t("core.openNow")).toBe("Open now");
     expect(plain.t("core.until", { time: "10:00 p.m." })).toBe("until 10:00 p.m.");
     const site = resolveSite({ site: { name: "T" }, modules: [], vocabulary: { "core.openNow": "We're open" } });
-    expect(site.t("core.openNow")).toBe("We're open");
+    expect(site.t("core.openNow")).toBe("We’re open");
   });
 
   it("takes the business type from the site, then the preset, else LocalBusiness", () => {
@@ -281,12 +302,12 @@ describe("resolveSite: admin", () => {
 
   it("adds core's pages and permissions, then the modules'", () => {
     const site = resolveSite({ site: { name: "T" }, modules: [board], admin: true });
-    expect(site.admin).toMatchObject({ path: "admin", signIn: ["google", "code"], codeRole: "manager" });
+    expect(site.admin).toEqual({ path: "admin", openTestSite: true, roles: null, layoutFile: expect.any(String) });
     expect(site.href("core.admin")).toBe("/admin");
     expect(site.href("ordering.board")).toBe("/admin/orders");
-    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.business", "core.features", "ordering.board"]);
+    expect([...site.permissions.keys()]).toEqual(["core.team", "core.hours", "core.settings", "core.activity", "core.look", "core.pictures", "core.business", "core.features", "core.testSite", "ordering.board"]);
     // Day to day first, then the website, then what's managed now and then.
-    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
+    expect(site.adminNav.map((link) => link.href)).toEqual(["/admin/orders", "/admin/look", "/admin/pictures", "/admin/business", "/admin/hours", "/admin/settings", "/admin/features", "/admin/team", "/admin/activity"]);
   });
 
   it("keeps private, staff and api pages out of the sitemap", () => {
@@ -294,10 +315,60 @@ describe("resolveSite: admin", () => {
     expect(site.sitemapPaths).toEqual(["/"]);
   });
 
-  it("checks the sign-in methods and the access code's role", () => {
-    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { signIn: [] } })).toThrow("at least one way");
-    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { signIn: ["password" as never] } })).toThrow('not "password"');
-    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { codeRole: "owner" as never } })).toThrow("never signs in as the owner");
+  it("leaves a page to its module when that isn't always worth finding", () => {
+    const club = defineModule({ name: "club", package: "x", routes: [{ id: "club.index", path: "club", file: "a.js" }, { id: "club.tonight", path: "tonight", file: "b.js", listed: false }] });
+    const site = resolveSite({ site: { name: "T" }, modules: [club] });
+    expect(site.sitemapPaths).toEqual(["/", "/club"]);
+    expect(site.href("club.tonight")).toBe("/tonight");
+  });
+
+  it("takes a second address for the real site, that's nobody else's", () => {
+    const at = (site: Partial<SiteConfig["site"]>) => () => resolveSite({ site: { name: "T", url: "https://shop.example", testUrl: "https://shop.host.example", ...site }, modules: [] });
+    expect(at({ secondUrl: "https://shop.main.host.example" })().site.secondUrl).toBe("https://shop.main.host.example");
+    expect(at({ secondUrl: "shop.main.host.example" })).toThrow("must be a full address");
+    expect(() => resolveSite({ site: { name: "T", secondUrl: "https://shop.main.host.example" }, modules: [] })).toThrow("site.url");
+    // The address with www. is the site's already.
+    for (const taken of ["https://shop.example", "https://www.shop.example", "https://shop.host.example"]) expect(at({ secondUrl: taken })).toThrow("another address than");
+  });
+
+  it("knows which of a business's two sites it is, and where the other one is", () => {
+    const at = (site: Partial<SiteConfig["site"]>, env?: "dev" | "prod") => resolveSite({ site: { name: "T", ...site }, modules: [], admin: true }, env ? { env } : {});
+    const both = { url: "https://shop.example", testUrl: "https://test.shop.example" };
+    expect(at(both)).toMatchObject({ env: "prod", otherUrl: "https://test.shop.example", site: { url: "https://shop.example" } });
+    // Links on the test site go to wherever it was opened.
+    const test = at(both, "dev");
+    expect(test).toMatchObject({ env: "dev", otherUrl: "https://shop.example" });
+    expect(test.site.url).toBeUndefined();
+    // The page between them is only there when there are two.
+    expect([at(both), test].map((site) => site.hasRoute("core.testSite"))).toEqual([true, true]);
+    for (const alone of [{ url: both.url }, { testUrl: both.testUrl }, {}]) {
+      expect(at(alone).hasRoute("core.testSite")).toBe(false);
+      expect(at(alone, "dev").otherUrl).toBe(alone.url ?? null);
+    }
+    expect(at({ testUrl: both.testUrl }, "dev").adminNav.map((link) => link.href)).not.toContain("/admin/test-site");
+    expect(at(both).adminNav.map((link) => link.href)).toContain("/admin/test-site");
+  });
+
+  it("refuses one address for two sites, and one that isn't an address", () => {
+    const at = (site: Partial<SiteConfig["site"]>) => () => resolveSite({ site: { name: "T", ...site }, modules: [] });
+    expect(at({ url: "https://shop.example", testUrl: "https://shop.example/test" })).toThrow("two addresses");
+    expect(at({ url: "https://shop.example", testUrl: "test.shop.example" })).toThrow("site.testUrl");
+  });
+
+  it("offers the roles its features have a use for, or the ones the config lists", () => {
+    const roles = (admin: SiteConfig["admin"], ...modules: ModuleDefinition[]) => resolveSite({ site: { name: "T" }, modules, admin }).roles;
+    const deliveries = defineModule({ name: "deliveries", package: "x", permissions: { "deliveries.deliver": { label: "Deliver", roles: ["manager", "driver"] } } });
+    // Core has the look and the pictures for an editor.
+    expect(roles(true)).toEqual(["owner", "manager", "editor"]);
+    expect(roles(true, deliveries)).toEqual(["owner", "manager", "editor", "driver"]);
+    expect(roles({ roles: ["manager", "writer"] }, deliveries)).toEqual(["owner", "manager", "writer"]);
+    expect(roles(false, deliveries)).toEqual([]);
+    expect(() => roles({ roles: ["cook" as never] })).toThrow('"cook"');
+  });
+
+  it("says what to do about a config from when there were codes and PINs", () => {
+    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { signIn: ["code"] } as never })).toThrow("everybody signs in with Google now");
+    expect(() => resolveSite({ site: { name: "T" }, modules: [], admin: { codeRole: "staff" } as never })).toThrow("everybody signs in with Google now");
   });
 
   it("keeps admin pages under /admin", () => {
@@ -316,6 +387,25 @@ describe("resolveSite: admin", () => {
     expect(site.settings.get("core.announcement")?.module).toBe("core");
     expect(site.settings.get("catalog.showSoldOut")?.module).toBe("catalog");
     expect(site.settingDefault("core.announcement")).toBe("");
+  });
+});
+
+describe("unusedKeys", () => {
+  it("finds what a config names that no feature has", () => {
+    const config: SiteConfig = {
+      site: { name: "Test" },
+      modules: [{ ...catalog, names: { "catalog.item": ["item", "items"] } }],
+      names: { "catalog.item": ["book", "books"] },
+      vocabulary: { "catalog.title": "Our books", "catalog.items": "Reading", "core.find.off": "Not in use", "catalog.titel": "Our books" },
+      paths: { "catalog.index": "books", "core.signIn": "admin/hello", "catalog.idnex": "books" },
+      settings: { "catalog.showSoldOut": false, "core.showInSearch": false, "catalog.showSoldout": false, "blog.layout": "list" },
+    };
+    expect(unusedKeys(config)).toEqual(['vocabulary: "catalog.titel"', 'paths: "catalog.idnex"', 'settings: "catalog.showSoldout"', 'settings: "blog.layout"']);
+  });
+
+  it("has nothing to say about a word under its old name, or a config without any", () => {
+    expect(unusedKeys({ site: { name: "Test" }, modules: [catalog], vocabulary: { "catalog.admin.photoUrl": "Its address" } })).toEqual([]);
+    expect(unusedKeys({ site: { name: "Test" }, modules: [] })).toEqual([]);
   });
 });
 

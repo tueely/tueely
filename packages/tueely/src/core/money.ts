@@ -3,10 +3,15 @@
  * (cents for CAD, nothing smaller for JPY, fils for KWD), so sums never
  * pick up floating-point errors. These turn them back into amounts.
  */
+import { numberFormat } from "./formats.js";
+
+const digits = new Map<string, number>();
 
 /** How many decimal places a currency uses: 2 for CAD, 0 for JPY, 3 for KWD. */
 export function currencyDigits(currency: string): number {
-  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  let count = digits.get(currency);
+  if (count === undefined) digits.set(currency, (count = numberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2));
+  return count;
 }
 
 /**
@@ -16,8 +21,8 @@ export function currencyDigits(currency: string): number {
  */
 export function minorToDecimal(minor: number, currency: string): string {
   if (!Number.isInteger(minor)) throw new Error(`A price in minor units must be a whole number, got ${minor}.`);
-  const digits = currencyDigits(currency);
+  const places = currencyDigits(currency);
   const sign = minor < 0 ? "-" : "";
-  const text = String(Math.abs(minor)).padStart(digits + 1, "0");
-  return digits === 0 ? `${sign}${text}` : `${sign}${text.slice(0, -digits)}.${text.slice(-digits)}`;
+  const text = String(Math.abs(minor)).padStart(places + 1, "0");
+  return places === 0 ? `${sign}${text}` : `${sign}${text.slice(0, -places)}.${text.slice(-places)}`;
 }

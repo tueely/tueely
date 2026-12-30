@@ -2,17 +2,31 @@
  * Photos uploaded in the admin. With an R2 bucket bound as MEDIA in
  * wrangler.jsonc, files go there; without one, they're kept in D1, which
  * suits a few dozen small photos. Either way they're served at
- * /media/<id>.<ext>, with a long cache, because a file never changes:
- * a new photo gets a new address.
+ * /media/<id>-<width>x<height>.<ext>, with a long cache, because a file
+ * never changes: a new photo gets a new address. The size is in the name so
+ * that every page that shows it knows it. See core/photo-size.ts.
  */
+import { photoSizeName } from "../core/index.js";
 import type { TueelyServerContext } from "./context.js";
 import { newId } from "./crypto.js";
+import { measurePhoto } from "./measure-photo.js";
+import { isOpenSite } from "./staff.js";
 
 /** The parts of an R2 bucket binding the package uses. */
 export interface MediaBucket {
-  put(key: string, value: ArrayBuffer, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
-  delete(key: string): Promise<void>;
+  put(key: string, value: ArrayBuffer | ReadableStream, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<{ body: ReadableStream; httpMetadata?: { contentType?: string } } | null>;
+  delete(key: string | string[]): Promise<void>;
+  /** For files too big to send at once. See files.ts. */
+  createMultipartUpload?(key: string, options?: { httpMetadata?: { contentType?: string } }): Promise<{ readonly uploadId: string }>;
+  resumeMultipartUpload?(key: string, uploadId: string): BucketUpload;
+}
+
+/** An upload to a bucket that comes in parts. */
+export interface BucketUpload {
+  uploadPart(partNumber: number, value: ArrayBuffer): Promise<{ readonly partNumber: number; readonly etag: string }>;
+  complete(parts: { partNumber: number; etag: string }[]): Promise<unknown>;
+  abort(): Promise<void>;
 }
 
 const TYPES: Readonly<Record<string, { readonly extension: string; readonly matches: (bytes: Uint8Array) => boolean }>> = {
@@ -29,7 +43,24 @@ const TYPES: Readonly<Record<string, { readonly extension: string; readonly matc
 export const MAX_UPLOAD_D1 = 1_500_000;
 export const MAX_UPLOAD_R2 = 8_000_000;
 
-export type UploadResult = { readonly ok: true; readonly url: string } | { readonly ok: false; readonly problem: "type" | "size" };
+/** How much strangers can put on a test site that's open to anyone. Somebody pays for its storage. */
+export const MAX_ON_OPEN_SITE = 1_000_000_000;
+
+/**
+ * Whether a file of this size still fits. Only a test site that's open to
+ * anyone is ever full, and there's room again each time the real site brings
+ * it up to date.
+ */
+export async function hasRoomFor(tueely: TueelyServerContext, size: number): Promise<boolean> {
+  if (!isOpenSite(tueely)) return true;
+  const since = (await tueely.settings.get<{ readonly toTest?: { readonly at: string } | null }>("core.copied"))?.toTest?.at ?? "";
+  const added = (table: string) => `(SELECT coalesce(sum(size), 0) FROM ${table} WHERE created_at > ?1)`;
+  const row = await tueely.db.prepare(`SELECT ${added("core_media")} + ${added("core_files")} AS bytes`).bind(since).first<{ bytes: number }>();
+  return Number(row?.bytes ?? 0) + size <= MAX_ON_OPEN_SITE;
+}
+
+export type PhotoProblem = "type" | "size" | "full";
+export type UploadResult = { readonly ok: true; readonly url: string } | { readonly ok: false; readonly problem: PhotoProblem };
 
 /** Keeps an uploaded photo and gives its address. Only JPEG, PNG, WebP and AVIF, checked by their contents. */
 export async function saveUpload(tueely: TueelyServerContext, file: File): Promise<UploadResult> {
@@ -38,8 +69,9 @@ export async function saveUpload(tueely: TueelyServerContext, file: File): Promi
   const type = Object.entries(TYPES).find(([, kind]) => kind.matches(bytes));
   if (!type) return { ok: false, problem: "type" };
   if (bytes.length > (bucket ? MAX_UPLOAD_R2 : MAX_UPLOAD_D1)) return { ok: false, problem: "size" };
+  if (!(await hasRoomFor(tueely, bytes.length))) return { ok: false, problem: "full" };
   const [contentType, { extension }] = type;
-  const id = `${newId()}.${extension}`;
+  const id = `${newId()}${photoSizeName(measurePhoto(bytes))}.${extension}`;
   if (bucket) {
     await bucket.put(`media/${id}`, bytes.buffer, { httpMetadata: { contentType } });
     await tueely.db.prepare("INSERT INTO core_media (id, content_type, size) VALUES (?, ?, ?)").bind(id, contentType, bytes.length).run();
@@ -72,11 +104,17 @@ export async function serveMedia(tueely: TueelyServerContext, id: string): Promi
 }
 
 /** Deletes an uploaded photo by its address. Addresses that aren't uploads are left alone. */
-export async function deleteUpload(tueely: TueelyServerContext, url: string | null): Promise<void> {
-  const id = url?.startsWith("/media/") ? url.slice("/media/".length) : null;
-  if (!id) return;
-  await mediaBucket(tueely)?.delete(`media/${id}`);
-  await tueely.db.prepare("DELETE FROM core_media WHERE id = ?").bind(id).run();
+export const deleteUpload = (tueely: TueelyServerContext, url: string | null): Promise<void> => deleteUploads(tueely, [url]);
+
+/** Deletes uploaded photos, however many, in a few calls. */
+export async function deleteUploads(tueely: TueelyServerContext, urls: Iterable<string | null>): Promise<void> {
+  const ids = [...new Set([...urls].flatMap((url) => /^\/media\/(.+)$/.exec(url ?? "")?.[1] ?? []))];
+  // D1 takes a hundred values at a time.
+  for (let at = 0; at < ids.length; at += 100) {
+    const some = ids.slice(at, at + 100);
+    await mediaBucket(tueely)?.delete(some.map((id) => `media/${id}`));
+    await tueely.db.prepare(`DELETE FROM core_media WHERE id IN (${some.map(() => "?").join(", ")})`).bind(...some).run();
+  }
 }
 
 /**
@@ -89,7 +127,7 @@ export async function readImageField(
   form: FormData,
   name: string,
   current: string | null,
-): Promise<{ readonly ok: true; readonly url: string | null } | { readonly ok: false; readonly problem: "type" | "size" | "url" }> {
+): Promise<{ readonly ok: true; readonly url: string | null } | { readonly ok: false; readonly problem: PhotoProblem | "url" }> {
   if (form.get(`${name}Remove`) !== null) return { ok: true, url: null };
   const file = form.get(`${name}File`);
   if (file instanceof File && file.size > 0) {
@@ -103,11 +141,12 @@ export async function readImageField(
 }
 
 /** What was wrong with a photo, in the site's words. */
-export function photoProblem(tueely: Pick<TueelyServerContext, "site">, problem: "type" | "size" | "url"): string {
+export function photoProblem(tueely: Pick<TueelyServerContext, "site">, problem: PhotoProblem | "url"): string {
   return tueely.site.t(`core.photo.${problem === "url" ? "address" : problem}`);
 }
 
-function mediaBucket(tueely: TueelyServerContext): MediaBucket | null {
+/** The bucket files are kept in, when the site has one. */
+export function mediaBucket(tueely: Pick<TueelyServerContext, "env">): MediaBucket | null {
   const bucket = tueely.env.MEDIA as MediaBucket | undefined;
   return bucket && typeof bucket.put === "function" ? bucket : null;
 }

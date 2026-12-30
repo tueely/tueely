@@ -170,8 +170,8 @@ function ListPanel({ list, all }: { readonly list: DashboardList; readonly all: 
             const body = (
               <>
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">{row.title}</span>
-                  {row.detail ? <span className="block truncate text-sm text-muted-foreground">{row.detail}</span> : null}
+                  <span className="line-clamp-2 font-medium">{row.title}</span>
+                  {row.detail ? <span className="block text-sm text-muted-foreground">{row.detail}</span> : null}
                 </span>
                 {row.aside ? <span className="type-figures shrink-0 text-right text-sm font-semibold">{row.aside}</span> : null}
               </>

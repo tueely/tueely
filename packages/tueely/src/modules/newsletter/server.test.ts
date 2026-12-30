@@ -5,6 +5,7 @@ import type { Database } from "../../server/index.js";
 import { renderPage, rows, signedIn, testContext, testDatabase } from "../../testing/index.js";
 import { newsletter } from "./index.js";
 import * as exportFile from "./routes/admin-export.js";
+import * as joinPage from "./routes/join-page.js";
 import * as leavePage from "./routes/leave-page.js";
 import { countSubscribers, eraseSubscriber, getSubscriber, joinList, listSubscribers, setListed } from "./server.js";
 
@@ -51,6 +52,22 @@ describe("the list", () => {
     await eraseSubscriber(db, ada!.id);
     expect(rows(sqlite, "SELECT email FROM newsletter_subscribers")).toEqual([{ email: "b_a@example.com" }]);
     expect(await getSubscriber(db, "")).toBeNull();
+  });
+});
+
+describe("the page to join on", () => {
+  const routes = [{ id: "join", path: "/newsletter", loader: joinPage.loader, action: joinPage.action, Component: joinPage.default }];
+  const send = async (email: string) => {
+    const page = await renderPage(testContext(config, { db }).context, routes, "https://demo.example/newsletter", { method: "POST", body: new URLSearchParams({ email }), headers: { Origin: "https://demo.example" } });
+    return page instanceof Response ? "" : page.html;
+  };
+
+  it("says thanks, and where to go from there", async () => {
+    const thanks = await send("ada@example.com");
+    expect(thanks).toContain("The next one will come to ada@example.com.");
+    expect(thanks).toContain('href="/"');
+    expect(thanks).not.toContain("<form");
+    expect(await send("ada@")).toContain("<form");
   });
 });
 

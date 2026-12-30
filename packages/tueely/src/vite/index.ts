@@ -1,6 +1,7 @@
 // import { tueely } from "tueely/vite"
 // Build time only: add tueely() to the plugins in a client's vite.config.ts.
-import { sep } from "node:path";
+import { existsSync } from "node:fs";
+import { join, sep } from "node:path";
 import { searchForWorkspaceRoot, type Plugin } from "vite";
 import { PACKAGE_ROOT } from "../node/package-root.js";
 
@@ -17,7 +18,9 @@ const PACKAGE_FILES = `${PACKAGE_ROOT}dist${sep}`;
  *     request context between them);
  *   * the package's pages keep the plain file path React Router knows them
  *     by, so their server code is stripped from the browser in dev too;
- *   * the dev server may read package files that sit outside the client folder.
+ *   * the dev server may read package files that sit outside the client folder;
+ *   * browsers keep the built files. Cloudflare has them ask about each one
+ *     on every visit, and these have another name as soon as they change.
  */
 export function tueely(): Plugin[] {
   return [
@@ -54,6 +57,17 @@ export function tueely(): Plugin[] {
           .filter((part) => part && !part.startsWith("v="))
           .join("&");
         return { ...resolved, id: rest ? `${file}?${rest}` : `${file}` };
+      },
+    },
+    {
+      name: "tueely:keep-files",
+      apply: "build",
+      applyToEnvironment: ({ name }) => name === "client",
+      generateBundle() {
+        const { publicDir, build } = this.environment.config;
+        // A site with a _headers of its own says it there.
+        if (publicDir && existsSync(join(publicDir, "_headers"))) return;
+        this.emitFile({ type: "asset", fileName: "_headers", source: `/${build.assetsDir}/*\n  Cache-Control: public, max-age=31536000, immutable\n` });
       },
     },
   ];

@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { rows, testDatabase } from "../testing/index.js";
 import type { Database } from "./database.js";
-import { freeSlug, moveRow, sqlContains } from "./rows.js";
+import { freeSlug, moveRow, placeRow, sqlContains } from "./rows.js";
 
 let db: Database;
 let sqlite: DatabaseSync;
@@ -100,5 +100,19 @@ describe("moveRow", () => {
     add("c", { position: 3 });
     await moveRow(db, "things", "c", -1, { tie: "name", skip: "is_archived" });
     expect(order("is_archived = 0")).toEqual(["c", "a"]);
+  });
+});
+
+describe("placeRow", () => {
+  it("puts a row where another one is, past those that don't show", async () => {
+    for (const [position, id] of ["a", "b", "c", "d", "e"].entries()) add(id, { position });
+    // In a list of only a, c and e: e goes up one, then a goes down one.
+    await placeRow(db, "things", "e", "c", { tie: "name" });
+    expect(order()).toEqual(["a", "b", "e", "c", "d"]);
+    await placeRow(db, "things", "a", "e", { tie: "name" });
+    expect(order()).toEqual(["b", "e", "a", "c", "d"]);
+    await placeRow(db, "things", "a", "gone", { tie: "name" });
+    await placeRow(db, "things", "gone", "a", { tie: "name" });
+    expect(order()).toEqual(["b", "e", "a", "c", "d"]);
   });
 });

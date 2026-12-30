@@ -2,9 +2,10 @@
 // down the side, and the page. On a phone the side is behind a button.
 import { useEffect, useRef } from "react";
 import { Form, Link, NavLink, Outlet, useLoaderData, useLocation, useNavigation, type LoaderFunctionArgs, type MetaFunction } from "react-router";
-import { IconButton, IconExternalLink, IconHome, IconMenu, IconSignOut, NamedIcon, Sheet, STAFF_PAGE } from "../../ui/index.js";
+import { IconButton, IconExternalLink, IconHome, IconMenu, IconSignOut, NamedIcon, rememberStaff, Sheet, SiteLogo, STAFF_PAGE } from "../../ui/index.js";
+import type { Logo } from "../../core/index.js";
 import { adminFrame, type AdminFrameData } from "../data.js";
-import { Finder, FinderButton } from "../finder.js";
+import { Finder, FinderButton, FinderIcon } from "../finder.js";
 import { useAdminFrame } from "../parts.js";
 
 export const handle = STAFF_PAGE;
@@ -30,6 +31,8 @@ export default function AdminLayout() {
   useEffect(() => {
     menu.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
   }, [pathname]);
+  // The site has a button for whoever has been here: see site/staff-button.tsx.
+  useEffect(() => rememberStaff(true), []);
   const dark = "on-ink";
 
   return (
@@ -43,6 +46,7 @@ export default function AdminLayout() {
         <Link to={home} className="flex items-center gap-3 px-6 pb-5 pt-6">
           <Brand name={siteName} logo={logo} />
         </Link>
+        {frame.testSite ? <TestSite label={frame.testSite} className="-mt-2 mb-4 ml-6 w-fit" /> : null}
         <div className="px-3 pb-3">
           <FinderButton label={words.find} />
         </div>
@@ -53,13 +57,19 @@ export default function AdminLayout() {
       </aside>
 
       <header className={`sticky top-0 z-30 flex h-14 items-center justify-between gap-3 pl-4 pr-2 ${dark} lg:hidden print:hidden`}>
-        <Link to={home} className="flex min-w-0 items-center gap-2.5">
-          <Brand name={siteName} logo={logo} />
-        </Link>
-        <IconButton aria-label={words.menu} popoverTarget="admin-menu" className="relative">
-          <IconMenu className="size-6" />
-          {waiting ? <span className="absolute right-2 top-2 size-2.5 rounded-full bg-primary ring-2 ring-ink" /> : null}
-        </IconButton>
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <Link to={home} className="flex min-w-0 items-center gap-2.5">
+            <Brand name={siteName} logo={logo} />
+          </Link>
+          {frame.testSite ? <TestSite label={frame.testSite} className="shrink-0" /> : null}
+        </div>
+        <div className="flex shrink-0">
+          <FinderIcon label={words.find} />
+          <IconButton aria-label={words.menu} popoverTarget="admin-menu" className="relative">
+            <IconMenu className="size-6" />
+            {waiting ? <span className="absolute right-2 top-2 size-2.5 rounded-full bg-primary ring-2 ring-ink" /> : null}
+          </IconButton>
+        </div>
       </header>
       <Sheet id="admin-menu" title={siteName} closeLabel={words.close} className={`${dark} bg-ink! text-ink-foreground! *:border-ink-foreground/15!`}>
         <nav aria-label={words.menu} className="px-3 pb-4 pt-3">
@@ -78,16 +88,21 @@ export default function AdminLayout() {
   );
 }
 
-function Brand({ name, logo }: { readonly name: string; readonly logo: string | null }) {
+/** So nobody takes the test site for the real one: they look the same otherwise. */
+function TestSite({ label, className }: { readonly label: string; readonly className: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent py-0.5 pl-2 pr-2.5 text-xs font-semibold leading-5 text-accent-foreground ${className}`}>
+      <NamedIcon name="test" className="size-3.5" />
+      {label}
+    </span>
+  );
+}
+
+function Brand({ name, logo }: { readonly name: string; readonly logo: Logo | null }) {
   return (
     <>
-      {logo ? (
-        // Logos are drawn for a white page: on the dark side it sits on a tile.
-        <span className="grid h-10 min-w-10 shrink-0 place-items-center rounded-[min(var(--radius-control),0.625rem)] bg-background px-1.5">
-          <img src={logo} alt="" className="h-7 w-auto max-w-20 object-contain" />
-        </span>
-      ) : null}
-      <span className="display-xs line-clamp-2 pt-[0.1em]">{name}</span>
+      {logo ? <SiteLogo src={logo.src} alt={logo.hasName ? name : ""} style={logo.style} on="dark" className={`h-10 ${logo.hasName ? "max-w-44" : "max-w-20"}`} /> : null}
+      {logo?.hasName ? null : <span className="display-xs line-clamp-2 pt-[0.1em]">{name}</span>}
     </>
   );
 }
@@ -130,10 +145,10 @@ function Person({ frame }: { readonly frame: AdminFrameData }) {
   const link = "flex min-h-9 cursor-pointer items-center gap-2 rounded-[min(var(--radius-control),0.625rem)] px-3 text-sm text-ink-foreground/85 hover:bg-ink-foreground/10 hover:text-ink-foreground";
   return (
     <div className="border-t border-ink-foreground/15 px-3 pb-4 pt-3">
-      <p className="px-3 pb-2 text-sm">
+      <Link to={staff.href} className="mb-1 block rounded-[min(var(--radius-control),0.625rem)] px-3 py-1.5 text-sm hover:bg-ink-foreground/10">
         <span className="block truncate font-semibold">{staff.name}</span>
-        {staff.role === staff.name ? null : <span className="text-ink-foreground/65">{staff.role}</span>}
-      </p>
+        <span className="text-ink-foreground/65">{staff.role}</span>
+      </Link>
       <div className="flex flex-wrap">
         <a href="/" className={link}>
           <IconExternalLink className="size-4" />

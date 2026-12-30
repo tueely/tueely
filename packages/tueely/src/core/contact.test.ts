@@ -24,6 +24,12 @@ describe("links", () => {
 
   it("dials the number without spaces or punctuation", () => {
     expect(phoneHref("+1 (416) 555-0123")).toBe("tel:+14165550123");
+    expect(phoneHref("(416) 555-0123")).toBe("tel:4165550123");
+  });
+
+  it("dials from anywhere once the country's known", () => {
+    expect(phoneHref("(416) 555-0123", "CA")).toBe("tel:+14165550123");
+    expect(phoneHref("020 7946 0958", "GB")).toBe("tel:+442079460958");
   });
 });
 
@@ -48,6 +54,10 @@ describe("describeContact", () => {
       phone: { label: "Phone", text: "+1 416 555 0123", href: "tel:+14165550123" },
       email: { label: "Email", text: "hello@example.com", href: "mailto:hello@example.com" },
     });
+  });
+
+  it("shows a number the way it was written, and dials it with its country's code", () => {
+    expect(describeContact({ phone: "(416) 555-0123" }, t, "CA")!.phone).toEqual({ label: "Phone", text: "(416) 555-0123", href: "tel:+14165550123" });
   });
 
   it("uses the site's own map link, and leaves out what it doesn't have", () => {

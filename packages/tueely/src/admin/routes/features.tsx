@@ -1,8 +1,7 @@
-// The Features page: every module in the site's config, with a switch. Off
-// takes its pages and links from the site and the admin at once, and keeps
-// what's in it.
+// The Features page: every feature the site has, with a switch. Off takes its
+// pages and links from the site and the admin at once, and keeps what's in it.
 import { useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import type { IconName } from "../../core/index.js";
+import { readFeatureChoices, type IconName } from "../../core/index.js";
 import { formChecked, formText, getTueely, logActivity, requireStaff } from "../../server/index.js";
 import { NamedIcon } from "../../ui/index.js";
 import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, useAdminWords } from "../parts.js";
@@ -48,11 +47,7 @@ export async function action({ context, request }: ActionFunctionArgs) {
   const on = formChecked(form, "on");
   const mod = site.whole.modules.find((entry) => entry.name === name);
   if (!mod) return { ok: false as const, message: site.t("core.admin.error") };
-  const stored = await settings.get<unknown>("core.features");
-  const off = new Set(Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === "string") : []);
-  if (on) off.delete(name);
-  else off.add(name);
-  await settings.set("core.features", [...off].sort());
+  await settings.set("core.features", { ...readFeatureChoices(await settings.get<unknown>("core.features")), [name]: on });
   const title = mod.title ? site.whole.t(mod.title) : name;
   await logActivity(db, { actor: staff.name, module: "core", summary: site.t(on ? "core.activity.featureOn" : "core.activity.featureOff", { names: title }) });
   return { ok: true as const };
@@ -82,7 +77,7 @@ function Feature({ feature }: { readonly feature: FeatureData }) {
   // Show the switch where it's going, not where it was.
   const on = fetcher.formData ? fetcher.formData.get("on") !== null : feature.on;
   return (
-    <li className="bg-card p-5 sm:p-6">
+    <li id={feature.name} className="scroll-mt-20 bg-card p-5 target:bg-accent/60 sm:p-6">
       <fetcher.Form method="post" onChange={(event) => void fetcher.submit(event.currentTarget)}>
         <input type="hidden" name="name" value={feature.name} />
         <label className={`flex items-start gap-4 ${feature.blocked ? "cursor-not-allowed" : "cursor-pointer"}`}>

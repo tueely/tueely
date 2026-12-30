@@ -25,7 +25,8 @@ export interface OptionGroupsEditorWords {
   readonly min: string;
   readonly max: string;
   readonly choice: string;
-  readonly price: string;
+  /** null for a business without prices: then a choice has none to fill in. */
+  readonly price: string | null;
   readonly default: string;
   readonly available: string;
   readonly addGroup: string;
@@ -41,7 +42,7 @@ export function OptionGroupsEditor({ initial, words }: { initial: EditorGroup[];
   const change = (index: number, update: (group: EditorGroup) => EditorGroup) =>
     setGroups((current) => current.map((group, i) => (i === index ? update(group) : group)));
 
-  const columns = "sm:grid sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_5.5rem_2.75rem] sm:items-center sm:gap-x-3";
+  const columns = `sm:grid sm:items-center sm:gap-x-3 ${words.price === null ? "sm:grid-cols-[minmax(0,1fr)_6.5rem_5.5rem_2.75rem]" : "sm:grid-cols-[minmax(0,1fr)_7rem_6.5rem_5.5rem_2.75rem]"}`;
   return (
     <div className="grid gap-4">
       <input type="hidden" name="groups" value={JSON.stringify(groups)} />
@@ -59,7 +60,7 @@ export function OptionGroupsEditor({ initial, words }: { initial: EditorGroup[];
           </div>
           <div aria-hidden="true" className={`hidden px-4 pt-3 text-[0.8125rem] font-semibold text-muted-foreground ${columns}`}>
             <span>{words.choice}</span>
-            <span>{words.price}</span>
+            {words.price === null ? null : <span>{words.price}</span>}
             <span>{words.default}</span>
             <span>{words.available}</span>
           </div>
@@ -68,10 +69,12 @@ export function OptionGroupsEditor({ initial, words }: { initial: EditorGroup[];
               const setOption = (update: Partial<EditorOption>) => change(groupIndex, (g) => ({ ...g, options: g.options.map((o, i) => (i === optionIndex ? { ...o, ...update } : o)) }));
               const name = option.name || words.choice;
               return (
-                <li key={optionIndex} className={`grid grid-cols-[minmax(0,1fr)_6.5rem] items-center gap-2 max-sm:border-b max-sm:border-border max-sm:pb-3 max-sm:last:border-0 max-sm:last:pb-0 ${columns}`}>
+                <li key={optionIndex} className={`grid ${words.price === null ? "" : "grid-cols-[minmax(0,1fr)_6.5rem]"} items-center gap-2 max-sm:border-b max-sm:border-border max-sm:pb-3 max-sm:last:border-0 max-sm:last:pb-0 ${columns}`}>
                   <Input aria-label={words.choice} value={option.name} maxLength={80} onChange={(event) => setOption({ name: event.target.value })} />
-                  <Input aria-label={`${words.price}, ${name}`} placeholder="0.00" inputMode="decimal" value={option.price} onChange={(event) => setOption({ price: event.target.value })} className="type-figures" />
-                  <span className="col-span-2 flex items-center gap-3 whitespace-nowrap sm:contents">
+                  {words.price === null ? null : (
+                    <Input aria-label={`${words.price}, ${name}`} placeholder="0.00" inputMode="decimal" value={option.price} onChange={(event) => setOption({ price: event.target.value })} className="type-figures" />
+                  )}
+                  <span className="col-span-full flex items-center gap-3 whitespace-nowrap sm:contents">
                     <Checkbox label={<span className="sm:sr-only">{words.default}</span>} checked={option.isDefault} onChange={(event) => setOption({ isDefault: event.target.checked })} />
                     <Checkbox label={<span className="sm:sr-only">{words.available}</span>} checked={option.isAvailable} onChange={(event) => setOption({ isAvailable: event.target.checked })} />
                     <IconButton aria-label={`${words.removeChoice}, ${name}`} title={words.removeChoice} className="max-sm:ml-auto" onClick={() => change(groupIndex, (g) => ({ ...g, options: g.options.filter((_, i) => i !== optionIndex) }))}>

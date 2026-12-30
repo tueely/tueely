@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { AdminErrorBoundary, AdminPage, AdminSection, EmptyState, FilterTabs, InboxLink, InboxRow, wordsFor } from "../../../admin/index.js";
-import { addDays, formatDate, formatPhone, formatTime, localDate, localeRegion, phoneHref } from "../../../core/index.js";
-import { formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
+import { addDays, dateFormat, formatDate, formatPhone, formatTime, localDate, localeRegion, phoneHref } from "../../../core/index.js";
+import { formText, getTueely, isMailSent, logActivity, requireStaff } from "../../../server/index.js";
 import { Button, Field, IconPlus, Input, Notice, Select, Sheet, TextArea } from "../../../ui/index.js";
 import { listServices } from "../../services/server.js";
+import { mailAnswer } from "../mail.js";
 import {
   BOOKING_LIST_LIMIT,
   BOOKING_NEXT,
@@ -29,7 +30,6 @@ export { AdminErrorBoundary as ErrorBoundary };
 
 const WORDS = [
   "bookings.admin.title",
-  "bookings.admin.intro",
   "bookings.admin.note",
   "bookings.admin.noteHint",
   "bookings.admin.saveNote",
@@ -68,16 +68,17 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const { db, site } = tueely;
   const asked = new URL(request.url).searchParams.get("view");
   const view: BookingView = BOOKING_VIEWS.includes(asked as BookingView) ? (asked as BookingView) : "new";
-  const [bookings, waiting, settings, services] = await Promise.all([
+  const [bookings, waiting, settings, services, tellsThem] = await Promise.all([
     listBookings(db, view, site.site.timezone),
     db.prepare("SELECT COUNT(*) AS count FROM bookings_requests WHERE status = 'new'").first<{ count: number }>(),
     bookingSettings(tueely),
     site.has("services") ? listServices(db, {}) : [],
+    isMailSent(tueely, "bookings.confirmed"),
   ]);
   const { locale, timezone } = site.site;
   const region = localeRegion(locale);
-  const received = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
-  const shortDay = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
+  const received = dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
+  const shortDay = dateFormat(locale, { month: "short", day: "numeric", timeZone: "UTC" });
   const href = site.href("bookings.inbox");
   const today = localDate(Date.now(), timezone);
 
@@ -85,6 +86,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const days = view === "all" ? [""] : [...new Set(bookings.map((booking) => booking.date))];
   return {
     words: wordsFor(site.t, WORDS),
+    intro: site.t(tellsThem ? "bookings.admin.introMail" : "bookings.admin.intro"),
     today,
     tabs: BOOKING_VIEWS.map((key) => ({ label: site.t(`bookings.admin.view.${key}`), href: key === "new" ? href : `${href}?view=${key}`, active: key === view, count: key === "new" ? (waiting?.count ?? 0) : null })),
     empty: site.t(`bookings.admin.empty.${view}`),
@@ -172,6 +174,8 @@ export async function action({ context, request }: ActionFunctionArgs) {
     module: "bookings",
     summary: site.t("bookings.activity.status", { name: booking.name, when: bookingWhen(site, booking), status: site.t(`bookings.status.${to}`).toLowerCase() }),
   });
+  // They hear about it too, on a site where that's switched on.
+  mailAnswer(tueely, booking, to);
   return { ok: true, message: site.t("bookings.admin.saved") };
 }
 
@@ -189,7 +193,7 @@ export default function BookingsInbox() {
   return (
     <AdminPage
       title={w["bookings.admin.title"]}
-      description={w["bookings.admin.intro"]}
+      description={data.intro}
       actions={
         <Button type="button" popoverTarget={FORM} onClick={() => setEditing(null)}>
           <IconPlus className="size-4.5" />

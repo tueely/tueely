@@ -1,30 +1,43 @@
 // One order, for staff: the customer's details, what's in it, the payments
-// and everything that happened to it. Move it on, cancel it, or refund it.
+// and everything that happened to it. Move it on, send it, cancel it, or
+// refund it.
 import type { ReactNode } from "react";
 import { Form, Link, useActionData, useLoaderData, useNavigation, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { ActionNotice, AdminErrorBoundary, AdminPage, AdminSection, wordsFor } from "../../../admin/index.js";
-import { currencyDigits, formatPhone, localeRegion, phoneHref } from "../../../core/index.js";
-import { formMoney, formText, getTueely, logActivity, requireStaff } from "../../../server/index.js";
-import { Badge, Button, buttonClass, Checkbox, Field, formatPrice, IconChevronDown, IconMail, IconMapPin, IconPhone, IconReceipt, Input, Select } from "../../../ui/index.js";
+import { currencyDigits, dateFormat, formatPhone, listFormat, localeRegion, phoneHref } from "../../../core/index.js";
+import { formChecked, formMoney, formText, getTueely, isMailSent, logActivity, requireStaff } from "../../../server/index.js";
+import { Badge, Button, buttonClass, Checkbox, CopyButton, Field, formatPrice, IconChevronDown, IconMail, IconMapPin, IconPackage, IconPhone, IconPrinter, IconReceipt, IconTruck, Input, Select } from "../../../ui/index.js";
 import {
+  addressText,
   advanceOrder,
+  canFollow,
   cancelOrder,
+  CARRIERS,
   directionsUrl,
   expireCheckoutSession,
   getOrder,
   listEvents,
   listPayments,
+  mailAboutParcel,
   nextStatuses,
   orderingConfig,
   paymentText,
   problemText,
+  readTracking,
   recordRefund,
   refundPayment,
+  sendOrder,
+  setTracking,
+  shippingText,
+  statusText,
   stripeKeys,
+  trackingText,
+  sinceText,
   whenText,
   type OrderStatus,
   type PaymentMethod,
 } from "../server.js";
+import { OTHER_CARRIER, TrackingFields } from "../tracking-fields.js";
 
 const WORDS = [
   "ordering.detail.timeline",
@@ -61,6 +74,25 @@ const WORDS = [
   "ordering.method.cash",
   "ordering.method.card",
   "ordering.method.mobile",
+  "ordering.checkout.choose",
+  "ordering.order.follow",
+  "ordering.order.sendBy",
+  "ordering.send.title",
+  "ordering.send.carrier",
+  "ordering.send.other",
+  "ordering.send.otherName",
+  "ordering.send.number",
+  "ordering.send.link",
+  "ordering.send.linkHint",
+  "ordering.send.button",
+  "ordering.send.save",
+  "ordering.send.tell",
+  "ordering.send.change",
+  "ordering.send.byOthers",
+  "ordering.send.byOthersAbout",
+  "ordering.send.copy",
+  "ordering.send.copied",
+  "ordering.send.slip",
   "core.admin.optional",
 ] as const;
 
@@ -73,14 +105,16 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
   const [events, payments, config] = await Promise.all([listEvents(db, order.id), listPayments(db, order.id), orderingConfig(tueely)]);
   const { currency, locale, timezone } = site.site;
   const money = (minor: number) => formatPrice(minor, currency, locale);
-  const at = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
+  const at = dateFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
   const method = (name: string) => (name === "mobile" ? config.mobileMoneyName : site.t(`ordering.method.${name}`));
   const paidWith = [...new Set(payments.filter((payment) => payment.kind === "payment").map((payment) => method(payment.method)))];
   const canRefund = staff.permissions.has("ordering.refunds");
   const refundable = order.paidMinor - order.refundedMinor;
+  const isParcel = order.fulfillment === "shipping";
+  const tellsThem = isParcel && order.customerEmail !== null && (await isMailSent(tueely, "ordering.sent"));
   const totals: Array<{ label: string; value: string; strong?: boolean }> = [{ label: site.t("ordering.totals.subtotal"), value: money(order.subtotalMinor) }];
   if (order.discountMinor > 0) totals.push({ label: site.t("ordering.totals.discount"), value: `−${money(order.discountMinor)}` });
-  if (order.deliveryMinor > 0) totals.push({ label: site.t("ordering.totals.delivery"), value: money(order.deliveryMinor) });
+  if (order.deliveryMinor > 0) totals.push({ label: site.t(isParcel ? "ordering.totals.shipping" : "ordering.totals.delivery"), value: money(order.deliveryMinor) });
   if (order.taxMinor > 0) totals.push({ label: site.t(order.taxIncluded ? "ordering.totals.taxIncluded" : "ordering.totals.tax", { label: config.taxLabel }), value: money(order.taxMinor) });
   if (order.tipMinor > 0) totals.push({ label: site.t("ordering.totals.tip"), value: money(order.tipMinor) });
   totals.push({ label: site.t("ordering.totals.total"), value: money(order.totalMinor), strong: true });
@@ -92,7 +126,7 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     title: site.t("ordering.order.title", { code: order.code }),
     id: order.id,
     status: order.status,
-    statusText: site.t(`ordering.status.${order.status}`),
+    statusText: statusText(site, order),
     isTest: order.isTest,
     closed: order.status === "cancelled" || order.status === "expired",
     done: order.status === "completed",
@@ -100,14 +134,20 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     customer: order.customerName,
     phone: order.customerPhone ? { text: formatPhone(order.customerPhone, localeRegion(locale)), href: phoneHref(order.customerPhone) } : null,
     email: order.customerEmail,
-    address: order.fulfillment === "delivery" ? [order.address, order.addressDetails].filter(Boolean).join(", ") : null,
+    address: addressText(site, order, isParcel ? "\n" : ", "),
     directions: order.fulfillment === "delivery" ? directionsUrl(order) : null,
     notes: order.notes,
     ordered: at.format(new Date(order.createdAt)),
     when: order.promisedAt ? whenText(site, order.promisedAt) : null,
+    shipping: shippingText(order),
+    // A parcel that hasn't left: who takes it is asked here.
+    send: isParcel && (order.status === "new" || order.status === "accepted") ? { about: site.t(tellsThem ? "ordering.send.about" : "ordering.send.aboutQuiet") } : null,
+    follow: canFollow(order) ? { isParcel, tellsThem, tracking: order.tracking, text: trackingText(order.tracking), sent: order.completedAt ? site.t("ordering.send.sent", { time: sinceText(site, order.completedAt) }) : null } : null,
+    carriers: CARRIERS.map((carrier) => ({ name: carrier.name, hasLink: carrier.link !== null })),
+    slipHref: isParcel && site.hasRoute("ordering.slip") ? site.href("ordering.slip", { id: order.id }) : null,
     // How it was paid, or how it will be.
     isPaid: order.paidMinor >= order.totalMinor,
-    payment: order.paidMinor >= order.totalMinor && paidWith.length > 0 ? new Intl.ListFormat(locale).format(paidWith) : paymentText(site, order),
+    payment: order.paidMinor >= order.totalMinor && paidWith.length > 0 ? listFormat(locale).format(paidWith) : paymentText(site, order),
     paymentReference: order.stripePayment,
     lines: order.lines.map((line) => ({
       id: line.id,
@@ -132,12 +172,13 @@ export async function loader({ context, request, params }: LoaderFunctionArgs) {
     })),
     events: events.map((event) => ({
       id: event.id,
-      what: site.t(`ordering.status.${event.status}`),
+      what: event.status === "accepted" || event.status === "completed" ? statusText(site, { status: event.status, fulfillment: order.fulfillment }) : site.t(`ordering.status.${event.status}`),
       note: event.note && !/^(card|in_store|paid|till|collected)$/.test(event.note) ? event.note : null,
       who: event.actor === "customer" ? site.t("ordering.detail.byCustomer") : event.actor,
       when: at.format(new Date(event.createdAt)),
     })),
-    next: nextStatuses(order.status, order.fulfillment),
+    // Sending a parcel has a form of its own.
+    next: nextStatuses(order.status, order.fulfillment).filter((to) => !isParcel || to !== "completed"),
     canCancel: (order.status === "pending_payment" || order.status === "new" || order.status === "accepted" || order.status === "ready" || order.status === "out_for_delivery") && (order.paidMinor === 0 || canRefund),
     cancelConfirm: site.t("ordering.detail.cancelConfirm", { code: order.code }),
     canRefund: canRefund && refundable > 0,
@@ -165,6 +206,19 @@ export async function action({ context, request, params }: ActionFunctionArgs) {
     const staff = await requireStaff(context, request, "ordering.orders");
     const result = await advanceOrder(db, id, formText(form, "to", 20) as OrderStatus, staff.name);
     return result.ok ? { ok: true as const, message: site.t("ordering.detail.moved") } : { ok: false as const, message: problemText(site, result.problem) };
+  }
+
+  if (intent === "send" || intent === "track") {
+    const staff = await requireStaff(context, request, "ordering.orders");
+    const carrier = formText(form, "carrier", 60);
+    const link = formText(form, "link", 500);
+    const tracking = readTracking({ carrier: carrier === OTHER_CARRIER ? formText(form, "otherCarrier", 60) : carrier, number: formText(form, "number", 60), url: link });
+    if (link && tracking?.url !== link) return { ok: false as const, message: site.t("ordering.problem.trackingLink") };
+    const result = intent === "send" ? await sendOrder(db, id, tracking, staff.name) : await setTracking(db, id, tracking, staff.name);
+    if (!result.ok) return { ok: false as const, message: problemText(site, result.problem) };
+    const changed = intent === "send" || formChecked(form, "tell") ? await getOrder(db, id) : null;
+    if (changed?.fulfillment === "shipping") mailAboutParcel(tueely, changed);
+    return { ok: true as const, message: intent === "send" ? site.t("ordering.send.done", { code: order.code }) : site.t("ordering.send.saved") };
   }
 
   if (intent === "cancel") {
@@ -263,6 +317,56 @@ export default function AdminOrderPage() {
       <ActionNotice result={result} saved="" />
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <div className="grid min-w-0 gap-6">
+          {data.send ? (
+            <AdminSection id="send" title={w["ordering.send.title"]} description={data.send.about}>
+              <div className="grid items-start gap-x-8 gap-y-7 sm:grid-cols-2">
+                <div>
+                  <p className="text-sm font-semibold">{data.shipping}</p>
+                  <address className="mt-2 whitespace-pre-line rounded-[0.625rem] bg-muted px-4 py-3.5 text-[1.0625rem] font-semibold not-italic leading-snug">
+                    {data.customer}
+                    {"\n"}
+                    {data.address}
+                  </address>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <CopyButton text={[data.customer, data.address].join("\n")} label={w["ordering.send.copy"]} done={w["ordering.send.copied"]} />
+                    {data.slipHref ? <SlipLink href={data.slipHref} label={w["ordering.send.slip"]} /> : null}
+                  </div>
+                </div>
+                <Form method="post" className="grid gap-5">
+                  <input type="hidden" name="intent" value="send" />
+                  <TrackingFields carriers={data.carriers} tracking={null} words={w} />
+                  <Button disabled={busy}>{w["ordering.send.button"]}</Button>
+                </Form>
+              </div>
+            </AdminSection>
+          ) : null}
+          {data.follow?.isParcel ? (
+            <AdminSection flush>
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-4 px-5 py-5 sm:px-6">
+                <IconPackage className="size-7 shrink-0 text-muted-foreground" />
+                <p className="min-w-0 flex-1 leading-snug">
+                  <span className="block font-bold">{data.follow.sent ?? data.statusText}</span>
+                  <span className="type-figures block break-words text-[0.9375rem] text-muted-foreground">{data.follow.text || data.shipping}</span>
+                </p>
+                <span className="flex flex-wrap gap-2">
+                  {data.follow.tracking?.url ? (
+                    <a href={data.follow.tracking.url} target="_blank" rel="noopener" className={buttonClass("secondary", "sm")}>
+                      <IconTruck className="size-4" />
+                      {w["ordering.order.follow"]}
+                    </a>
+                  ) : null}
+                  {data.slipHref ? <SlipLink href={data.slipHref} label={w["ordering.send.slip"]} /> : null}
+                </span>
+              </div>
+              <details className="group border-t border-border">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-3.5 text-[0.9375rem] font-semibold sm:px-6 [&::-webkit-details-marker]:hidden">
+                  {w["ordering.send.change"]}
+                  <IconChevronDown className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <TrackingForm className="px-5 pb-6 sm:px-6" data={data} words={w} busy={busy} tells={data.follow.tellsThem} />
+              </details>
+            </AdminSection>
+          ) : null}
           <AdminSection flush title={w["ordering.detail.items"]}>
             <ul>
               {data.lines.map((line) => (
@@ -351,9 +455,9 @@ export default function AdminOrderPage() {
                   </a>
                 </Reach>
               ) : null}
-              {data.address ? (
+              {data.address && !data.send ? (
                 <Reach icon={<IconMapPin className="size-4.5" />}>
-                  {data.address}
+                  <span className="whitespace-pre-line">{data.address}</span>
                   {data.directions ? (
                     <a href={data.directions} target="_blank" rel="noopener" className="tap-box mt-0.5 block w-fit font-semibold text-link underline-offset-4 hover:underline">
                       {w["ordering.detail.directions"]}
@@ -365,6 +469,7 @@ export default function AdminOrderPage() {
             <dl className="mt-5 grid border-t border-border text-[0.9375rem]">
               <Detail label={w["ordering.detail.ordered"]} value={data.ordered} />
               {data.when ? <Detail label={w["ordering.field.when"]} value={data.when} /> : null}
+              {data.shipping ? <Detail label={w["ordering.order.sendBy"]} value={data.shipping} /> : null}
               <Detail
                 label={w["ordering.field.payment"]}
                 value={
@@ -377,6 +482,12 @@ export default function AdminOrderPage() {
               />
             </dl>
           </AdminSection>
+
+          {data.follow && !data.follow.isParcel ? (
+            <Fold title={data.follow.text ? `${w["ordering.send.byOthers"]}: ${data.follow.text}` : w["ordering.send.byOthers"]} about={w["ordering.send.byOthersAbout"]}>
+              <TrackingForm data={data} words={w} busy={busy} />
+            </Fold>
+          ) : null}
 
           {data.canRefund ? (
             <Fold title={w["ordering.detail.refund"]} about={data.refundLeft}>
@@ -435,6 +546,32 @@ export default function AdminOrderPage() {
         </div>
       </div>
     </AdminPage>
+  );
+}
+
+type Data = ReturnType<typeof useLoaderData<typeof loader>>;
+
+/** Changes how to follow an order that's under way or gone. */
+function TrackingForm({ data, words: w, busy, tells = false, className = "" }: { readonly data: Data; readonly words: Data["words"]; readonly busy: boolean; readonly tells?: boolean; readonly className?: string }) {
+  const tracking = data.follow?.tracking ?? null;
+  return (
+    <Form key={JSON.stringify(tracking)} method="post" className={`grid gap-5 ${className}`}>
+      <input type="hidden" name="intent" value="track" />
+      <TrackingFields carriers={data.carriers} tracking={tracking} start={data.follow?.isParcel ? "" : OTHER_CARRIER} words={w} />
+      {tells ? <Checkbox name="tell" label={w["ordering.send.tell"]} /> : null}
+      <Button tone="secondary" disabled={busy} className="justify-self-start">
+        {w["ordering.send.save"]}
+      </Button>
+    </Form>
+  );
+}
+
+function SlipLink({ href, label }: { readonly href: string; readonly label: string }) {
+  return (
+    <a href={`${href}?print=1`} target="_blank" rel="noopener" className={buttonClass("secondary", "sm")}>
+      <IconPrinter className="size-4" />
+      {label}
+    </a>
   );
 }
 

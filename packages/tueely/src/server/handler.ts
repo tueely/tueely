@@ -1,8 +1,10 @@
 // Tueely's Worker handler, for Cloudflare Workers. Use createTueelyHandler() in workers/app.ts.
 import { createRequestHandler, RouterContextProvider, type ServerBuild } from "react-router";
-import { readBusiness, resolveSite, robotsTxt, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig } from "../core/index.js";
+import { featuresOff, readBusiness, resolveSite, robotsTxt, siteEnv, siteOrigin, sitemapXml, webManifest, type ResolvedSite, type SiteConfig, type SiteEnv } from "../core/index.js";
+import { pageUrl } from "./address.js";
 import { tueelyContext } from "./context.js";
 import type { Database } from "./database.js";
+import type { MailSender } from "./mail.js";
 import { listedPages } from "./pages.js";
 import { createSettings, type Settings } from "./settings.js";
 
@@ -19,6 +21,11 @@ export interface TueelyHandlerOptions {
   readonly headers?: Readonly<Record<string, string>>;
   /** Serve /robots.txt, /sitemap.xml and, with the admin on, /manifest.webmanifest, made from the config. Default true. A file of the same name in public/ wins either way. */
   readonly seoFiles?: boolean;
+  /**
+   * What sends the site's email, when it isn't Cloudflare's EMAIL binding.
+   * Gets the Worker's bindings and secrets: see docs/EMAIL.md.
+   */
+  readonly mail?: (env: Readonly<Record<string, unknown>>) => MailSender | null;
 }
 
 const DEFAULT_HEADERS = {
@@ -26,6 +33,9 @@ const DEFAULT_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "X-Frame-Options": "SAMEORIGIN",
 };
+
+/** What a page says to search engines that shouldn't show it. */
+const LEAVE_OUT = "noindex, nofollow";
 
 /** The parts of Cloudflare's ExecutionContext the package uses. */
 export interface WorkerContext {
@@ -49,17 +59,21 @@ export interface TueelyWorker {
 export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker {
   // Resolved once per Worker instance, not per request: a config mistake
   // fails the first request loudly instead of half-working.
-  const whole = resolveSite(options.config);
+  const real = resolveSite(options.config);
+  // The same config on the test site, which SITE_ENV says a Worker is.
+  let test: ResolvedSite | undefined;
+  const siteFor = (env: SiteEnv) => (env === "dev" ? (test ??= resolveSite(options.config, { env })) : real);
   const handle = createRequestHandler(options.build, options.mode);
   const binding = options.databaseBinding ?? "DB";
   const extraHeaders = Object.entries(options.headers ?? DEFAULT_HEADERS);
   const seoFiles = options.seoFiles ?? true;
-  const isPrivate = privatePaths(whole);
+  const isPrivate = privatePaths(real);
 
-  const withHeaders = (response: Response) => {
-    if (extraHeaders.length === 0) return response;
+  const withHeaders = (response: Response, isShown = true) => {
+    if (extraHeaders.length === 0 && isShown) return response;
     const headers = new Headers(response.headers);
     for (const [name, value] of extraHeaders) if (!headers.has(name)) headers.set(name, value);
+    if (!isShown) headers.set("X-Robots-Tag", LEAVE_OUT);
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
   };
 
@@ -67,16 +81,20 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
     async fetch(request, env, ctx) {
       const bindings = env as Record<string, unknown>;
       const db = bindings[binding] as Database | undefined;
+      const stage = siteEnv(bindings);
+      const whole = siteFor(stage);
 
-      const moved = redirectFor(request, whole);
+      const { url, testUrl } = options.config.site;
+      const moved = mainAddressFor(request, stage === "dev" ? testUrl : url) ?? redirectFor(request, whole);
       if (moved) return withHeaders(moved);
 
       // Features the owner switched off are left out from here on: no page,
       // link or sitemap entry of theirs.
       const settings = db ? createSettings(db, whole) : null;
       const site = settings ? await activeSite(whole, settings) : whole;
+      const isShown = await isShownInSearch(whole, settings, request);
 
-      const file = seoFiles ? await seoFile(request, site, db) : null;
+      const file = seoFiles ? await seoFile(request, site, db, isShown) : null;
       if (file) return withHeaders(file);
 
       if (!db || !settings) {
@@ -92,9 +110,11 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
         env: bindings,
         waitUntil: (promise) => ctx.waitUntil(promise),
         mode: options.mode ?? "production",
+        origin: new URL(request.url).origin,
+        ...(options.mail ? { mailer: options.mail(bindings) } : {}),
       });
 
-      const response = withHeaders(await handle(request, context));
+      const response = withHeaders(await handle(request, context), isShown);
       if (isPrivate(new URL(request.url).pathname)) return keepPrivate(response);
       const counted = tellVisit(request, response, site, db);
       if (counted) ctx.waitUntil(counted);
@@ -103,15 +123,29 @@ export function createTueelyHandler(options: TueelyHandlerOptions): TueelyWorker
   };
 }
 
-/** The site as the owner has it: without the features switched off on the Features page, and with the business's details as last saved. */
+/** The site as the owner has it: without the features that are off, and with the business's details as last saved. */
 async function activeSite(site: ResolvedSite, settings: Settings): Promise<ResolvedSite> {
   try {
-    const [off, business] = await Promise.all([settings.get<unknown>("core.features"), settings.get<unknown>("core.business")]);
-    return site.adjust({ off: Array.isArray(off) ? off.filter((name): name is string => typeof name === "string") : [], business: readBusiness(business) });
+    const [chosen, business] = await Promise.all([settings.get<unknown>("core.features"), settings.get<unknown>("core.business")]);
+    return site.adjust({ off: featuresOff(site.modules, chosen), business: readBusiness(business) });
   } catch {
     // The tables aren't there yet. The page's own query says so better.
-    return site;
+    return site.without(featuresOff(site.modules, null));
   }
+}
+
+/**
+ * Whether search engines may show the site. The test site never, and nor
+ * does a real one that isn't ready yet, or one that's opened at another
+ * address than its own: its second one, or the one Cloudflare gives every
+ * Worker.
+ */
+async function isShownInSearch(site: ResolvedSite, settings: Settings | null, request: Request): Promise<boolean> {
+  const { url, secondUrl } = site.site;
+  const { hostname } = new URL(request.url);
+  if (site.env === "dev" || (url && hostname.endsWith(".workers.dev")) || (secondUrl && hostname === new URL(secondUrl).hostname)) return false;
+  const usual = site.settingDefault("core.showInSearch");
+  return (await (settings?.get("core.showInSearch") ?? Promise.resolve(usual)).catch(() => usual)) !== false;
 }
 
 /** Whether a request is for an endpoint, not a page, of a feature that's switched off. Its pages answer for themselves: see site/routes/page.tsx. */
@@ -128,15 +162,28 @@ function tellVisit(request: Request, response: Response, site: ResolvedSite, db:
   if (/prefetch/i.test(request.headers.get("Sec-Purpose") ?? request.headers.get("Purpose") ?? "")) return null;
   const type = response.headers.get("Content-Type") ?? "";
   const { pathname, searchParams } = new URL(request.url);
-  // Moving between pages in the browser asks for the page's data, at the same path with .data on the end.
-  const isData = pathname.endsWith(".data");
-  if (isData ? searchParams.has("_routes") : !type.startsWith("text/html")) return null;
-  const path = isData ? pathname.slice(0, -".data".length).replace(/^\/_root$/, "/") : pathname;
+  // Moving between pages in the browser asks for the page's data. For some of it only, somebody is on the page already.
+  if (pathname.endsWith(".data") ? searchParams.has("_routes") : !type.startsWith("text/html")) return null;
+  const path = pageUrl(request).pathname;
   return Promise.all(
     listeners.map((mod) =>
       mod.onVisit!({ db, site, path, request }).catch((error: unknown) => console.error(`The ${mod.name} module couldn't record a visit`, error)),
     ),
   );
+}
+
+/**
+ * A permanent redirect from www.example.com to example.com, or the other way
+ * round when the config's address has the www: search engines, sign-ins and
+ * links people send all have the one address.
+ */
+export function mainAddressFor(request: Request, address: string | undefined): Response | null {
+  if (!address || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const url = new URL(request.url);
+  const main = new URL(address);
+  const bare = (host: string) => host.replace(/^www\./, "");
+  if (url.hostname === main.hostname || bare(url.hostname) !== bare(main.hostname)) return null;
+  return new Response(null, { status: 301, headers: { Location: `${main.origin}${url.pathname}${url.search}` } });
 }
 
 /** A permanent redirect for an old address in the config's redirects, keeping the query string. */
@@ -161,14 +208,14 @@ export function redirectFor(request: Request, site: ResolvedSite): Response | nu
  * or null for any other request. The sitemap adds pages modules list from
  * the database, such as each product's page.
  */
-async function seoFile(request: Request, site: ResolvedSite, db: Database | undefined): Promise<Response | null> {
+async function seoFile(request: Request, site: ResolvedSite, db: Database | undefined, isShown: boolean): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const url = new URL(request.url);
   const origin = siteOrigin(site, url.href);
   let body: string;
   let type: string;
   if (url.pathname === "/robots.txt") {
-    body = robotsTxt(origin);
+    body = robotsTxt(origin, isShown);
     type = "text/plain; charset=utf-8";
   } else if (url.pathname === "/sitemap.xml") {
     const extra = db ? (await listedPages(site, db)).map((page) => (typeof page === "string" ? page : page.path)) : [];
@@ -213,6 +260,6 @@ function routePattern(path: string): RegExp {
 function keepPrivate(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "private, no-store");
-  headers.set("X-Robots-Tag", "noindex, nofollow");
+  headers.set("X-Robots-Tag", LEAVE_OUT);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

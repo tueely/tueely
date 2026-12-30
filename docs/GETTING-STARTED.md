@@ -1,67 +1,67 @@
 # Getting started
 
-This guide takes a new site from an empty folder to live on Cloudflare: the files it needs, its D1 database and tables, the admin's secrets, and the first deploy. Each step is a file to create or a command to run.
+This guide takes a new business from nothing to a site that's online: its folder, its two addresses, signing in with Google, and the first deploy.
 
-A site is a small React Router app that runs as a Cloudflare Worker, with one D1 database for its content. The `tueely` package supplies the rest: every page, the design, the header and footer, and the admin. The site's own folder says which business it is, which features it has and which colours it wears. There are no pages to write.
+A site is a folder of settings. It says which business it is, what it calls things, and which colours it wears. The `tueely` package brings everything else: every page, the design, the admin, and the command that runs, builds and deploys it. There are no pages to write and nothing to connect.
+
+Every business gets **two sites**: a test site to try things on, and the real one its customers use. Each has its own address, database and files. [The test site and the real site](DEV-AND-PROD.md) says what that means for the people who run it. Here it means that every command is about the test site, unless it says `--prod`.
 
 ## What you need
 
-- Node 22.22 or newer (24 recommended), and pnpm 12: `npm install -g pnpm@12`. The commands below use pnpm.
-- A Cloudflare account. The free plan covers a Worker and a D1 database.
+- Node 24, and pnpm 12: `npm install -g pnpm@12`.
+- A Cloudflare account. The free plan covers a small site's two Workers and two databases. Photos and files are kept in Cloudflare's R2 storage, which has to be switched on once for an account, in its dashboard under **R2**. That asks for a card, and the first 10 GB are free.
+- A Google account, to set up "Sign in with Google" for the admin. That's free too.
 
-## 1. Create the files
+## 1. Make its folder
 
-```text
-my-site/
-├── tueely.config.ts          the business, and the features its site has
-├── theme.css                 how it looks: a ready-made look, and your changes to it
-├── public/                   the logo, and the picture for link previews
-│
-│   The rest is the same for every site
-├── app/
-│   ├── root.tsx              the frame around every page
-│   ├── routes.ts             every page of the features above
-│   └── entry.server.tsx      sends each page
-├── workers/
-│   └── app.ts                the Worker
-├── migrations/               SQL copied from the package by `tueely migrations`
-├── wrangler.jsonc            the Worker's name, its database and its address
-├── package.json
-├── pnpm-workspace.yaml       pnpm settings
-├── .gitignore
-├── vite.config.ts            the build
-├── react-router.config.ts
-├── tsconfig.json             TypeScript, with the two below
-├── tsconfig.cloudflare.json
-└── tsconfig.node.json
+```bash
+pnpm dlx tueely new example --name "Example Café"
+cd example
+pnpm install
+pnpm tueely dev
 ```
 
-Make a folder for the site, then create each file below in it.
+Open <http://localhost:5173>. The admin is at <http://localhost:5173/admin>: press **Sign in with Google**, and any address signs in. On your computer something stands in for Google until its secrets are there. Everything after that is as it is online.
 
-### The two files you'll change
+The first word after `new` is the client's short name. Its Workers, databases and storage are called after it, so it's hard to change later. The rest can be said now or written into the folder afterwards:
 
-**`tueely.config.ts`**
+| Option | What it says |
+| --- | --- |
+| `--name` | What the business is called |
+| `--url`, `--test-url` | The addresses of the real site and the test site |
+| `--preset` | The kind of business: `restaurant` (unless you say otherwise), `retail`, `appointments` or `school` |
+| `--look` | How it looks to begin with: `marigold` (unless you say otherwise), `harbour`, `orchard`, `brick`, `plum`, `rose` or `coal` |
+| `--features` | What's on to begin with, in the order of the menu: `catalog,blog,website`. Without it, what that kind of business usually needs. |
+
+### What's in it
+
+```text
+example/
+├── tueely.config.ts   what the business is, and what it calls things
+├── theme.css          how it looks: a ready-made look, and your changes to it
+├── public/            its logo, and the picture for link previews
+├── migrations/        its database's tables, copied from the package by the command
+├── package.json       which version of tueely it's on
+└── README.md
+```
+
+The app itself, how it's built and where it runs on Cloudflare aren't in it. The command writes those into `.tueely/`, a folder of its own that git ignores, each time it runs. A change in there is lost the next time, so there's nothing to keep up to date and nothing that can go its own way.
+
+**`tueely.config.ts`** looks like this once it's filled in:
 
 ```ts
-// What the site is, and which parts of the package it runs.
 import { defineConfig } from "tueely";
-import { blog } from "tueely/blog";
-import { bookings } from "tueely/bookings";
-import { catalog } from "tueely/catalog";
-import { enquiries } from "tueely/enquiries";
-import { events } from "tueely/events";
-import { gallery } from "tueely/gallery";
-import { ordering } from "tueely/ordering";
+import { everyFeature } from "tueely/features";
 import { restaurant } from "tueely/presets";
-import { website } from "tueely/website";
 
 export default defineConfig({
   site: {
     name: "Example Café",
-    url: "https://www.example.com",
     description: "Coffee, lunch and cakes by the park.",
+    url: "https://example.com", // the real site
+    testUrl: "https://example.tuee.ly", // the test site
     // logo: "/logo.svg", // in public/
-    themeColor: "#f4a52a", // the browser's bar on phones, and its tab until there's a logo: the brand colour
+    themeColor: "#f4a52a", // the browser's bar on phones, and its tab until there's a logo
     locale: "en-CA",
     currency: "CAD",
     timezone: "America/Toronto",
@@ -75,303 +75,58 @@ export default defineConfig({
   },
 
   // The words and addresses for a kind of business: the catalog is the Menu, at /menu.
-  // retail() makes it Products, at /products. appointments() puts services and booking first.
   preset: restaurant(),
 
-  // Keep the features this business needs. Each adds its own pages, admin pages and tables.
-  // website() is the home page and any page the owner writes. There are more: docs/FEATURES.md.
-  modules: [catalog(), ordering(), bookings(), events(), blog(), gallery(), enquiries(), website()],
+  // Every feature is on the admin's Features page. These are on to begin with, in the order of the menu.
+  modules: everyFeature({
+    on: ["catalog", "ordering", "bookings", "events", "blog", "gallery", "enquiries", "website"],
+  }),
 
-  // The admin at /admin, for the owner and staff: a shared access code, and PINs for a till.
-  admin: { signIn: ["code", "pin"] },
+  // The admin at /admin, for the owner and the team.
+  admin: true,
 
-  // Settings to begin with, until the owner changes them in the admin. These two make the menu
-  // a list with a bar of its sections. Without them it's cards with big photos.
+  // What this business calls things. Every page, message and part of the admin that names one follows.
+  names: { "events.event": ["tasting", "tastings"] },
+
+  // What the settings start as, until the owner changes them.
   settings: { "catalog.layout": "list", "catalog.sectionNav": true },
 });
 ```
 
-**`theme.css`**
+[Every option](#config) is in a table below, and [FEATURES.md](FEATURES.md) has each feature's own.
+
+**`theme.css`** starts with a look, and has the lines to change it ready to use:
 
 ```css
-/* Tailwind, the package's styles, then a look. */
 @import "tailwindcss";
 @import "tueely/theme.css";
-/* Or: harbour, orchard, brick, plum, rose, coal. */
 @import "tueely/themes/marigold.css";
 
-/* Your changes to it. Every name is in docs/WEBSITE.md. */
 @theme {
   /* --color-primary: #1d3f9a; */
   /* --color-primary-foreground: #ffffff; */
 }
 ```
 
-[The website and its look](WEBSITE.md) covers colours, corners and typefaces. The owner can also pick a look and upload a logo in the admin, without a deploy.
+[The website and its look](WEBSITE.md) covers colours, corners and typefaces. The owner can also choose a look and upload a logo in the admin, without a deploy.
 
-### The files that stay as they are
-
-**`app/root.tsx`**
-
-```tsx
-// The frame around every page: the header, the footer and the cart, from the package.
-import "../theme.css";
-
-export { default, ErrorBoundary, Layout, meta } from "tueely/site";
-export { loader } from "tueely/site/server";
-```
-
-**`app/routes.ts`**
-
-```ts
-// Every page of the features in tueely.config.ts. A page of your own goes before them.
-import type { RouteConfig } from "@react-router/dev/routes";
-import { tueelyRoutes } from "tueely/routes";
-import config from "../tueely.config";
-
-export default tueelyRoutes(config) satisfies RouteConfig;
-```
-
-**`app/entry.server.tsx`**
-
-```tsx
-// Sends each page from the Worker.
-export { default } from "tueely/site/entry-server";
-```
-
-**`workers/app.ts`**
-
-```ts
-// The Worker. It reads tueely.config.ts, connects the D1 database and serves
-// every page, /robots.txt, /sitemap.xml and the redirects.
-import { createTueelyHandler } from "tueely/server";
-import config from "../tueely.config";
-
-export default createTueelyHandler({
-  config,
-  build: () => import("virtual:react-router/server-build"),
-  mode: import.meta.env.MODE,
-}) satisfies ExportedHandler<Env>;
-```
-
-**`wrangler.jsonc`**
-
-```jsonc
-{
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "my-site",
-  "main": "./workers/app.ts",
-  "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
-  "d1_databases": [
-    {
-      // The package looks for the binding "DB".
-      "binding": "DB",
-      "database_name": "my-site",
-      // From `wrangler d1 create` in step 2. Until then, this placeholder works on your computer.
-      "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations"
-    }
-  ]
-}
-```
-
-**`package.json`**
-
-```json
-{
-  "name": "my-site",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "react-router dev",
-    "build": "react-router build",
-    "deploy": "pnpm build && wrangler deploy",
-    "typegen": "wrangler types && react-router typegen",
-    "typecheck": "pnpm typegen && tsc -b",
-    "migrations": "tueely migrations",
-    "db:migrate": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "db:sample": "tueely sample --out .wrangler/sample.sql && wrangler d1 execute DB --local --file .wrangler/sample.sql"
-  }
-}
-```
-
-**`pnpm-workspace.yaml`**
-
-```yaml
-# esbuild (the bundler Vite uses) and workerd (Cloudflare's local runtime)
-# download a native binary when they're installed. pnpm only runs the
-# install scripts listed here.
-allowBuilds:
-  esbuild: true
-  workerd: true
-```
-
-**`.gitignore`**
-
-```text
-node_modules/
-build/
-.react-router/
-.wrangler/
-.dev.vars
-worker-configuration.d.ts
-*.tsbuildinfo
-```
-
-**`vite.config.ts`**
-
-```ts
-import { cloudflare } from "@cloudflare/vite-plugin";
-import { reactRouter } from "@react-router/dev/vite";
-import tailwindcss from "@tailwindcss/vite";
-import { tueely } from "tueely/vite";
-import { defineConfig } from "vite";
-
-export default defineConfig({
-  plugins: [
-    cloudflare({ viteEnvironment: { name: "ssr" } }),
-    tailwindcss(),
-    // Lets the package's pages build as part of the site.
-    tueely(),
-    reactRouter(),
-  ],
-  resolve: {
-    tsconfigPaths: true,
-  },
-});
-```
-
-**`react-router.config.ts`**
-
-```ts
-import type { Config } from "@react-router/dev/config";
-
-export default {
-  ssr: true,
-} satisfies Config;
-```
-
-**`tsconfig.json`**
-
-```json
-{
-  "files": [],
-  "references": [{ "path": "./tsconfig.node.json" }, { "path": "./tsconfig.cloudflare.json" }],
-  "compilerOptions": {
-    "verbatimModuleSyntax": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "noEmit": true
-  }
-}
-```
-
-**`tsconfig.cloudflare.json`**
-
-```json
-{
-  "extends": "./tsconfig.json",
-  "include": [".react-router/types/**/*", "app/**/*", "workers/**/*", "tueely.config.ts", "worker-configuration.d.ts"],
-  "compilerOptions": {
-    "composite": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2023"],
-    "types": ["vite/client"],
-    "target": "ES2023",
-    "module": "ES2022",
-    "moduleResolution": "bundler",
-    "jsx": "react-jsx",
-    "rootDirs": [".", "./.react-router/types"],
-    "paths": { "~/*": ["./app/*"] },
-    "resolveJsonModule": true
-  }
-}
-```
-
-**`tsconfig.node.json`**
-
-```json
-{
-  "extends": "./tsconfig.json",
-  "include": ["vite.config.ts", "react-router.config.ts"],
-  "compilerOptions": {
-    "composite": true,
-    "types": ["node"],
-    "lib": ["ES2023"],
-    "target": "ES2023",
-    "module": "ES2022",
-    "moduleResolution": "bundler"
-  }
-}
-```
-
-Then install the package, and the tools a site builds with:
-
-```bash
-pnpm add tueely react react-dom react-router@8
-pnpm add -D @react-router/dev@8 @cloudflare/vite-plugin@1 vite@8 wrangler@4 tailwindcss@4 @tailwindcss/vite@4 typescript @types/react @types/react-dom @types/node@24
-```
-
-Keep `@cloudflare/vite-plugin` on version 1: version 2 no longer reads `wrangler.jsonc`.
-
-pnpm holds back versions published very recently, in case they turn out to be malicious. To install a `tueely` release on the day it comes out, add `minimumReleaseAgeExclude: [tueely]` to `pnpm-workspace.yaml`.
-
-## 2. Set up the database
-
-Each site has its own D1 database. Sign in to Cloudflare and create it:
-
-```bash
-pnpm wrangler login
-pnpm wrangler d1 create my-site
-```
-
-Wrangler prints the new database's id. Put it in `database_id` in `wrangler.jsonc`. If Wrangler offers to add the database to `wrangler.jsonc` itself, keep the binding name `DB`.
-
-Then copy the tables the site needs from the package, and create them in a database on your computer:
-
-```bash
-pnpm migrations   # copies core's SQL and each feature's into migrations/
-pnpm db:migrate   # applies it to the local database, kept in .wrangler/
-```
-
-With the config above, `pnpm migrations` copies:
-
-```text
-  + migrations/0001_core__0001_init.sql
-  + migrations/0002_core__0002_staff.sql
-  + migrations/0003_core__0003_levels.sql
-  + migrations/0004_catalog__0001_init.sql
-  + migrations/0005_catalog__0002_tags.sql
-  + migrations/0006_catalog__0003_selling.sql
-  + migrations/0007_ordering__0001_init.sql
-  + migrations/0008_bookings__0001_init.sql
-  + migrations/0009_bookings__0002_service.sql
-  + migrations/0010_events__0001_init.sql
-  + migrations/0011_blog__0001_init.sql
-  + migrations/0012_gallery__0001_init.sql
-  + migrations/0013_enquiries__0001_init.sql
-  + migrations/0014_website__0001_init.sql
-```
-
-Commit `migrations/` with the site, and never edit the copied files: an upgrade checks them, and copies nothing if one has changed. SQL of your own goes in the same folder, numbered after the last file, without a double underscore: `0015_move_old_menu.sql`.
-
-[FEATURES.md](FEATURES.md#each-feature) lists each feature's tables.
+What the business writes (pages, posts, items, photos, opening hours) isn't in the folder. It's in the database, and goes in through the admin, whose first page says what's left to do.
 
 ### Something to look at
 
-A new site is empty: its pages work, and the admin's home page says what to do first. To see it full, load the sample:
+A new site is empty. To see one that's full:
 
 ```bash
-pnpm db:sample
+pnpm tueely dev --sample
 ```
 
-It fills every feature the site has with a made-up restaurant's menu, orders, bookings, posts and the rest, dated around today. It adds rows and never changes one that's there, but it's for your own computer or a demo: someone would have to clear it all out of a real site. To start over, delete `.wrangler/state` and run `pnpm db:migrate`.
+That gives a new test site on your computer a made-up restaurant's menu, orders, bookings, posts and the rest, dated around today. Any other kind of business gets the same one. A test site that has something in it is left alone. To start over, delete `.tueely/state`.
 
-For real content, the owner adds it in the admin. To bring a menu over from an old site, write it as SQL:
+For real content that's ready before the site is, such as a menu from an old one, write it as SQL in a file called `content.sql` in the folder. A new test site on your computer starts with it, and this puts it on the one online:
 
-**`seed.sql`**
+```bash
+pnpm tueely wrangler d1 execute DB --remote --file content.sql
+```
 
 ```sql
 INSERT INTO catalog_categories (id, name, position) VALUES ('drinks', 'Drinks', 1);
@@ -379,112 +134,114 @@ INSERT INTO catalog_items (id, category_id, name, description, price_minor, posi
 VALUES ('flat-white', 'drinks', 'Flat white', 'A double espresso with steamed milk.', 450, 1);
 ```
 
-```bash
-pnpm wrangler d1 execute DB --local --file seed.sql   # --remote for the live database
-```
-
 Money is in the smallest unit of the site's currency: `450` is $4.50.
 
-## 3. Run it on your computer
+### Both on your computer
 
 ```bash
-pnpm dev
+pnpm tueely dev --prod
 ```
 
-Open <http://localhost:5173>. The admin is at <http://localhost:5173/admin>. On your computer, its sign-in page has a button that signs you in as the owner, so no secrets are needed yet. The button never appears on a live site.
+This is the real site, at <http://localhost:5174>, beside the test site. It starts empty, as it does online, so that [copying between the two](DEV-AND-PROD.md#copying-between-them) can be tried. `pnpm tueely preview`, with or without `--prod`, shows either one built the way it is online.
 
-To try the real sign-in on your computer, put the secrets from step 5 in a `.dev.vars` file. Git ignores it.
-
-```text
-SESSION_SECRET=any-random-string-of-at-least-32-characters
-ADMIN_ACCESS_CODE=at-least-8-characters
-OWNER_PIN=2468
-```
-
-`pnpm typecheck` checks your files against the package's types.
-
-## 4. Go live
-
-Create the tables in the live database, then deploy:
+## 2. Put the test site online
 
 ```bash
-pnpm db:migrate:remote
-pnpm run deploy
+pnpm tueely wrangler login   # once on each computer
+pnpm tueely deploy
 ```
 
-The site is now at `https://my-site.<your subdomain>.workers.dev`. For your own domain, its DNS has to be on Cloudflare. Add it to `wrangler.jsonc` and deploy again:
+The first time, this makes a Worker, a database and a file store, all called `tueely-example`, gives the database its tables, and connects the address. The database and the files are kept in the part of the world that the config's `timezone` is in, for good, so check that it's right. After that it brings the database up to date before the new version goes online.
 
-```jsonc
-"routes": [{ "pattern": "www.example.com", "custom_domain": true }]
-```
+- **With a `testUrl`** the site is at that address. Its domain has to be on the same Cloudflare account, which then makes the DNS record and the certificate.
+- **Without one** it's at `https://tueely-example.<your subdomain>.workers.dev`.
 
-Cloudflare creates the DNS record and the certificate on the next deploy.
+It ends by saying which secrets are missing, and those are next.
 
-## 5. Add the secrets
+## 3. Sign in with Google
 
-The admin stays locked until its secrets are set. Set each one with Wrangler, which asks for the value:
+The admin has one way in: a Google account. That takes a client ID and a client secret from Google, made once, for nothing. [Setting up sign in with Google](ADMIN.md#setting-up-sign-in-with-google) goes through it a step at a time. Then:
 
 ```bash
-openssl rand -base64 48 | pnpm wrangler secret put SESSION_SECRET
-pnpm wrangler secret put ADMIN_ACCESS_CODE
-pnpm wrangler secret put OWNER_PIN
+pnpm tueely wrangler secret put GOOGLE_CLIENT_ID
+pnpm tueely wrangler secret put GOOGLE_CLIENT_SECRET
 ```
 
-Each takes effect straight away, without another deploy.
+Each asks for its value and works at once, without another deploy. Anyone with a Google account can now sign in to the test site.
+
+## 4. Put the real site online
+
+When its address and its owner are known:
+
+```bash
+pnpm tueely deploy --prod
+pnpm tueely wrangler secret put GOOGLE_CLIENT_ID --prod
+pnpm tueely wrangler secret put GOOGLE_CLIENT_SECRET --prod
+pnpm tueely wrangler secret put ADMIN_EMAILS --prod   # owner@example.com,partner@example.com
+```
+
+`ADMIN_EMAILS` are the owners: the addresses of their Google accounts. They let in everyone else on the Team page. The real site is empty until its owner takes over what's ready on the test site, which is the first thing its admin asks: see [opening the real site](DEV-AND-PROD.md#opening-the-real-site), also for an address that still has an older site on it.
+
+An address without a subdomain, such as `example.com`, comes with `www.example.com`, which leads to it.
+
+### Before it's ready
+
+Search engines find a site by themselves, ready or not. They're never shown the test site. To put the real one online for somebody to look at first, ask them to leave it out as well:
+
+```ts
+settings: { "core.showInSearch": false },
+```
+
+Every page then says so to Google and the others. Anyone with the address still gets in, and a link sent in a chat still comes with its picture. The first page of the admin keeps **Let search engines show the site** on its list until the owner switches it on under Settings, or that line is taken out.
+
+## 5. The other secrets
+
+Each site has its own. Add `--prod` for the real one's.
 
 | Secret | Needed for | Value |
 | --- | --- | --- |
-| `SESSION_SECRET` | The admin, with any way of signing in | A random string of 32 characters or more |
-| `ADMIN_ACCESS_CODE` | `signIn: ["code"]` | The shared access code: 8 characters or more |
-| `OWNER_PIN` | `signIn: ["pin"]` | The owner's PIN: 4 to 8 digits. Staff get their own on the team page. |
-| `ADMIN_EMAILS` | `signIn: ["google"]` | The owners' Google accounts, separated by commas |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `signIn: ["google"]` | A Google OAuth client ([how](ADMIN.md#google)) |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments, with `ordering` | From Stripe ([how](ORDERING.md#payment)). Without them, customers pay in person. |
-| `GOOGLE_MAPS_API_KEY` | Optional, with `ordering({ delivery: true })` | Looks up delivery addresses with Google instead of OpenStreetMap's Nominatim |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The admin | From Google ([how](ADMIN.md#setting-up-sign-in-with-google)). One pair can serve every site you run. |
+| `ADMIN_EMAILS` | The admin of the real site | The owners' Google accounts, separated by commas |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Card payments, with `ordering` | From Stripe ([how](ORDERING.md#payment)): the test key for the test site, the live one for the real site. Without them, customers pay in person. |
+| `TELEGRAM_BOT_TOKEN` | `channels`, for what's posted on Telegram | A bot's token ([how](CHANNELS.md#telegram)) |
+| `GOOGLE_MAPS_API_KEY` | Optional, with delivery | Looks up addresses with Google instead of OpenStreetMap's Nominatim |
 | `GEOCODER_USER_AGENT` | Optional, with delivery through Nominatim | How the site names itself to Nominatim, with a way to reach you: `example-cafe (hello@example.com)` |
 
-Secrets never go in `wrangler.jsonc` or the repository. Changing `SESSION_SECRET` later signs everyone out, and every staff PIN has to be set again: see [the admin guide](ADMIN.md).
+They never go in the config or the repository. To use some on your computer, write them in `.dev.vars` for the test site and `.dev.vars.prod` for the real one, a line each. Git ignores both.
 
-## 6. Photos: D1 or R2
-
-Photos uploaded in the admin are kept in the D1 database, up to 1.5 MB each. That suits a few dozen photos. For bigger photos, or many, create an R2 bucket and bind it as `MEDIA`. New photos then go there, up to 8 MB each, and the ones already in D1 keep working.
-
-```bash
-pnpm wrangler r2 bucket create my-site-media
+```text
+GOOGLE_CLIENT_ID=…
+GOOGLE_CLIENT_SECRET=…
 ```
 
-```jsonc
-// wrangler.jsonc
-"r2_buckets": [{ "binding": "MEDIA", "bucket_name": "my-site-media" }]
-```
+### Email
 
-Either way, photos are served from the site at `/media/…`. Only JPEG, PNG, WebP and AVIF files are accepted.
+A site can write to its owner when a message, a booking or an order comes in, and answer the person who sent it. That takes one line in `tueely.config.ts` and an address set up with Cloudflare: see [Email from the site](EMAIL.md). Until then everything still arrives in the admin.
 
-## 7. Upgrade
+## 6. Upgrade
 
 Read the [changelog](../packages/tueely/CHANGELOG.md) for every version since yours first. Any 0.x minor version may change the API. Then:
 
 ```bash
 pnpm add tueely@<version>
-pnpm migrations          # copies any new SQL
-pnpm db:migrate          # then check the site with pnpm dev
-pnpm db:migrate:remote   # always before deploying, never after
-pnpm run deploy
+pnpm tueely dev            # copies new SQL into migrations/, and tries it on your computer
+pnpm tueely deploy         # the test site: its tables first, then the new version
+pnpm tueely deploy --prod  # the real one, once somebody has looked at the test site
 ```
 
-[Migrations and upgrades](MIGRATIONS.md) covers skipped versions, going back a version, and restoring the live database.
+Commit `migrations/` with the new version. `deploy` won't start while there's SQL that hasn't been copied. [Migrations and upgrades](MIGRATIONS.md) covers skipped versions, going back a version, and restoring a database.
 
 ## What to change where
 
 | To change | Where |
 | --- | --- |
-| The menu, prices, photos, posts, events, the home page, opening hours, the announcement, the team | The admin, at `/admin` |
-| The logo, colours and corners | The admin's Look page, or `theme.css` |
-| Which features are on | The admin's Features page, for those the site has. `tueely.config.ts` for others. |
+| The menu, prices, photos, posts, events, forms, the home page and other pages, opening hours, the announcement, emails, the team | The admin, at `/admin` |
+| The logo, colours and corners, and how pages start | The admin's Look page, or `theme.css` and the config's `site` |
+| Which features are on | The admin's Features page |
+| What things are called | `names` and `vocabulary` in `tueely.config.ts` ([how](FEATURES.md#what-things-are-called)) |
+| The business's details to begin with, and its addresses | `tueely.config.ts` |
 | Typefaces | `theme.css` ([how](WEBSITE.md#typefaces)) |
-| The business's details to begin with, words and addresses | `tueely.config.ts` |
-| Pages that need code of their own | `app/routes/`, listed in `app/routes.ts` ([example](WEBSITE.md#pages-of-a-sites-own)) |
-| The header or the footer itself | `app/root.tsx` ([example](WEBSITE.md#a-frame-of-a-sites-own)) |
+| A page or a header that needs code of its own | An [app folder of its own](OWN-APP.md). Look for a way without one first. |
 
 Never edit the package's code for one site: a change every site could use belongs in the package.
 
@@ -492,15 +249,30 @@ Never edit the package's code for one site: a change every site could use belong
 
 | Option | What it does |
 | --- | --- |
-| `site` | The business: `name`, `tagline`, `description`, `url`, `logo`, `icon` (a square picture for the browser's tab, when the logo is a wide one), `image` (the picture in link previews, 1200 × 630), `themeColor` (the brand colour, for the browser bar on phones and, without a logo, its tab), `locale`, `currency`, `timezone`, `contact`, `links` (Instagram and the like), `hours`, `businessType` (for search engines, such as `"Bakery"`) |
-| `preset` | `restaurant()`, `retail()` or `appointments()`, from `tueely/presets`: the words and addresses for a kind of business |
-| `modules` | The features the site has, each with its options. [FEATURES.md](FEATURES.md) lists them. The menu follows their order. |
-| `admin` | `true` for the admin with the default ways in (Google and the access code), or `{ signIn: ["google", "code", "pin"], codeRole: "manager" }`. Off by default. |
-| `vocabulary` | Any word the package uses: `{ "catalog.title": "Food" }`. The keys are in each module's `vocabulary`. |
+| `site` | The business: `name`, `tagline`, `description`, `url` (the real site), `testUrl` (the test site), `secondUrl` ([another address of the real one](DEV-AND-PROD.md#setting-them-up)), `logo`, `logoStyle` (how the logo goes on the brand colour: `"tile"`, `"white"` or `"plain"`), `logoHasName` (`true` when the name is in it), `pageTops` (`"plain"` for pages that start on white instead of the brand colour), `icon` (a square picture for the browser's tab, when the logo is a wide one), `image` (the picture in link previews, 1200 × 630), `themeColor` (the brand colour, for the browser bar on phones and, without a logo, its tab), `locale`, `currency`, `timezone`, `contact` (a phone number shows the way it's written here, and dials from anywhere), `links` (Instagram and the like), `hours`, `businessType` (for search engines, such as `"Bakery"`) |
+| `preset` | `restaurant()`, `retail()`, `appointments()` or `school()`, from `tueely/presets`: the words and addresses for a kind of business |
+| `modules` | The features the site has. [`everyFeature()`](FEATURES.md#choosing-features) gives it all of them, for the owner to switch on and off. |
+| `admin` | `true` for the admin, or `{ openTestSite: false, roles: ["manager", "editor"] }`: only the team gets into the test site, and the roles this business can give ([more](ADMIN.md#roles-and-permissions)). Off by default. |
+| `mail` | `{ from: "noreply@example.com" }`: the address the site's email comes from. Without it, no email. [How to set it up](EMAIL.md) |
+| `names` | What the business calls its things, one and many: `{ "catalog.item": ["book", "books"] }` |
+| `vocabulary` | Any other word the package uses: `{ "catalog.title": "Food" }`. The keys are in each module's `vocabulary`. |
 | `paths` | Move a page, by route id: `{ "catalog.index": "food" }` |
 | `nav` | The links to begin with, until the owner arranges them: `(links) => [...links, { href: "/press", label: "Press", place: "footer" }]` |
 | `settings` | Defaults for the owner's settings: `{ "catalog.layout": "list", "catalog.search": true }` |
 | `sitemap` | Add your own pages to `/sitemap.xml`: `(paths) => [...paths, "/press"]` |
 | `redirects` | Send an old site's addresses on, permanently: `{ "/menu.html": "/menu" }` |
 
-To add a feature later, list it in `tueely.config.ts`, run `pnpm migrations` and `pnpm db:migrate`, then `pnpm db:migrate:remote` and deploy.
+### The command
+
+| Command | What it does |
+| --- | --- |
+| `tueely dev` | Runs the test site on this computer. `--port` for another port, `--sample` for made-up content when it's new. |
+| `tueely preview` | The same, built the way it is online |
+| `tueely deploy` | Puts the test site online, with its database and storage. `--no-address` leaves its own address alone for now, [while that shows an old site](DEV-AND-PROD.md#opening-the-real-site). |
+| `tueely wrangler …` | Asks Cloudflare something about it: `tueely wrangler secret list`, `tueely wrangler tail` |
+| `tueely build` | Only builds it |
+| `tueely new` | Makes a client's folder. In a repository with a `clients/` folder, it goes in there. |
+| `tueely migrations` | Copies new SQL from the package into `migrations/`. `dev` does that by itself. `--check` only says what's missing. |
+| `tueely sample` | Writes the made-up content as SQL. `--replace` empties the whole database first: only for a demo. |
+
+The first five are about the test site, unless you add `--prod`.
