@@ -209,10 +209,19 @@ export function defineModule<const Options>(definition: ModuleDefinition<Options
       }
     }
   }
-  const routes = new Map((definition.routes ?? []).map((route) => [route.id, route]));
+  const routes = new Map<string, ModuleRoute>();
+  for (const route of definition.routes ?? []) {
+    if (routes.has(route.id)) {
+      throw new Error(`Route id "${route.id}" is used twice in module "${name}".`);
+    }
+    routes.set(route.id, route);
+  }
   for (const link of definition.nav ?? []) {
     if (!routes.has(link.route)) {
       throw new Error(`Nav link in module "${name}" points to route "${link.route}", which the module doesn't define.`);
+    }
+    if (!Object.hasOwn(definition.vocabulary ?? {}, link.label)) {
+      throw new Error(`Nav label "${link.label}" in module "${name}" isn't in the module's vocabulary. Add it there so presets and sites can rename it.`);
     }
   }
   const ownPrefixes = [name, ...(definition.requires ?? [])];
