@@ -38,6 +38,45 @@ describe("defineModule: routes", () => {
       "doesn't define",
     );
   });
+
+  it("refuses a repeated route id", () => {
+    expect(() =>
+      defineModule({
+        name: "catalog",
+        package: "x",
+        routes: [
+          { id: "catalog.index", path: "catalog", file: "a.js" },
+          { id: "catalog.index", path: "catalog-again", file: "b.js" },
+        ],
+      }),
+    ).toThrow('Route id "catalog.index" is used twice in module "catalog".');
+  });
+
+  it("refuses a nav label missing from the vocabulary", () => {
+    expect(() =>
+      defineModule({
+        name: "catalog",
+        package: "x",
+        vocabulary: { "catalog.title": "Catalog" },
+        routes: [{ id: "catalog.index", path: "catalog", file: "a.js" }],
+        nav: [{ route: "catalog.index", label: "catalog.titel" }],
+      }),
+    ).toThrow(
+      "isn't in the module's vocabulary. Add it there so presets and sites can rename it.",
+    );
+  });
+
+  it("refuses a nav label that isn't an own vocabulary key", () => {
+    expect(() =>
+      defineModule({
+        name: "catalog",
+        package: "x",
+        vocabulary: { "catalog.title": "Catalog" },
+        routes: [{ id: "catalog.index", path: "catalog", file: "a.js" }],
+        nav: [{ route: "catalog.index", label: "toString" }],
+      }),
+    ).toThrow('Nav label "toString" in module "catalog"');
+  });
 });
 
 describe("defineModule: admin links", () => {
